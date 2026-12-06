@@ -24,8 +24,8 @@ export class UpdaterManager extends EventEmitter {
 
   constructor() {
     super()
-    autoUpdater.autoDownload = false
-    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.autoDownload = true
+    autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.disableDifferentialDownload = true
     autoUpdater.disableWebInstaller = true
     autoUpdater.allowPrerelease = false
@@ -54,9 +54,6 @@ export class UpdaterManager extends EventEmitter {
         releaseDate: info.releaseDate,
         releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : null,
       })
-      if (process.env.VIDEO2_UPDATE_AUTO_DOWNLOAD === '1') {
-        void this.downloadUpdate()
-      }
     })
     autoUpdater.on('update-not-available', (info: UpdateInfo) => {
       this.patch({ checking: false, available: false, version: info.version })

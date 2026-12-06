@@ -1038,7 +1038,7 @@ function AboutPage() {
       <div className="page-head">
         <div>
           <h1>关于与更新</h1>
-          <p>启动后自动检查更新，手动下载，安装后重启。</p>
+          <p>启动后自动检查并后台下载更新，确认后安装重启。</p>
         </div>
       </div>
       <div className="card form-card">

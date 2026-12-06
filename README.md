@@ -162,8 +162,9 @@ Release 资源：latest.yml + VideoAuto2-x.y.z-x64-setup.exe
 
 - 启动 6 秒后自动检查，之后每 6 小时检查；
 - 手动检查仍然保留；
-- 默认不自动下载；测试环境可用 `VIDEO2_UPDATE_AUTO_DOWNLOAD=1`；
+- 发现更新后自动后台下载；
 - 下载完成后由用户点击“安装并重启”；
+- 不自动在退出时安装，避免用户无感知中断；
 - 测试环境可用 `VIDEO2_UPDATE_AUTO_INSTALL=1` 自动触发安装；
 - 强制全量下载，避免首次更新没有旧安装包缓存导致差分失败；
 - `electron-updater` 负责 SHA-512 校验和 NSIS 替换；
