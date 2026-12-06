@@ -4,11 +4,13 @@
 
 ## 产品形态
 
-- **客户端**：Electron + React，只做参考图上传、视频生成、任务记录、设置、关于与更新。
-- **服务端**：Python + FastAPI，提供私有 Lite API，不包含用户注册、开放 API、文案引擎、商户体系、素材池或 Gradio。
-- **生成通道**：服务端通过用户配置的中转地址调用视频 API，中转 Key 只保存在服务端。
-- **访问方式**：客户端设置“服务地址 + 访问令牌”，无需注册账号。
-- **更新**：参考 `D:/smalltools/workbuddy2api/AFSplug-src`，使用 `electron-updater + Release 仓库 + latest.yml + NSIS 安装器`。
+- **客户端**：Electron + React，负责参考素材上传、视频生成、任务记录、设置、关于与更新。
+- **服务端**：Python + FastAPI，提供私有 Lite API；打包版由 PyInstaller 生成 `VideoAuto2Server.exe` 并随安装包分发。
+- **打包版运行方式**：客户端启动时自动拉起内置后端，用户不需要安装 Python，只需在设置中配置自己的中转地址和 API Key。
+- **源码运行方式**：开发时仍需单独启动 Python 服务端，便于修改和调试。
+- **生成通道**：服务端通过用户配置的中转地址调用视频 API，中转 Key 只保存在服务端用户数据目录。
+- **数据目录**：安装版使用 `%APPDATA%\video-auto2-lite\server-data`，升级不会覆盖任务和配置。
+- **更新**：使用 `electron-updater + GitHub Releases + latest.yml + NSIS 安装器`。
 
 ## 目录
 
@@ -104,18 +106,30 @@ npm run dev
 
 ## 打包 Windows 客户端
 
+先构建内置后端，再构建客户端安装包：
+
 ```powershell
+cd D:\自动化任务\video2\server
+.\.venv-build\Scripts\python.exe -m PyInstaller `
+  --noconfirm --clean --onedir --name VideoAuto2Server `
+  --distpath dist --workpath build/pyinstaller --specpath build `
+  --paths app --collect-submodules uvicorn `
+  --hidden-import uvicorn.logging --hidden-import uvicorn.loops.auto `
+  --hidden-import uvicorn.protocols.http.auto --hidden-import uvicorn.lifespan.on `
+  app/desktop_entry.py
+
 cd D:\自动化任务\video2\client
 npm install
 npm run build:win
 ```
 
+`electron-builder` 会把 `server/dist/VideoAuto2Server` 放进安装包的 `resources/server`，客户端启动时自动拉起。
+
 产物在 `client/dist/`。正式发布前需要：
 
-1. 把 `client/package.json` 中 `build.publish.url` 改为真实 HTTPS 更新源。
-2. 配置代码签名证书。
-3. 在 Defender、360、火绒、腾讯管家实测。
-4. 上传 `latest.yml`、NSIS 安装包和 `.blockmap`。
+1. 配置代码签名证书。
+2. 在 Defender、360、火绒、腾讯管家实测。
+3. 确认安装包内 `resources/server/VideoAuto2Server.exe` 存在。
 
 ## 更新机制
 
@@ -136,7 +150,8 @@ Release 资源：latest.yml + VideoAuto2-x.y.z-x64-setup.exe
 - 强制全量下载，避免首次更新没有旧安装包缓存导致差分失败；
 - `electron-updater` 负责 SHA-512 校验和 NSIS 替换；
 - 不允许降级；
-- 已在 0.1.0 → 0.1.1 本地更新源实测成功；GitHub 源已完成 0.1.5 → 0.1.6 的检查、83MB 全量下载、安装器触发和版本升级验证。当前安装版为 0.1.6。
+- 已在 0.1.0 → 0.1.1 本地更新源实测成功；GitHub 源已完成 0.1.6 → 0.1.7 的检查、全量下载和安装器触发验证。
+- 0.1.8 起安装包内置 `VideoAuto2Server.exe`，已在 `win-unpacked` 环境验证客户端自动拉起后端。
 
 正式发布流程：
 
