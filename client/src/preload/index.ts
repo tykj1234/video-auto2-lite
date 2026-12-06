@@ -19,6 +19,7 @@ const video2 = {
     logPath: () => ipcRenderer.invoke('app:logPath') as Promise<string>,
     openLogs: () => ipcRenderer.invoke('app:openLogs') as Promise<string>,
     showInFolder: (filePath: string) => ipcRenderer.invoke('app:showInFolder', filePath) as Promise<void>,
+    openReleases: () => ipcRenderer.invoke('app:openReleases') as Promise<void>,
     log: (level: 'info' | 'warn' | 'error', scope: string, message: string) =>
       ipcRenderer.invoke('app:log', level, scope, message) as Promise<void>,
   },
@@ -31,6 +32,8 @@ const video2 = {
       api_key: string
       model_ids: string[]
       ref_mode: string
+      provider_name: string
+      provider_type: 'fengping' | 'generic'
     }) => ipcRenderer.invoke('api:saveRelaySettings', payload) as Promise<{
       ok: boolean
       settings: RelaySettings

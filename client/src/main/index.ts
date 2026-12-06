@@ -23,6 +23,9 @@ function registerIpc() {
   ipcMain.handle('app:logPath', () => getClientLogPath())
   ipcMain.handle('app:openLogs', () => shell.openPath(openLogDirectory()))
   ipcMain.handle('app:showInFolder', (_event, filePath: string) => shell.showItemInFolder(filePath))
+  ipcMain.handle('app:openReleases', () =>
+    shell.openExternal('https://github.com/tykj1234/video-auto2-lite/releases'),
+  )
   ipcMain.handle('app:log', (_event, level: string, scope: string, message: string) => {
     if (level === 'error') clientLog.error(scope || 'renderer', message)
     else if (level === 'warn') clientLog.warn(scope || 'renderer', message)

@@ -20,7 +20,9 @@ from relay_client import (
 from relay_config import (
     get_api_key,
     get_base_url,
+    get_capabilities,
     get_model_ids,
+    get_provider_type,
     get_public_config,
     get_ref_mode,
     save_runtime_relay_config,
@@ -35,6 +37,8 @@ class RelayConfigRequest(BaseModel):
     api_key: str = Field(default="", max_length=1000)
     model_ids: list[str] = Field(default_factory=list, max_length=200)
     ref_mode: str = Field(default="multi", max_length=16)
+    provider_name: str = Field(default="", max_length=120)
+    provider_type: str = Field(default="fengping", max_length=20)
 
 
 class RelayTestRequest(BaseModel):
@@ -59,6 +63,8 @@ def update_relay_settings(body: RelayConfigRequest):
             api_key=body.api_key,
             model_ids=body.model_ids,
             ref_mode=body.ref_mode,
+            provider_name=body.provider_name,
+            provider_type=body.provider_type,
         )
     except (OSError, ValueError) as exc:
         logger.warning("save relay config failed error=%s", exc)
@@ -104,12 +110,17 @@ async def sync_relay_models(body: RelayModelsRequest):
         logger.warning("relay model sync failed base=%s error=%s", base, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    stats = await fetch_model_stats(base, key)
+    capabilities = get_capabilities()
+    stats = await fetch_model_stats(base, key) if capabilities.get("task_stats") else {}
     for item in result["video_models"]:
         spec = spec_for(item["id"])
         resolutions = list(spec.get("resolutions") or ["720p"])
         durations = list(spec.get("durations") or [5, 10])
-        item["pricing"] = pricing_for(item["id"], resolutions[0], durations[0])
+        item["pricing"] = (
+            pricing_for(item["id"], resolutions[0], durations[0])
+            if capabilities.get("pricing") == "local"
+            else None
+        )
         item["stats"] = stats.get(item["id"])
 
     video_ids = [item["id"] for item in result["video_models"]]

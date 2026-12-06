@@ -161,6 +161,23 @@ textarea { resize: vertical; line-height: 1.7; }
 .message { background: #17233a; border: 1px solid #2d4168; color: #b8cbff; }
 .error { background: #321b22; border: 1px solid #63303d; color: #ffb3c0; margin-top: 12px; }
 
+.gallery { padding: 18px 20px; margin-bottom: 18px; }
+.gallery-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 14px; }
+.gallery-head strong { display: block; font-size: 15px; }
+.gallery-head span { display: block; color: #7f8aa3; font-size: 12px; margin-top: 4px; }
+.thumb-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.thumb-card {
+  border: 1px solid #2a3345; border-radius: 10px; background: #0f141d; color: #dbe3f2;
+  padding: 8px; text-align: left; display: flex; flex-direction: column; gap: 5px;
+}
+.thumb-card:hover { border-color: #647dff; }
+.thumb-card img, .thumb-placeholder {
+  width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 7px; background: #080b11;
+}
+.thumb-placeholder { display: grid; place-items: center; color: #65718a; font-size: 11px; }
+.thumb-card span { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thumb-card small { color: #7f8aa3; font-size: 11px; }
+
 .task-list { display: flex; flex-direction: column; gap: 14px; }
 .task-card { padding: 20px 22px; }
 .task-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }

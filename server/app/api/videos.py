@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from api.auth import require_access_token
 from generators.fengping_models import REF_AUDIO_CAP, REF_AUDIO_MODELS, spec_for
 from generators.ref_video import FENGPING_REF_VIDEO_MODELS
-from relay_config import get_base_url
+from relay_config import get_base_url, get_capabilities, get_provider_name
 from services.task_recovery import TaskRecoveryError, recover_task
 from storage.database import (
     create_task,
@@ -71,12 +71,17 @@ def submit_video_task(body: CreateVideoTaskRequest):
         )
     _validate_references(body.reference_ids, int(spec.get("ref_image_cap") or 1))
 
+    capabilities = get_capabilities()
     if body.reference_video_ids:
+        if not capabilities.get("ref_video"):
+            raise HTTPException(status_code=400, detail="当前供应商能力未启用参考视频")
         if body.model not in FENGPING_REF_VIDEO_MODELS:
             raise HTTPException(status_code=400, detail=f"模型 {body.model} 暂不支持参考视频")
         _validate_media(body.reference_video_ids, get_video_reference, "参考视频", 5)
 
     if body.reference_audio_ids:
+        if not capabilities.get("ref_audio"):
+            raise HTTPException(status_code=400, detail="当前供应商能力未启用参考音频")
         if body.model not in REF_AUDIO_MODELS:
             raise HTTPException(status_code=400, detail=f"模型 {body.model} 暂不支持参考音频")
         if not body.reference_ids:
@@ -93,6 +98,7 @@ def submit_video_task(body: CreateVideoTaskRequest):
         reference_video_ids=body.reference_video_ids,
         reference_audio_ids=body.reference_audio_ids,
         provider_base_url=get_base_url(),
+        provider_name=get_provider_name(),
     )
     return {"task_id": task_id, "status": "queued"}
 

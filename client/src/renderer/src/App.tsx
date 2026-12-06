@@ -30,6 +30,56 @@ function cny(value: number) {
   return `¥${value.toFixed(2).replace(/\.?0+$/, '')}`
 }
 
+function waitMediaEvent(target: HTMLMediaElement, event: string, timeoutMs = 12000) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      cleanup()
+      reject(new Error('读取视频首帧超时'))
+    }, timeoutMs)
+    const onDone = () => {
+      cleanup()
+      resolve()
+    }
+    const onError = () => {
+      cleanup()
+      reject(new Error('无法读取视频首帧'))
+    }
+    const cleanup = () => {
+      window.clearTimeout(timer)
+      target.removeEventListener(event, onDone)
+      target.removeEventListener('error', onError)
+    }
+    target.addEventListener(event, onDone, { once: true })
+    target.addEventListener('error', onError, { once: true })
+  })
+}
+
+async function createVideoThumbnail(bytes: ArrayBuffer): Promise<string> {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }))
+  const video = document.createElement('video')
+  video.src = url
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'auto'
+  try {
+    await waitMediaEvent(video, 'loadedmetadata')
+    const duration = Number.isFinite(video.duration) ? video.duration : 0
+    video.currentTime = duration > 0.3 ? Math.min(1, Math.max(0.1, duration / 5)) : 0
+    await waitMediaEvent(video, 'seeked').catch(() => undefined)
+    const width = 320
+    const height = Math.max(1, Math.round(width * (video.videoHeight || 9) / (video.videoWidth || 16)))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    canvas.getContext('2d')?.drawImage(video, 0, 0, width, height)
+    return canvas.toDataURL('image/jpeg', 0.72)
+  } finally {
+    video.removeAttribute('src')
+    video.load()
+    URL.revokeObjectURL(url)
+  }
+}
+
 function priceDetail(pricing: ModelPricing | null | undefined, duration: number, resolution: string) {
   if (!pricing) return ''
   if (pricing.mode === 'per_second') {
@@ -348,6 +398,8 @@ function TasksPage() {
   const [downloaded, setDownloaded] = useState<Record<string, string>>({})
   const [detailTask, setDetailTask] = useState<VideoTask | null>(null)
   const [recovering, setRecovering] = useState('')
+  const [thumbs, setThumbs] = useState<Record<string, string>>({})
+  const [thumbsBusy, setThumbsBusy] = useState(false)
 
   useEffect(() => {
     return () => {
@@ -423,6 +475,34 @@ function TasksPage() {
     }
   }
 
+  async function loadThumbnails() {
+    const targets = tasks.filter((task) => task.status === 'succeeded').slice(0, 6)
+    if (targets.length === 0) {
+      setMessage('暂无可生成缩略图的成片')
+      return
+    }
+    setThumbsBusy(true)
+    setMessage('正在读取最近成片首帧…')
+    try {
+      const created: Record<string, string> = {}
+      for (const task of targets) {
+        if (thumbs[task.id]) continue
+        try {
+          const bytes = await window.video2.api.previewTask(task.id)
+          created[task.id] = await createVideoThumbnail(bytes)
+          setThumbs((current) => ({ ...current, [task.id]: created[task.id] }))
+        } catch {
+          // 单条失败不影响其它成片。
+        }
+      }
+      setMessage(`缩略图已加载 ${Object.keys(created).length} 条`)
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setThumbsBusy(false)
+    }
+  }
+
   async function showPreview(taskId: string) {
     setPreviewing(taskId)
     setMessage('')
@@ -451,6 +531,32 @@ function TasksPage() {
         <button className="secondary" onClick={() => load()} disabled={loading}>{loading ? '刷新中…' : '刷新'}</button>
       </div>
       {message && <div className="message">{message}</div>}
+
+      {tasks.some((task) => task.status === 'succeeded') && (
+        <div className="gallery card">
+          <div className="gallery-head">
+            <div>
+              <strong>最近成片</strong>
+              <span>最多加载最近 6 条视频的首帧缩略图</span>
+            </div>
+            <button className="secondary" onClick={loadThumbnails} disabled={thumbsBusy}>
+              {thumbsBusy ? '读取中…' : '加载缩略图'}
+            </button>
+          </div>
+          <div className="thumb-grid">
+            {tasks.filter((task) => task.status === 'succeeded').slice(0, 6).map((task) => (
+              <button className="thumb-card" key={task.id} onClick={() => showPreview(task.id)}>
+                {thumbs[task.id]
+                  ? <img src={thumbs[task.id]} alt={task.model} />
+                  : <div className="thumb-placeholder">点击加载缩略图</div>}
+                <span>{task.model}</span>
+                <small>{task.duration}s · {task.aspect_ratio}</small>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="task-list">
         {tasks.map((task) => (
           <article className="card task-card" key={task.id}>
@@ -530,6 +636,7 @@ function TasksPage() {
               <div><code>{detailTask.id}</code><button className="link-button" onClick={() => copyText(detailTask.id, '任务 ID')}>复制</button></div>
               <span>状态</span><strong>{STATUS_TEXT[detailTask.status]}</strong>
               <span>模型</span><strong>{detailTask.model}</strong>
+              <span>供应商</span><strong>{detailTask.provider_name || '—'}</strong>
               <span>创建时间</span><strong>{detailTask.created_at}</strong>
               <span>开始时间</span><strong>{detailTask.started_at || '—'}</strong>
               <span>结束时间</span><strong>{detailTask.finished_at || '—'}</strong>
@@ -566,6 +673,8 @@ function SettingsPage() {
   const [relay, setRelay] = useState<RelaySettings | null>(null)
   const [relayBaseUrl, setRelayBaseUrl] = useState('')
   const [relayApiKey, setRelayApiKey] = useState('')
+  const [providerName, setProviderName] = useState('当前中转')
+  const [providerType, setProviderType] = useState<'fengping' | 'generic'>('fengping')
   const [relayModels, setRelayModels] = useState<string[]>([])
   const [modelCandidates, setModelCandidates] = useState<RelayModel[]>([])
   const [selectedModels, setSelectedModels] = useState<string[]>([])
@@ -579,6 +688,8 @@ function SettingsPage() {
     setRelay(current)
     setRelayBaseUrl(current.base_url)
     setRelayApiKey('')
+    setProviderName(current.provider_name || '当前中转')
+    setProviderType(current.provider_type || 'fengping')
     setRelayModels(current.model_ids)
     setSelectedModels(current.model_ids)
     return current
@@ -646,6 +757,8 @@ function SettingsPage() {
         api_key: relayApiKey,
         model_ids: selectedModels.length ? selectedModels : relay?.model_ids || [],
         ref_mode: relay?.ref_mode || 'multi',
+        provider_name: providerName,
+        provider_type: providerType,
       })
       setRelay(result.settings)
       setRelayBaseUrl(result.settings.base_url)
@@ -688,9 +801,13 @@ function SettingsPage() {
           api_key: relayApiKey,
           model_ids: relay?.model_ids || [],
           ref_mode: relay?.ref_mode || 'multi',
+          provider_name: providerName,
+          provider_type: providerType,
         })
         setRelay(saved.settings)
         setRelayBaseUrl(saved.settings.base_url)
+        setProviderName(saved.settings.provider_name)
+        setProviderType(saved.settings.provider_type)
         setRelayApiKey('')
       }
       const result = await window.video2.api.syncRelayModels()
@@ -720,9 +837,13 @@ function SettingsPage() {
         api_key: '',
         model_ids: selectedModels,
         ref_mode: relay?.ref_mode || 'multi',
+        provider_name: providerName,
+        provider_type: providerType,
       })
       setRelay(result.settings)
       setRelayBaseUrl(result.settings.base_url)
+      setProviderName(result.settings.provider_name)
+      setProviderType(result.settings.provider_type)
       setRelayModels(result.settings.model_ids)
       setSelectedModels(result.settings.model_ids)
       setRelayMessage(`已启用 ${result.settings.model_ids.length} 个视频模型，生成页下拉已更新`)
@@ -790,6 +911,17 @@ function SettingsPage() {
             <strong>中转 API</strong>
             <span>Key 只保存在服务端，客户端不会读取明文</span>
           </div>
+          <label className="field">
+            <span>供应商名称</span>
+            <input value={providerName} onChange={(event) => setProviderName(event.target.value)} placeholder="当前中转" />
+          </label>
+          <label className="field">
+            <span>供应商类型</span>
+            <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'fengping' | 'generic')}>
+              <option value="fengping">风平 / NewAPI 视频兼容（参考视频、直传、统计）</option>
+              <option value="generic">通用兼容（仅模型列表和视频提交）</option>
+            </select>
+          </label>
           <label className="field">
             <span>中转地址</span>
             <input value={relayBaseUrl} onChange={(event) => setRelayBaseUrl(event.target.value)} placeholder="https://relay.example.com" />
@@ -932,6 +1064,10 @@ function AboutPage() {
           {status?.downloaded && (
             <button className="primary" onClick={() => window.video2.updater.install()}>安装并重启</button>
           )}
+          <button className="secondary" onClick={() => window.video2.app.openReleases()}>历史版本 / 手动回退</button>
+        </div>
+        <div className="notice">
+          自动更新没有可靠回滚。如需回退，请在历史版本中下载旧安装包覆盖安装；本地配置和任务数据会保留。
         </div>
       </div>
     </section>

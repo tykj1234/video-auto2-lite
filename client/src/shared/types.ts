@@ -55,6 +55,8 @@ export interface VideoTask {
   reference_video_ids: string[]
   reference_audio_ids: string[]
   provider_task_id?: string | null
+  provider_name?: string | null
+  provider_base_url?: string | null
   output_path?: string | null
   error?: string | null
   usage?: Record<string, unknown>
@@ -80,6 +82,9 @@ export interface RelaySettings {
   api_key_masked: string
   model_ids: string[]
   ref_mode: string
+  provider_name: string
+  provider_type: 'fengping' | 'generic'
+  capabilities: Record<string, boolean | string>
   updated_at: string
   source: string
 }
