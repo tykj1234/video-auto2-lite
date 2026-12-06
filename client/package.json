@@ -1,6 +1,6 @@
 {
   "name": "video-auto2-lite",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "description": "VideoAuto2 Lite - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",

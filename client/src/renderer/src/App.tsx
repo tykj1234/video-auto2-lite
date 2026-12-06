@@ -1026,12 +1026,29 @@ function SettingsPage() {
 function AboutPage() {
   const [version, setVersion] = useState('')
   const [status, setStatus] = useState<UpdateStatus | null>(null)
+  const [sourceText, setSourceText] = useState('')
+  const [sourceMessage, setSourceMessage] = useState('')
 
   useEffect(() => {
     window.video2.app.version().then(setVersion)
     window.video2.updater.status().then(setStatus)
+    window.video2.app.getUpdateSources()
+      .then((urls) => setSourceText(urls.join('\n')))
+      .catch(() => undefined)
     return window.video2.updater.onStatus(setStatus)
   }, [])
+
+  async function saveUpdateSources() {
+    try {
+      const saved = await window.video2.app.saveUpdateSources(
+        sourceText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
+      )
+      setSourceText(saved.join('\n'))
+      setSourceMessage(`已保存 ${saved.length} 个镜像源`)
+    } catch (error) {
+      setSourceMessage(errorText(error))
+    }
+  }
 
   return (
     <section className="page narrow">
@@ -1071,6 +1088,29 @@ function AboutPage() {
         </div>
         <div className="notice">
           自动更新没有可靠回滚。如需回退，请在历史版本中下载旧安装包覆盖安装；本地配置和任务数据会保留。
+        </div>
+      </div>
+
+      <div className="card form-card">
+        <div className="section-title">
+          <strong>更新镜像源</strong>
+          <span>一行一个 HTTPS 地址，客户端会自动测速并选择可用源</span>
+        </div>
+        <label className="field">
+          <span>镜像地址</span>
+          <textarea
+            value={sourceText}
+            onChange={(event) => setSourceText(event.target.value)}
+            rows={4}
+            placeholder={'https://your-r2-domain.example.com/\nhttps://your-server.example.com/video2/'}
+          />
+        </label>
+        <div className="path-hint">
+          默认始终保留 GitHub 官方源作为兜底。镜像目录必须包含 latest.yml 和对应安装包。
+        </div>
+        {sourceMessage && <div className="message">{sourceMessage}</div>}
+        <div className="actions">
+          <button className="primary" onClick={saveUpdateSources}>保存镜像源</button>
         </div>
       </div>
     </section>

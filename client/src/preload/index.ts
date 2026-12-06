@@ -20,6 +20,9 @@ const video2 = {
     openLogs: () => ipcRenderer.invoke('app:openLogs') as Promise<string>,
     showInFolder: (filePath: string) => ipcRenderer.invoke('app:showInFolder', filePath) as Promise<void>,
     openReleases: () => ipcRenderer.invoke('app:openReleases') as Promise<void>,
+    getUpdateSources: () => ipcRenderer.invoke('app:getUpdateSources') as Promise<string[]>,
+    saveUpdateSources: (urls: string[]) =>
+      ipcRenderer.invoke('app:saveUpdateSources', urls) as Promise<string[]>,
     log: (level: 'info' | 'warn' | 'error', scope: string, message: string) =>
       ipcRenderer.invoke('app:log', level, scope, message) as Promise<void>,
   },

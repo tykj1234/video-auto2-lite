@@ -1,11 +1,11 @@
 import { app } from 'electron'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { clientLog } from './logger'
 
 const DEFAULT_SOURCE = 'https://github.com/tykj1234/video-auto2-lite/releases/latest/download/'
 
-function normalizeSource(value: string): string {
+export function normalizeSource(value: string): string {
   let source = String(value || '').trim()
   if (!source) return ''
   source = source.replace(/\/+$/, '') + '/'
@@ -13,21 +13,39 @@ function normalizeSource(value: string): string {
   return source
 }
 
-function configuredSources(): string[] {
-  const values: string[] = []
-  const env = process.env.VIDEO2_UPDATE_URLS || ''
-  for (const item of env.split(/[;,]/)) values.push(item)
+function sourcesFile(): string {
+  return join(app.getPath('userData'), 'update-sources.json')
+}
+
+export function getCustomUpdateSources(): string[] {
   try {
-    const file = join(app.getPath('userData'), 'update-sources.json')
+    const file = sourcesFile()
     if (existsSync(file)) {
       const data = JSON.parse(readFileSync(file, 'utf-8')) as { urls?: unknown }
       if (Array.isArray(data.urls)) {
-        for (const item of data.urls) if (typeof item === 'string') values.push(item)
+        return data.urls
+          .filter((item): item is string => typeof item === 'string')
+          .map(normalizeSource)
+          .filter(Boolean)
       }
     }
   } catch (error) {
     clientLog.warn('updater', 'failed to read update-sources.json', error)
   }
+  return []
+}
+
+export function saveCustomUpdateSources(urls: string[]): string[] {
+  const cleaned = [...new Set(urls.map(normalizeSource).filter(Boolean))]
+  writeFileSync(sourcesFile(), JSON.stringify({ urls: cleaned }, null, 2), 'utf-8')
+  return cleaned
+}
+
+function configuredSources(): string[] {
+  const values: string[] = []
+  const env = process.env.VIDEO2_UPDATE_URLS || ''
+  for (const item of env.split(/[;,]/)) values.push(item)
+  values.push(...getCustomUpdateSources())
   values.push(DEFAULT_SOURCE)
   return [...new Set(values.map(normalizeSource).filter(Boolean))]
 }

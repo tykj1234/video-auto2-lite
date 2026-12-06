@@ -6,6 +6,7 @@ import { clientLog, configureClientLogging, getClientLogPath, openLogDirectory }
 import { handleStartupRollback } from './rollback'
 import { createSettingsStore, selectDownloadDir } from './settings'
 import { UpdaterManager } from './updater/UpdaterManager'
+import { getCustomUpdateSources, saveCustomUpdateSources } from './updateSources'
 
 const settings = createSettingsStore()
 const backend = new BackendManager(settings)
@@ -27,6 +28,8 @@ function registerIpc() {
   ipcMain.handle('app:openReleases', () =>
     shell.openExternal('https://github.com/tykj1234/video-auto2-lite/releases'),
   )
+  ipcMain.handle('app:getUpdateSources', () => getCustomUpdateSources())
+  ipcMain.handle('app:saveUpdateSources', (_event, urls: string[]) => saveCustomUpdateSources(urls))
   ipcMain.handle('app:log', (_event, level: string, scope: string, message: string) => {
     if (level === 'error') clientLog.error(scope || 'renderer', message)
     else if (level === 'warn') clientLog.warn(scope || 'renderer', message)
