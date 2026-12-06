@@ -41,7 +41,7 @@ import mimetypes
 import os
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Callable, Dict, List, Optional
 from urllib.parse import urlparse
 
 import httpx
@@ -389,6 +389,7 @@ class FengpingVideoGenerator:
         model: str = None,
         reference_videos: Optional[List] = None,
         reference_audio_paths: Optional[List] = None,
+        on_task_id: Optional[Callable[[str], None]] = None,
         **kwargs,
     ) -> VideoOutput:
         api_key = _api_key()
@@ -628,6 +629,11 @@ class FengpingVideoGenerator:
             if not task_id:
                 raise RuntimeError(f"[官转] 提交未返回 task_id: {resp.text[:300]}")
             self.last_task_id = task_id
+            if on_task_id:
+                try:
+                    on_task_id(task_id)
+                except Exception:
+                    logger.warning("[官转] 持久化上游 task_id 失败", exc_info=True)
             _asset_refs = list(content_refs)
             if not _asset_refs and image_url.startswith("asset://"):
                 _asset_refs = [image_url]

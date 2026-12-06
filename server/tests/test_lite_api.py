@@ -30,7 +30,13 @@ PNG_1X1 = base64.b64decode(
 
 async def _fake_generate(self, **kwargs):
     self.last_task_id = "mock-provider-task"
-    return VideoOutput(fmt="bytes", ext="mp4", data=b"fake-mp4-bytes")
+    self.last_usage = {"total_tokens": 1234, "total_seconds": 5}
+    return VideoOutput(
+        fmt="bytes",
+        ext="mp4",
+        data=b"fake-mp4-bytes",
+        usage=self.last_usage,
+    )
 
 
 def test_health_and_auth():
@@ -76,6 +82,10 @@ def test_upload_create_poll_download(monkeypatch):
                 break
             time.sleep(0.1)
         assert task and task["status"] == "succeeded", task
+        assert task["total_tokens"] == 1234
+        assert task["total_seconds"] == 5
+        assert task["cost_estimate"] == 0.0123
+        assert task["provider_task_id"] == "mock-provider-task"
 
         downloaded = client.get(f"/api/v1/video-tasks/{task_id}/download", headers=HEADERS)
         assert downloaded.status_code == 200
@@ -173,6 +183,27 @@ def test_reference_media_upload_endpoints():
         )
         assert rejected_audio.status_code == 400
         assert "搭配至少一张参考图" in rejected_audio.json()["detail"]
+
+
+def test_retry_guard_blocks_upstream_submitted_task():
+    from storage.database import create_task, update_task
+
+    task_id = create_task(
+        model="doubao-seedance-2-0-mini",
+        prompt="retry guard",
+        duration=5,
+        aspect_ratio="9:16",
+        resolution="720p",
+        reference_ids=[],
+    )
+    update_task(task_id, status="failed", provider_task_id="upstream-1")
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/v1/video-tasks/{task_id}/retry",
+            headers=HEADERS,
+        )
+    assert response.status_code == 409
+    assert "避免重复扣费" in response.json()["detail"]
 
 
 def test_model_pricing_modes():

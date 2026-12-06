@@ -140,3 +140,24 @@ def pricing_for(
         "label": label,
         "estimated": bool(estimate_5s),
     }
+
+
+def cost_from_usage(
+    model_id: str,
+    resolution: str,
+    submitted_duration: int,
+    total_tokens: int = 0,
+    total_seconds: float = 0,
+) -> float | None:
+    pricing = pricing_for(model_id, resolution, submitted_duration)
+    if not pricing:
+        return None
+    if pricing["mode"] == "per_second":
+        seconds = float(total_seconds or submitted_duration or 0)
+        return round(float(pricing["amount"]) * seconds, 4)
+    if pricing["mode"] == "per_request":
+        return round(float(pricing["amount"]), 4)
+    tokens = int(total_tokens or 0)
+    if tokens:
+        return round(tokens / 1000 * float(pricing.get("price_1k") or 0), 4)
+    return pricing.get("estimate")

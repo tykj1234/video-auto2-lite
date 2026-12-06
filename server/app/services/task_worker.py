@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import threading
 import time
 from pathlib import Path
 
 from generators.fengping_generator import FengpingVideoGenerator
+from model_pricing import cost_from_usage
 from paths import OUTPUTS_DIR
 from storage.database import (
     claim_next_task,
@@ -47,6 +49,11 @@ def _run_task(task: dict) -> None:
             audios.append(audio["path"])
 
         generator = FengpingVideoGenerator()
+
+        def remember_provider_task(provider_id: str) -> None:
+            update_task(task_id, provider_task_id=provider_id)
+            logger.info("[worker] task %s provider_task_id=%s", task_id, provider_id)
+
         output = asyncio.run(
             generator.generate_single_video(
                 prompt=task["prompt"],
@@ -57,20 +64,44 @@ def _run_task(task: dict) -> None:
                 aspect_ratio=task["aspect_ratio"],
                 resolution=task["resolution"],
                 model=task["model"],
+                on_task_id=remember_provider_task,
             )
         )
         output_path = OUTPUTS_DIR / f"{task_id}.mp4"
         output.save(str(output_path))
+
+        usage = output.usage if isinstance(output.usage, dict) else {}
+        total_tokens = int(usage.get("total_tokens") or 0)
+        total_seconds = float(
+            usage.get("total_seconds") or usage.get("duration") or 0
+        )
+        cost = cost_from_usage(
+            task["model"],
+            task["resolution"],
+            task["duration"],
+            total_tokens=total_tokens,
+            total_seconds=total_seconds,
+        )
         update_task(
             task_id,
             status="succeeded",
             provider_task_id=generator.last_task_id or None,
             output_path=str(output_path),
             error=None,
+            usage_json=json.dumps(usage, ensure_ascii=False) if usage else None,
+            total_tokens=total_tokens,
+            total_seconds=total_seconds,
+            cost_estimate=cost,
+            finished_at=time.strftime("%Y-%m-%d %H:%M:%S"),
         )
     except Exception as exc:
         logger.exception("[worker] task %s failed", task_id)
-        update_task(task_id, status="failed", error=str(exc)[:2000])
+        update_task(
+            task_id,
+            status="failed",
+            error=str(exc)[:2000],
+            finished_at=time.strftime("%Y-%m-%d %H:%M:%S"),
+        )
 
 
 def _loop() -> None:

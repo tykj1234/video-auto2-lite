@@ -14,7 +14,7 @@ from api import models, settings as settings_api, uploads, videos
 from config import settings
 from logging_setup import LOG_FILE, configure_logging
 from relay_config import load_runtime_relay_config
-from storage.database import init_db
+from storage.database import init_db, recover_stale_tasks
 from services.task_worker import start_worker, stop_worker
 
 configure_logging()
@@ -25,6 +25,9 @@ logger = logging.getLogger("video2.api")
 async def lifespan(app: FastAPI):
     load_runtime_relay_config()
     init_db()
+    recovered = recover_stale_tasks()
+    if recovered:
+        logger.warning("recovered stale running tasks count=%s", recovered)
     start_worker()
     logger.info("service startup version=0.1.0 log_file=%s", LOG_FILE)
     yield

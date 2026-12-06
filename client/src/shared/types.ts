@@ -54,6 +54,13 @@ export interface VideoTask {
   provider_task_id?: string | null
   output_path?: string | null
   error?: string | null
+  usage?: Record<string, unknown>
+  total_tokens?: number
+  total_seconds?: number
+  cost_estimate?: number | null
+  attempts?: number
+  started_at?: string | null
+  finished_at?: string | null
   created_at: string
   updated_at: string
 }

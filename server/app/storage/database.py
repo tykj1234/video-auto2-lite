@@ -79,10 +79,21 @@ def init_db() -> None:
         )
         # 兼容已有 Lite 数据库，无损补列。
         columns = {row["name"] for row in conn.execute("PRAGMA table_info(video_tasks)")}
-        for name in ("reference_video_ids", "reference_audio_ids"):
+        additions = {
+            "reference_video_ids": "TEXT NOT NULL DEFAULT '[]'",
+            "reference_audio_ids": "TEXT NOT NULL DEFAULT '[]'",
+            "usage_json": "TEXT",
+            "total_tokens": "INTEGER NOT NULL DEFAULT 0",
+            "total_seconds": "REAL NOT NULL DEFAULT 0",
+            "cost_estimate": "REAL",
+            "attempts": "INTEGER NOT NULL DEFAULT 0",
+            "started_at": "TEXT",
+            "finished_at": "TEXT",
+        }
+        for name, column_type in additions.items():
             if name not in columns:
                 conn.execute(
-                    f"ALTER TABLE video_tasks ADD COLUMN {name} TEXT NOT NULL DEFAULT '[]'"
+                    f"ALTER TABLE video_tasks ADD COLUMN {name} {column_type}"
                 )
 
 
@@ -196,6 +207,10 @@ def _parse_task(row: sqlite3.Row) -> dict:
     task = dict(row)
     for key in ("reference_ids", "reference_video_ids", "reference_audio_ids"):
         task[key] = json.loads(task.get(key) or "[]")
+    try:
+        task["usage"] = json.loads(task.get("usage_json") or "{}")
+    except ValueError:
+        task["usage"] = {}
     return task
 
 
@@ -219,6 +234,12 @@ def update_task(task_id: str, **fields: Any) -> None:
         "provider_task_id",
         "output_path",
         "error",
+        "usage_json",
+        "total_tokens",
+        "total_seconds",
+        "cost_estimate",
+        "started_at",
+        "finished_at",
     }
     fields = {key: value for key, value in fields.items() if key in allowed}
     if not fields:
@@ -239,8 +260,36 @@ def claim_next_task() -> Optional[dict]:
         ).fetchone()
         if not row:
             return None
+        now = _now()
         conn.execute(
-            "UPDATE video_tasks SET status = 'running', updated_at = ? WHERE id = ?",
-            (_now(), row["id"]),
+            "UPDATE video_tasks SET status = 'running', started_at = ?, "
+            "attempts = attempts + 1, updated_at = ? WHERE id = ?",
+            (now, now, row["id"]),
         )
         return _parse_task(row)
+
+
+def recover_stale_tasks() -> int:
+    """服务重启后，把遗留 running 任务标记失败，避免永久卡住。"""
+    now = _now()
+    message = "服务重启导致任务中断；如上游已提交，请先核对上游状态再决定是否重试"
+    with get_db() as conn:
+        cursor = conn.execute(
+            "UPDATE video_tasks SET status = 'failed', error = ?, finished_at = ?, "
+            "updated_at = ? WHERE status = 'running'",
+            (message, now, now),
+        )
+        return cursor.rowcount
+
+
+def requeue_failed_task(task_id: str) -> bool:
+    """原子重试：仅失败且未提交过上游的任务可重新排队。"""
+    with get_db() as conn:
+        cursor = conn.execute(
+            "UPDATE video_tasks SET status = 'queued', error = NULL, output_path = NULL, "
+            "usage_json = NULL, total_tokens = 0, total_seconds = 0, cost_estimate = NULL, "
+            "started_at = NULL, finished_at = NULL, updated_at = ? "
+            "WHERE id = ? AND status = 'failed' AND provider_task_id IS NULL",
+            (_now(), task_id),
+        )
+        return cursor.rowcount > 0

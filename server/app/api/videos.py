@@ -18,7 +18,7 @@ from storage.database import (
     get_task,
     get_video_reference,
     list_tasks,
-    update_task,
+    requeue_failed_task,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["video-tasks"])
@@ -107,7 +107,13 @@ def retry_video_task(task_id: str):
         raise HTTPException(status_code=404, detail="任务不存在")
     if task.get("status") != "failed":
         raise HTTPException(status_code=400, detail="只有失败任务可以重试")
-    update_task(task_id, status="queued", error=None, provider_task_id=None, output_path=None)
+    if task.get("provider_task_id"):
+        raise HTTPException(
+            status_code=409,
+            detail="该任务已提交到上游，为避免重复扣费，请先核对上游任务状态",
+        )
+    if not requeue_failed_task(task_id):
+        raise HTTPException(status_code=409, detail="任务状态已变化，请刷新后重试")
     return {"task_id": task_id, "status": "queued"}
 
 

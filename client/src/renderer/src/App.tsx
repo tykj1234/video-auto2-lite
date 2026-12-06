@@ -422,6 +422,10 @@ function TasksPage() {
               <span>{task.reference_ids.length} 张参考图</span>
               {task.reference_video_ids?.length > 0 && <span>{task.reference_video_ids.length} 个参考视频</span>}
               {task.reference_audio_ids?.length > 0 && <span>{task.reference_audio_ids.length} 段参考音频</span>}
+              {Number(task.total_tokens || 0) > 0 && <span>{task.total_tokens} tokens</span>}
+              {Number(task.total_seconds || 0) > 0 && <span>计费 {Number(task.total_seconds).toFixed(1)} 秒</span>}
+              {task.cost_estimate != null && <span>约 {cny(Number(task.cost_estimate))}</span>}
+              {Number(task.attempts || 0) > 1 && <span>第 {task.attempts} 次尝试</span>}
             </div>
             {task.error && <div className="error">{task.error}</div>}
             <div className="task-actions">
