@@ -20,9 +20,9 @@
 
 - 公开仓库：`https://gitee.com/xuanju-residence/video2`
 - 更新源：`https://gitee.com/xuanju-residence/video2/raw/master/`
-- 发行版：`v0.1.22`
-- 安装包：`VideoAuto2-0.1.22-x64-setup.exe`
-- 安装包 SHA-512：`vwic+CaLlIdpHohGcwr3fhuWwIrnPs8J8RmIUsz+r3tUzAo5BR93DWKfrr0lrWgF4ewEqZw1jGulvGQFQYaHJQ==`
+- 发行版：`v0.1.23`
+- 安装包：`VideoAuto2-0.1.23-x64-setup.exe`
+- 安装包 SHA-512：`a5u674uXdFIAqMSrX3pLOOJoX8b/db+f/0GixmXv1AtT+cpiBU+zrH34xdQhBYc98n2403CqjbwBNlrvZ+Or1g==`
 - 本地维护副本：`D:\自动化任务\video2\.tools\gitee-video2`
 - 访问令牌：`D:\自动化任务\video2\.tools\gitee-token.txt`（已被 `.tools/` 忽略，禁止提交）
 
@@ -32,13 +32,13 @@
 - 下载会跳转到 Gitee CDN，带临时 token；
 - 本机实测约 2.0 MB/s，98MB 安装包约 47 秒；
 - Gitee 没有 GitHub 的 `releases/latest/download/` 路由，不能直接把发行版目录当静态源；
-- 0.1.20 客户端实测：探测到 Gitee 源（699ms），识别 0.1.21，下载完成并通过 SHA-512 校验；0.1.22 已按同一流程发布。
+- 0.1.20 客户端实测：探测到 Gitee 源（699ms），识别 0.1.21，下载完成并通过 SHA-512 校验；0.1.22/0.1.23 已按同一流程发布。
 
 ## 发布结构
 
 由于没有 `latest/download`，采用“稳定 `latest.yml` + 版本化安装包”：
 
-1. 安装包上传到 Gitee 发行版附件，标签使用版本号，例如 `v0.1.22`；
+1. 安装包上传到 Gitee 发行版附件，标签使用版本号，例如 `v0.1.23`；
 2. 仓库根目录维护 `latest.yml`，安装包地址写 Gitee 发行版的完整 URL；
 3. 客户端更新源使用仓库 raw 目录：
 
@@ -51,14 +51,14 @@ https://gitee.com/xuanju-residence/video2/raw/master/
 当前 `latest.yml`：
 
 ```yaml
-version: 0.1.22
+version: 0.1.23
 files:
-  - url: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.22/VideoAuto2-0.1.22-x64-setup.exe
-    sha512: vwic+CaLlIdpHohGcwr3fhuWwIrnPs8J8RmIUsz+r3tUzAo5BR93DWKfrr0lrWgF4ewEqZw1jGulvGQFQYaHJQ==
-    size: 98190689
-path: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.22/VideoAuto2-0.1.22-x64-setup.exe
-sha512: vwic+CaLlIdpHohGcwr3fhuWwIrnPs8J8RmIUsz+r3tUzAo5BR93DWKfrr0lrWgF4ewEqZw1jGulvGQFQYaHJQ==
-releaseDate: '2026-12-06T18:27:47.949Z'
+  - url: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.23/VideoAuto2-0.1.23-x64-setup.exe
+    sha512: a5u674uXdFIAqMSrX3pLOOJoX8b/db+f/0GixmXv1AtT+cpiBU+zrH34xdQhBYc98n2403CqjbwBNlrvZ+Or1g==
+    size: 98190935
+path: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.23/VideoAuto2-0.1.23-x64-setup.exe
+sha512: a5u674uXdFIAqMSrX3pLOOJoX8b/db+f/0GixmXv1AtT+cpiBU+zrH34xdQhBYc98n2403CqjbwBNlrvZ+Or1g==
+releaseDate: '2026-12-06T19:10:35.616Z'
 ```
 
 客户端内置源：

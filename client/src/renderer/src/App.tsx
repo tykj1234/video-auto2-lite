@@ -114,6 +114,8 @@ function CreatePage() {
   const [references, setReferences] = useState<ReferenceImage[]>([])
   const [videos, setVideos] = useState<ReferenceImage[]>([])
   const [audios, setAudios] = useState<ReferenceImage[]>([])
+  const [providers, setProviders] = useState<ProviderProfile[]>([])
+  const [activeProviderId, setActiveProviderId] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
 
@@ -122,19 +124,47 @@ function CreatePage() {
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
 
-  useEffect(() => {
-    window.video2.api.models().then((result) => {
+  async function loadGenerators() {
+    try {
+      const result = await window.video2.api.models()
       setGenerators(result.models)
       const first = result.models[0]
-      if (first) {
-        setGeneratorKind(first.kind)
-        setModel(first.models[0]?.value || '')
-        setDuration(first.models[0]?.durations?.[0] || first.duration_steps?.[0] || 5)
-        setAspectRatio(first.aspect_ratios?.[0] || '9:16')
-        setResolution(first.resolutions?.[0] || '720p')
-      }
-    }).catch((error) => setMessage(errorText(error)))
+      setGeneratorKind(first?.kind || 'fengping')
+      setModel(first?.models[0]?.value || '')
+      setDuration(first?.models[0]?.durations?.[0] || first?.duration_steps?.[0] || 5)
+      setAspectRatio(first?.aspect_ratios?.[0] || '9:16')
+      setResolution(first?.resolutions?.[0] || '720p')
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+  }
+
+  useEffect(() => {
+    void loadGenerators()
+    window.video2.api.providers()
+      .then((result) => {
+        setProviders(result.providers)
+        const active = result.providers.find((item) => item.active)
+        setActiveProviderId(active?.id || '')
+      })
+      .catch((error) => setMessage(errorText(error)))
   }, [])
+
+  async function switchProvider(providerId: string) {
+    if (!providerId || providerId === activeProviderId) return
+    setBusy(true)
+    setMessage('')
+    try {
+      const result = await window.video2.api.activateProvider(providerId)
+      setProviders(result.providers)
+      setActiveProviderId(providerId)
+      await loadGenerators()
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function selectReferences() {
     setBusy(true)
@@ -224,17 +254,25 @@ function CreatePage() {
       <div className="create-layout">
         <div className="card form-card">
           <label className="field">
-            <span>生成渠道</span>
-            <select value={generatorKind} onChange={(event) => {
-              const kind = event.target.value
-              setGeneratorKind(kind)
-              const next = generators.find((item) => item.kind === kind)
-              setModel(next?.models[0]?.value || '')
-              setDuration(next?.models[0]?.durations?.[0] || 5)
-            }}>
-              {generators.map((item) => <option key={item.kind} value={item.kind}>{item.label}</option>)}
+            <span>供应商</span>
+            <select
+              value={activeProviderId}
+              onChange={(event) => void switchProvider(event.target.value)}
+              disabled={busy || providers.length === 0}
+            >
+              {providers.length === 0 && <option value="">未配置供应商</option>}
+              {providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {provider.provider_name}{provider.active ? '（当前）' : ''}
+                </option>
+              ))}
             </select>
           </label>
+          <div className="path-hint">
+            {providers.length > 1
+              ? '切换供应商会同时切换中转地址、Key 和模型列表。'
+              : '供应商和 Key 在“设置 → 供应商”中管理。'}
+          </div>
 
           <label className="field">
             <span>模型</span>
@@ -255,7 +293,7 @@ function CreatePage() {
           </label>
           {generator && generator.models.length === 0 && (
             <div className="notice">
-              尚未同步模型。请先到“设置 → 中转 API”配置地址和 Key，拉取模型并勾选保存。
+              尚未同步模型。请先到“设置 → 供应商”配置地址和 Key，拉取模型并勾选保存。
             </div>
           )}
           {modelInfo?.pricing && (
@@ -918,7 +956,7 @@ function SettingsPage() {
       <div className="page-head">
         <div>
           <h1>设置</h1>
-          <p>配置 Lite 服务连接、中转 API 和下载目录。</p>
+          <p>配置 Lite 服务、供应商和下载目录。</p>
         </div>
       </div>
 
