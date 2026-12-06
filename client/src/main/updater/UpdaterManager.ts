@@ -1,0 +1,133 @@
+import { app, BrowserWindow } from 'electron'
+import { autoUpdater, type UpdateInfo } from 'electron-updater'
+import { EventEmitter } from 'node:events'
+import { clientLog } from '../logger'
+import type { UpdateStatus } from '../../shared/types'
+
+export class UpdaterManager extends EventEmitter {
+  private status: UpdateStatus = {
+    checking: false,
+    available: false,
+    downloading: false,
+    downloaded: false,
+    error: null,
+    progress: null,
+    version: null,
+    releaseDate: null,
+    releaseNotes: null,
+    enabled: app.isPackaged,
+  }
+
+  private mainWindow: BrowserWindow | null = null
+  private readonly enabled = app.isPackaged
+
+  constructor() {
+    super()
+    autoUpdater.autoDownload = false
+    autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.allowPrerelease = false
+    autoUpdater.allowDowngrade = false
+    autoUpdater.logger = {
+      info: (message?: unknown) => clientLog.info('updater', String(message ?? '')),
+      warn: (message?: unknown) => clientLog.warn('updater', String(message ?? '')),
+      error: (message?: unknown) => clientLog.error('updater', message),
+      debug: (message?: unknown) => clientLog.info('updater', String(message ?? '')),
+    }
+
+    const feedUrl = (process.env.VIDEO2_UPDATE_URL || '').trim()
+    if (feedUrl) {
+      autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl })
+      clientLog.info('updater', `feed override ${feedUrl}`)
+    }
+
+    autoUpdater.on('checking-for-update', () => {
+      this.patch({ checking: true, error: null })
+    })
+    autoUpdater.on('update-available', (info: UpdateInfo) => {
+      this.patch({
+        checking: false,
+        available: true,
+        version: info.version,
+        releaseDate: info.releaseDate,
+        releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : null,
+      })
+      if (process.env.VIDEO2_UPDATE_AUTO_DOWNLOAD === '1') {
+        void this.downloadUpdate()
+      }
+    })
+    autoUpdater.on('update-not-available', (info: UpdateInfo) => {
+      this.patch({ checking: false, available: false, version: info.version })
+    })
+    autoUpdater.on('download-progress', (progress) => {
+      this.patch({
+        downloading: true,
+        progress: {
+          percent: progress.percent,
+          bytesPerSecond: progress.bytesPerSecond,
+          transferred: progress.transferred,
+          total: progress.total,
+        },
+      })
+    })
+    autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
+      this.patch({ downloading: false, downloaded: true, progress: null, version: info.version })
+      if (process.env.VIDEO2_UPDATE_AUTO_INSTALL === '1') {
+        setTimeout(() => this.installUpdate(), 1500)
+      }
+    })
+    autoUpdater.on('error', (error: Error) => {
+      clientLog.error('updater', error)
+      this.patch({ checking: false, downloading: false, error: error.message })
+    })
+  }
+
+  initialize(mainWindow: BrowserWindow) {
+    this.mainWindow = mainWindow
+    if (this.enabled) {
+      setTimeout(() => void this.checkForUpdates(), 6000)
+      setInterval(() => void this.checkForUpdates(), 6 * 60 * 60 * 1000)
+    }
+  }
+
+  private patch(update: Partial<UpdateStatus>) {
+    this.status = { ...this.status, ...update }
+    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
+      this.mainWindow.webContents.send('updater:status', this.status)
+    }
+    this.emit('status', this.status)
+  }
+
+  async checkForUpdates() {
+    if (!this.enabled) {
+      this.patch({ checking: false, error: '开发模式不支持自动更新，请使用打包安装版测试' })
+      return
+    }
+    if (this.status.checking || this.status.downloading) return
+    this.patch({ checking: true, error: null })
+    try {
+      await autoUpdater.checkForUpdates()
+    } catch (error) {
+      clientLog.error('updater', error, 'check failed')
+      this.patch({ checking: false, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  async downloadUpdate() {
+    if (!this.status.available || this.status.downloading || this.status.downloaded) return
+    this.patch({ downloading: true, error: null })
+    try {
+      await autoUpdater.downloadUpdate()
+    } catch (error) {
+      this.patch({ downloading: false, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  installUpdate() {
+    if (!this.status.downloaded) return
+    autoUpdater.quitAndInstall(false, true)
+  }
+
+  getStatus() {
+    return { ...this.status }
+  }
+}

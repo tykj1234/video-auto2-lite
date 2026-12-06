@@ -1,0 +1,187 @@
+# -*- coding: utf-8 -*-
+"""不消耗中转额度的 Lite API 冒烟测试。"""
+from __future__ import annotations
+
+import base64
+import os
+import tempfile
+import time
+
+os.environ["VIDEO2_ACCESS_TOKEN"] = "test-token"
+os.environ["RELAY_API_KEY"] = "test-relay-key"
+os.environ["VIDEO2_DATA_DIR"] = tempfile.mkdtemp(prefix="video2-test-")
+os.environ["FENGPING_REF_MODE"] = "multi"
+
+from fastapi.testclient import TestClient
+
+from api import settings as settings_api
+from generators.fengping_generator import FengpingVideoGenerator
+from interfaces.video_output import VideoOutput
+from main import app
+from model_pricing import pricing_for
+from relay_client import _auth_error_message
+from relay_config import get_api_key, get_base_url
+
+HEADERS = {"Authorization": "Bearer test-token"}
+PNG_1X1 = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
+async def _fake_generate(self, **kwargs):
+    self.last_task_id = "mock-provider-task"
+    return VideoOutput(fmt="bytes", ext="mp4", data=b"fake-mp4-bytes")
+
+
+def test_health_and_auth():
+    with TestClient(app) as client:
+        assert client.get("/api/health").status_code == 200
+        assert client.get("/api/v1/models").status_code == 401
+        response = client.get("/api/v1/models", headers=HEADERS)
+        assert response.status_code == 200
+        assert response.json()["models"][0]["kind"] == "fengping"
+
+
+def test_upload_create_poll_download(monkeypatch):
+    monkeypatch.setattr(FengpingVideoGenerator, "generate_single_video", _fake_generate)
+    with TestClient(app) as client:
+        upload = client.post(
+            "/api/v1/reference-images",
+            headers=HEADERS,
+            files={"file": ("ref.png", PNG_1X1, "image/png")},
+        )
+        assert upload.status_code == 200, upload.text
+        reference_id = upload.json()["reference_id"]
+
+        created = client.post(
+            "/api/v1/video-tasks",
+            headers=HEADERS,
+            json={
+                "prompt": "图片1中的人物缓慢转头",
+                "model": "doubao-seedance-2-0-mini",
+                "duration": 5,
+                "aspect_ratio": "9:16",
+                "resolution": "720p",
+                "reference_ids": [reference_id],
+            },
+        )
+        assert created.status_code == 202, created.text
+        task_id = created.json()["task_id"]
+
+        deadline = time.time() + 10
+        task = None
+        while time.time() < deadline:
+            task = client.get(f"/api/v1/video-tasks/{task_id}", headers=HEADERS).json()
+            if task["status"] in ("succeeded", "failed"):
+                break
+            time.sleep(0.1)
+        assert task and task["status"] == "succeeded", task
+
+        downloaded = client.get(f"/api/v1/video-tasks/{task_id}/download", headers=HEADERS)
+        assert downloaded.status_code == 200
+        assert downloaded.content == b"fake-mp4-bytes"
+
+
+def test_relay_settings_mask_key_and_keep_existing_key():
+    with TestClient(app) as client:
+        before = client.get("/api/v1/settings/relay", headers=HEADERS)
+        assert before.status_code == 200, before.text
+        assert before.json()["has_api_key"] is True
+        assert before.json()["api_key_masked"] != get_api_key()
+
+        saved = client.put(
+            "/api/v1/settings/relay",
+            headers=HEADERS,
+            json={
+                "base_url": "https://relay.example/",
+                "api_key": "",
+                "model_ids": ["doubao-seedance-2-0-mini"],
+                "ref_mode": "multi",
+            },
+        )
+        assert saved.status_code == 200, saved.text
+        assert saved.json()["settings"]["api_key_masked"] != get_api_key()
+        assert get_base_url() == "https://relay.example"
+        assert get_api_key() == "test-relay-key"
+
+
+def test_relay_model_sync_filters_video_models(monkeypatch):
+    async def fake_fetch(base_url, api_key):
+        models = [
+            {"id": "doubao-seedance-2-0-mini", "owned_by": "api-relay", "is_video": True},
+            {"id": "seedream-4.0", "owned_by": "api-relay", "is_video": False},
+        ]
+        return {
+            "ok": True,
+            "base_url": base_url,
+            "latency_ms": 12,
+            "model_count": 2,
+            "video_model_count": 1,
+            "models": models,
+            "video_models": models[:1],
+        }
+
+    monkeypatch.setattr(settings_api, "fetch_models", fake_fetch)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/settings/relay/models",
+            headers=HEADERS,
+            json={"save": True},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["saved_model_ids"] == ["doubao-seedance-2-0-mini"]
+
+        models = client.get("/api/v1/models", headers=HEADERS)
+        assert models.status_code == 200
+        values = [item["value"] for item in models.json()["models"][0]["models"]]
+        assert values == ["doubao-seedance-2-0-mini"]
+
+
+def test_relay_auth_error_messages_are_actionable():
+    assert "待平台审核" in _auth_error_message(403, "key_pending", "pending approval")
+    assert "IP 白名单" in _auth_error_message(403, "ip_not_allowed", "")
+    assert "无效" in _auth_error_message(401, "invalid_api_key", "")
+
+
+def test_reference_media_upload_endpoints():
+    with TestClient(app) as client:
+        video = client.post(
+            "/api/v1/reference-videos",
+            headers=HEADERS,
+            files={"file": ("ref.mp4", b"fake-video", "video/mp4")},
+        )
+        assert video.status_code == 200, video.text
+        assert video.json()["reference_id"].startswith("refv_")
+
+        audio = client.post(
+            "/api/v1/reference-audios",
+            headers=HEADERS,
+            files={"file": ("ref.mp3", b"fake-audio", "audio/mpeg")},
+        )
+        assert audio.status_code == 200, audio.text
+        assert audio.json()["reference_id"].startswith("refa_")
+
+        rejected_audio = client.post(
+            "/api/v1/video-tasks",
+            headers=HEADERS,
+            json={
+                "prompt": "test",
+                "model": "MiniMax-H3_10",
+                "duration": 5,
+                "reference_audio_ids": [audio.json()["reference_id"]],
+            },
+        )
+        assert rejected_audio.status_code == 400
+        assert "搭配至少一张参考图" in rejected_audio.json()["detail"]
+
+
+def test_model_pricing_modes():
+    seconds = pricing_for("doubao-seedance-2-0-mini-jy", "720p", 5)
+    assert seconds and seconds["mode"] == "per_second"
+    assert seconds["label"] == "¥0.13/秒"
+
+    token = pricing_for("doubao-seedance-2-0-mini", "720p", 5)
+    assert token and token["mode"] == "token"
+    assert token["estimate"] == 0.8
+
+    assert pricing_for("unknown-model") is None

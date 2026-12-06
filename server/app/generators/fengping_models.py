@@ -1,0 +1,303 @@
+# -*- coding: utf-8 -*-
+"""官转（New API 视频网关）模型表 —— 纯数据，不依赖运行时模块。
+
+Profile 与 Generator 共用这一张表：新增/调整模型只改这里，前端下拉、
+参考图上限、请求参数都会跟着变。
+
+模型 id 以网关公开 ``GET /api/pricing`` 的 ``model_name`` 为准（2026-11-12 实拉）：
+  - doubao-seedance-2-0 / -mini / -2-5：字节 Seedance 官转渠道；
+  - wan3.0-video / -prime：阿里万相 3.0；
+  - ``-jy`` 后缀：剪映渠道（base64 与 asset:// 均被上游拒绝——参考图走图床公网 URL，generator 专用分支）。
+
+``asset_mode`` / ``ref_image_cap`` 是素材库对齐字段（2026-11-13 实测）：
+  - 非 ``-jy``：``asset_mode=True``，走 ``/v3/assets`` → ``asset://``；
+    Seedance 家族 9 张、万相先 1 张；
+  - ``-jy``：``asset_mode=False``（不走素材库）——参考图由 generator 专用分支转图床公网 URL。
+
+``durations`` / ``resolutions`` 是按同家族官方档位给的保守值；真实出片后按网关
+报错/结果回改（见 docs/plans/2026-11-13_中转API切换与素材库决策.md）。
+"""
+from __future__ import annotations
+
+import re
+from typing import Dict, List
+
+# 内联模式（v1 image 字段）只放 1 张——官方 DTO 的 image 是单值。
+# 素材库模式（asset:// + v1 content[]）实测请求体可带多张，Seedance 家族按
+# 官方上限 9 张放行；实际出片能力待余额恢复后回归。
+REF_IMAGE_CAP = 1
+ASSET_REF_IMAGE_CAP = 9
+
+# 参数风格：2026-11-19 起全量切 ark_content（/v2 文档格式）。
+# 中转站《参考图不生效-根因与修复指引》实测：/v1 扁平 DTO（prompt+width/height/image）
+# 是未文档化旧路径——受理/计费/prompt 正常但**参考图被静默丢弃**；/v2 原生 content[]
+# （text @图片N + image_url role="reference_image" + ratio/resolution）参考图实测生效。
+# 旧 flat 形态代码保留在 fengping_generator（param_style="newapi_flat" 可回退）。
+DEFAULT_PARAM_STYLE = "ark_content"
+
+MODEL_SPECS: Dict[str, Dict] = {
+    # 2026-11-13 用户采纳的 9 个模型（硬编码，不再动态拉取）。
+    # 素材库对齐：非 -jy 渠道走 /v3/assets + asset://；-jy 为内联渠道（参考图走图床公网 URL）。
+    # Seedance 家族 9 张；MiniMax / 可灵 / 万相先保守 1 张，实测后再放开。
+    "MiniMax-H3_10": {
+        # 用户已在中转启用；与 MiniMax-H3 同能力，只保留这一个 H3 条目。
+        "label": "MiniMax H3（10 渠道）",
+        # 源站价格表：480P / 768P / 2K（无 720P）；按用户要求放 480P/768P，
+        # 默认 768P（列表第一项），2K 暂不开放。
+        "durations": [5, 10, 15],
+        "resolutions": ["768p", "480p"],
+        "family": "minimax",
+        "asset_mode": True,
+        "ref_image_cap": 9,
+    },
+    "doubao-seedance-2-0-aicc": {
+        "label": "Seedance 2.0（AICC）",
+        "durations": [5, 10, 15],
+        "resolutions": ["720p", "1080p"],
+        "family": "seedance",
+        "asset_mode": True,
+        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+    },
+    "doubao-seedance-2-0-fast": {
+        "label": "Seedance 2.0 Fast",
+        "durations": [5, 10, 15],
+        "resolutions": ["720p", "1080p"],
+        "family": "seedance",
+        "asset_mode": True,
+        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+    },
+    "doubao-seedance-2-0-mini": {
+        "label": "Seedance 2.0 Mini",
+        "durations": [5, 10, 15],
+        "resolutions": ["720p", "1080p"],
+        "family": "seedance",
+        "asset_mode": True,
+        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+    },
+    "doubao-seedance-2-5": {
+        "label": "Seedance 2.5",
+        # 源站文档：Seedance 2.5（剪映渠道）4–30s；统一视频入口官方范围 [2,30]。
+        # 非剪映渠道的 30s 真实出片待上游充值后回归；先按文档放出 30s 档。
+        "durations": [5, 10, 15, 30],
+        "resolutions": ["720p", "1080p"],
+        "family": "seedance",
+        "asset_mode": True,
+        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+    },
+    "doubao-seedance-2-0-mini-jy": {
+        # 剪映渠道（2026-11-16 两次实测）：base64 内联与 asset:// 均被上游拒绝，
+        # 参考图唯一可行 = 图床公网 http(s) URL（generator 专用分支，不走素材库）。
+        "label": "Seedance 2.0 Mini（内联渠道）",
+        "durations": [5, 10, 15],
+        "resolutions": ["720p", "1080p"],
+        "family": "seedance",
+        "asset_mode": False,
+        "ref_image_cap": 9,
+    },
+    "doubao-seedance-2-5-jy": {
+        # 剪映渠道同 mini-jy：base64 与 asset:// 均拒，参考图走图床公网 URL。
+        "label": "Seedance 2.5（内联渠道）",
+        "durations": [5, 10, 15, 30],
+        "resolutions": ["720p", "1080p"],
+        "family": "seedance",
+        "asset_mode": False,
+        "ref_image_cap": 9,
+    },
+    "kling-4.0": {
+        "label": "可灵 4.0",
+        # 源站定价表：720p ¥1/s、1080p ¥1.5/s；文档时长 3–30s（默认 5）。
+        "durations": [5, 10, 15, 30],
+        "resolutions": ["720p", "1080p"],
+        "family": "kling",
+        "asset_mode": True,
+        "ref_image_cap": 10,
+    },
+    "wan3.0-video": {
+        "label": "万相 3.0",
+        # 源站价格表：480P / 720P / 1080P
+        "durations": [5, 10],
+        "resolutions": ["480p", "720p", "1080p"],
+        "family": "wan",
+        "asset_mode": True,
+        "ref_image_cap": 10,
+    },
+    "wan3.0-video-prime": {
+        "label": "万相 3.0 Prime",
+        # 源站价格表：480P / 720P / 1080P
+        "durations": [5, 10],
+        "resolutions": ["480p", "720p", "1080p"],
+        "family": "wan",
+        "asset_mode": True,
+        "ref_image_cap": 10,
+    },
+}
+
+# 默认用 H3（10 渠道）：用户采纳列表的第一项；中转已启用，按秒计费。
+DEFAULT_MODEL = "MiniMax-H3_10"
+
+# 参考音频能力（中转 content[].audio_url + role=reference_audio）。
+# 先按官方多模态参考能力登记；未登记的模型前端不展示音频入口。
+REF_AUDIO_CAP = 3
+REF_AUDIO_MODELS = frozenset({
+    "MiniMax-H3_10",
+    "doubao-seedance-2-5",
+    "doubao-seedance-2-5-jy",
+})
+
+# 图片/素材模型的标记：这些不能进视频链路（网关 /v1/models 里混着
+# seedream、image-*、*Asset，设置页模型覆盖也可能手滑填进来）。
+_IMAGE_OR_ASSET_MARKERS = (
+    "seedream", "seededit", "image-", "image_", "asset",
+)
+
+
+def is_video_model(model_id: str) -> bool:
+    """模型 id 是否可用于视频生成（排除图片/素材模型）。"""
+    low = (model_id or "").strip().lower()
+    if not low:
+        return False
+    return not any(m in low for m in _IMAGE_OR_ASSET_MARKERS)
+
+
+# 上游服务商家族（设置页「获取模型列表」按它分组/筛选）。
+# 官转网关 ``/v1/models`` 的 owned_by 统一是 api-relay，无法据此区分上游，
+# 只能按模型 id 归类；未知视频模型落到 other，仍可在「全部视频模型」里选。
+FAMILY_LABELS: Dict[str, str] = {
+    "seedance": "Seedance（豆包）",
+    "minimax": "MiniMax",
+    "kling": "可灵 Kling",
+    "wan": "万相 Wan",
+    "other": "其他视频模型",
+}
+
+
+def model_family(model_id: str) -> str:
+    """按模型 id 归到上游服务商家族；未知返回 ``other``。
+
+    仅用于设置页展示/筛选，不参与生成路由。
+    """
+    low = (model_id or "").strip().lower()
+    if not low:
+        return "other"
+    if "seedance" in low:
+        return "seedance"
+    if low.startswith("minimax") or "minimax-h3" in low or low == "h3" or low.startswith("h3-"):
+        return "minimax"
+    if low.startswith("kling") or "-kling" in low or "_kling" in low:
+        return "kling"
+    if low.startswith("wan") or "wan3" in low or "wan-3" in low or "wan_3" in low:
+        return "wan"
+    return "other"
+
+
+def is_gateway_video_model(
+    model_id: str, owned_by: str = "", *, include_channels: bool = False,
+) -> bool:
+    """官转 ``/v1/models`` 全量目录里筛视频模型（设置页「获取模型列表」用）。
+
+    与 :func:`is_video_model` 的区别：网关目录混着 LLM / 生图，不能只看
+    “不是图片就放行”，必须 id 命中已知视频家族，或 owned_by 明确是视频渠道。
+
+    ``include_channels=False`` 时排除 ``_10`` / ``_self`` 这类内部渠道后缀
+    （旧「测试连接」的展示口径）；获取模型列表时传 True，否则会漏掉
+    ``MiniMax-H3_10`` 这种当前默认模型。
+    """
+    oid = (model_id or "").strip().lower()
+    owner = (owned_by or "").strip().lower()
+    if not oid:
+        return False
+    if "asset" in oid or "asset" in owner:
+        return False
+    if not include_channels and re.search(r"_(?:\d+|self(?:-vip)?)$", oid):
+        return False
+    if model_family(oid) in ("seedance", "minimax", "kling", "wan"):
+        return True
+    return "video" in owner or owner in ("ali", "minimax-h3", "tencentvideo")
+
+
+def spec_for(model_id: str) -> Dict:
+    """按模型 id 取能力；未知 id 按名字前缀归到最近家族，再退通用档。
+
+    设置页允许用 ``model_ids`` 覆盖模型列表（换自己的中转站时 id 可能不同）。
+    覆盖项没有内置能力表，靠这里做前缀启发式，保证下拉仍可联动时长/分辨率。
+
+    素材库对齐规则（2026-11-13 实测）：
+    - ``-jy`` 后缀 = 内联渠道：不接 ``asset://``，多图走内联 content[]；
+    - 其余 Seedance / 万相等渠道：走 ``/v3/assets``，Seedance 家族按 9 张上限。
+    """
+    m = (model_id or "").strip()
+    if m in MODEL_SPECS:
+        spec = dict(MODEL_SPECS[m])
+        spec.setdefault("param_style", DEFAULT_PARAM_STYLE)
+        spec.setdefault("asset_mode", True)
+        spec.setdefault("ref_image_cap", REF_IMAGE_CAP)
+        return spec
+    low = m.lower()
+    is_jy = low.endswith("-jy") or low.endswith("_jy") or "-jy-" in low
+    if "seedance" in low and ("2-5" in low or "2.5" in low):
+        base = dict(MODEL_SPECS["doubao-seedance-2-5"])
+    elif "seedance" in low:
+        # 2.0 家族的通用兜底（mini/fast/aicc/ark 能力一致）
+        base = dict(MODEL_SPECS["doubao-seedance-2-0-mini"])
+    elif low.startswith("minimax") or low == "h3" or low.startswith("h3-"):
+        # H3 / H3_10 / 未来 H3-xxx：能力同源，避免未知变体掉进 generic 档
+        base = dict(MODEL_SPECS["MiniMax-H3_10"])
+    elif low.startswith("kling") or "-kling" in low or "_kling" in low:
+        base = dict(MODEL_SPECS["kling-4.0"])
+    elif low.startswith("wan") or "wan3" in low or "wan-3" in low:
+        base = dict(MODEL_SPECS["wan3.0-video"])
+    else:
+        base = {
+            "durations": [5, 10],
+            "resolutions": ["720p"],
+            "family": "generic",
+        }
+    base["label"] = m or DEFAULT_MODEL
+    base.setdefault("param_style", DEFAULT_PARAM_STYLE)
+    if is_jy:
+        # 内联渠道：浏览器自动化/专用通道自己处理参考图，不走素材库。
+        base["asset_mode"] = False
+        base["ref_image_cap"] = REF_IMAGE_CAP
+        base["label"] = f"{m}（内联渠道）"
+    else:
+        base.setdefault("asset_mode", True)
+        # 素材库渠道走 ASSET_REF_IMAGE_CAP（9），与内置 Seedance/万相/可灵一致；
+        # 旧代码用 REF_IMAGE_CAP（1）导致设置页自定义模型 ID 后参考图只剩 1 张。
+        base.setdefault("ref_image_cap", ASSET_REF_IMAGE_CAP)
+    return base
+
+
+def ui_models(model_ids: List[str] = None) -> List[Dict]:
+    """生成前端 ``models[]`` 项（与 VideoGeneratorProfile.describe() 同形）。
+
+    ``model_ids`` 非空时按它生成（顺序即下拉顺序，第一项为默认）；
+    为空时用内置模型表。图片/素材模型一律剔除——它们不属于视频链路。
+    """
+    ids = [str(x).strip() for x in (model_ids or []) if str(x).strip()]
+    ids = [x for x in ids if is_video_model(x)]
+    if not ids:
+        ids = list(MODEL_SPECS.keys())
+    from generators.ref_video import FENGPING_REF_VIDEO_MODELS
+    out: List[Dict] = []
+    for mid in ids:
+        from model_pricing import pricing_for
+        spec = spec_for(mid)
+        resolutions = list(spec.get("resolutions") or ["720p"])
+        durations = list(spec.get("durations") or [5, 10])
+        supports_video = mid in FENGPING_REF_VIDEO_MODELS
+        supports_audio = mid in REF_AUDIO_MODELS
+        out.append({
+            "value": mid,
+            "label": spec.get("label") or mid,
+            "durations": durations,
+            "resolutions": resolutions,
+            "ref_image_cap": int(spec.get("ref_image_cap") or REF_IMAGE_CAP),
+            # 前端可据此提示「素材库 / 内联」；不认识的字段会被忽略，不影响旧前端。
+            "asset_mode": bool(spec.get("asset_mode", True)),
+            "supports_ref_video": supports_video,
+            "ref_video_cap": 5 if supports_video else 0,
+            "supports_ref_audio": supports_audio,
+            "ref_audio_cap": REF_AUDIO_CAP if supports_audio else 0,
+            "pricing": pricing_for(mid, resolutions[0], durations[0]),
+        })
+    return out

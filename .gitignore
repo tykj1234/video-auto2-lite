@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+server/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Node / Electron
+node_modules/
+dist/
+out/
+release/
+*.log
+
+# Local tooling / runtime outputs
+.tools/
+.wrangler/
+logs/
+output/
+updates-test/
+server/data/logs/
+
+# Local secrets
+.env
+server/.env
+client/.env
+
+# OS
+.DS_Store
+Thumbs.db

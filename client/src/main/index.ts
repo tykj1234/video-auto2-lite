@@ -1,0 +1,129 @@
+import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
+import { join } from 'node:path'
+import { LiteApi } from './api'
+import { clientLog, configureClientLogging, getClientLogPath, openLogDirectory } from './logger'
+import { createSettingsStore, selectDownloadDir } from './settings'
+import { UpdaterManager } from './updater/UpdaterManager'
+
+const settings = createSettingsStore()
+const api = new LiteApi(settings)
+const updater = new UpdaterManager()
+let mainWindow: BrowserWindow | null = null
+
+function registerIpc() {
+  ipcMain.handle('settings:get', () => settings.store)
+  ipcMain.handle('settings:save', (_event, value) => {
+    settings.set(value)
+    return settings.store
+  })
+  ipcMain.handle('settings:selectDownloadDir', () => selectDownloadDir(settings.get('downloadDir')))
+  ipcMain.handle('app:version', () => app.getVersion())
+  ipcMain.handle('app:logPath', () => getClientLogPath())
+  ipcMain.handle('app:openLogs', () => shell.openPath(openLogDirectory()))
+  ipcMain.handle('app:showInFolder', (_event, filePath: string) => shell.showItemInFolder(filePath))
+  ipcMain.handle('app:log', (_event, level: string, scope: string, message: string) => {
+    if (level === 'error') clientLog.error(scope || 'renderer', message)
+    else if (level === 'warn') clientLog.warn(scope || 'renderer', message)
+    else clientLog.info(scope || 'renderer', message)
+  })
+
+  ipcMain.handle('api:health', () => api.health())
+  ipcMain.handle('api:models', () => api.models())
+  ipcMain.handle('api:relaySettings', () => api.relaySettings())
+  ipcMain.handle('api:saveRelaySettings', (_event, payload) => api.saveRelaySettings(payload))
+  ipcMain.handle('api:testRelay', (_event, payload) => api.testRelay(payload))
+  ipcMain.handle('api:syncRelayModels', () => api.syncRelayModels())
+  ipcMain.handle('api:selectReferences', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择参考图',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }],
+    })
+    return result.canceled ? [] : result.filePaths
+  })
+  ipcMain.handle('api:selectVideos', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择参考视频',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '视频', extensions: ['mp4', 'mov'] }],
+    })
+    return result.canceled ? [] : result.filePaths
+  })
+  ipcMain.handle('api:selectAudios', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择参考音频',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: '音频', extensions: ['mp3', 'wav'] }],
+    })
+    return result.canceled ? [] : result.filePaths
+  })
+  ipcMain.handle('api:uploadReference', (_event, filePath: string) => api.uploadReference(filePath))
+  ipcMain.handle('api:uploadReferenceVideo', (_event, filePath: string) => api.uploadReferenceVideo(filePath))
+  ipcMain.handle('api:uploadReferenceAudio', (_event, filePath: string) => api.uploadReferenceAudio(filePath))
+  ipcMain.handle('api:createTask', (_event, payload) => api.createTask(payload))
+  ipcMain.handle('api:tasks', () => api.tasks())
+  ipcMain.handle('api:task', (_event, taskId: string) => api.task(taskId))
+  ipcMain.handle('api:retryTask', (_event, taskId: string) => api.retryTask(taskId))
+  ipcMain.handle('api:previewTask', (_event, taskId: string) => api.previewTask(taskId))
+  ipcMain.handle('api:downloadTask', (_event, taskId: string) => api.downloadTask(taskId))
+
+  ipcMain.handle('updater:check', () => updater.checkForUpdates())
+  ipcMain.handle('updater:download', () => updater.downloadUpdate())
+  ipcMain.handle('updater:install', () => updater.installUpdate())
+  ipcMain.handle('updater:status', () => updater.getStatus())
+}
+
+function createWindow() {
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 1080,
+    minHeight: 720,
+    title: 'VideoAuto2',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  })
+
+  updater.initialize(mainWindow)
+  mainWindow.webContents.on('did-fail-load', (_event, code, description, url) => {
+    clientLog.error('window', new Error(description), `did-fail-load ${code} ${url}`)
+  })
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    clientLog.error('window', new Error(details.reason), 'render-process-gone')
+  })
+  mainWindow.on('closed', () => {
+    mainWindow = null
+  })
+
+  if (process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
+  } else {
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+process.on('unhandledRejection', (reason) => {
+  clientLog.error('process', reason, 'unhandledRejection')
+})
+
+process.on('uncaughtException', (error) => {
+  clientLog.error('process', error, 'uncaughtException')
+})
+
+app.whenReady().then(() => {
+  configureClientLogging()
+  clientLog.info('app', `ready ${app.getPath('userData')}`)
+  registerIpc()
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

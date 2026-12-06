@@ -1,0 +1,719 @@
+# -*- coding: utf-8 -*-
+"""官转（New API 网关）视频生成器 —— 一个 key 多模型。
+
+协议（2026-11-12 按站点文档 + 路由实测确认）：
+
+1. ``POST {base}/v2/video/generations``（风平文档入口；/v1 是未文档化旧路径——
+   受理/计费/prompt 都正常但**参考图被静默丢弃**，2026-11-19 中转站《根因与修复指引》实测）
+   ark_content 形态::
+
+       {model, content: [{type:text, text:…@图片N…},
+                         {type:image_url, image_url:{url}, role:"reference_image"}…],
+        duration, ratio:"9:16", resolution:"720p"}
+   → ``{task_id, status}``
+2. ``GET  {base}/v2/video/generations/{task_id}``
+   → 状态小写 queued/running/succeeded/failed/cancelled；视频地址在 ``content.video_url``
+3. ``completed`` → 下载 ``url`` 转 bytes 落库（``VideoOutput``）。
+
+参考图（2026-11-13 实测）：
+* ``ref_mode=asset``（默认，非剪映模型）：本地图→图床→``/v3/assets``→
+  ``asset://``；单图放 ``image``，多图（Seedance 最多 9 张）放 ``content[]``；
+* ``ref_mode=single`` 或 ``-jy`` 剪映模型：内联 data URI，单张 ``image``；
+* 素材是渠道级的，asset 模式必须和生成使用同一个中转渠道/model。
+
+与官方 ARK 的差异：
+* 请求是扁平 DTO，不是 ARK 原始 content 数组（v1 的 content[] 只用于多图引用，
+  已实测 2 张可通过上游参数校验）；
+* 鉴权只有一个 Bearer key，但 key 下面挂多个模型（Seedance 2.0/2.5、万相 3.0）；
+* 错误信封不统一：配额是扁平 ``{code,message}``，模型错误是嵌套 ``{error:{...}}``，
+  且 HTTP 状态码不规范（模型不存在给 503）——统一在这里归一成人话。
+
+配置：``assets/pools/fengping_settings.json``（api_key / base_url / model_ids /
+ref_mode），环境变量 ``FENGPING_API_KEY`` / ``FENGPING_BASE_URL`` 优先。
+换自己的中转站只改设置页，不改代码。
+"""
+from __future__ import annotations
+
+import asyncio
+import json as _json
+import logging
+import mimetypes
+import os
+import time
+from pathlib import Path
+from typing import Dict, List, Optional
+from urllib.parse import urlparse
+
+import httpx
+
+from interfaces.video_output import VideoOutput
+from generators.fengping_models import (
+    DEFAULT_MODEL, REF_AUDIO_MODELS, REF_IMAGE_CAP, is_video_model, spec_for,
+)
+
+logger = logging.getLogger("fengping_generator")
+
+# 默认走自有中转；设置页/环境变量可覆盖回原站或其它网关。
+DEFAULT_BASE_URL = ""
+
+_POLL_INTERVAL = 6
+_POLL_TIMEOUT_SEC = 23 * 60      # watchdog 25min，留 2min 余量
+_SUBMIT_TIMEOUT = 180
+_DOWNLOAD_TIMEOUT = 900
+
+_DONE_MARKERS = ("completed", "succeeded", "success", "done")
+# v1 上游成功/失败是大写 SUCCESS / FAILURE；这里全部按小写比较。
+_FAILED_MARKERS = ("failed", "failure", "fail", "error", "cancelled", "canceled", "expired")
+
+
+# ── 配置解析 ──────────────────────────────────────────────────────────
+
+def _asset_group_id() -> str:
+    """Lite 版不接旧活体授权组，仅保留环境变量扩展点。"""
+    return (os.environ.get("FENGPING_ASSET_GROUP_ID") or "").strip()
+
+
+def _api_key() -> str:
+    from relay_config import get_api_key
+    return get_api_key() or (os.environ.get("FENGPING_API_KEY") or "").strip()
+
+
+def _base_url() -> str:
+    from relay_config import get_base_url
+    return (get_base_url() or os.environ.get("FENGPING_BASE_URL") or DEFAULT_BASE_URL).rstrip("/")
+
+
+def _upload_ref_video(src: str) -> str:
+    from generators.relay_upload import upload_video
+    return upload_video(src)
+
+
+def _ref_mode() -> str:
+    from relay_config import get_ref_mode
+    return (get_ref_mode() or os.environ.get("FENGPING_REF_MODE") or "multi").strip().lower()
+
+
+# ── 尺寸换算 ──────────────────────────────────────────────────────────
+
+_RATIO_WH = {
+    "9:16": (9, 16), "16:9": (16, 9), "1:1": (1, 1),
+    "3:4": (3, 4), "4:3": (4, 3), "2:3": (2, 3), "3:2": (3, 2),
+}
+_SHORT_SIDE = {
+    "480p": 480, "512p": 512, "720p": 720, "768p": 768,
+    "1080p": 1080, "2k": 1440, "4k": 2160,
+}
+
+# 官转分辨率按模型白名单（MODEL_SPECS[model]["resolutions"]）校验，不再全局锁 720p。
+# 例：Kling 4.0 支持 720p/1080p；Seedance 2.0 家族当前只放 720p。
+_RESOLUTION_ALIASES = {
+    "480": "480p", "512": "512p", "720": "720p", "768": "768p",
+    "1080": "1080p", "2k": "2k", "4k": "4k",
+}
+
+
+def _clamp_resolution(resolution, allowed=None) -> str:
+    """按模型白名单规范化分辨率；不在白名单的值降级到 720p/第一个允许档。"""
+    allowed_norm = [str(a or "").strip().lower() for a in (allowed or ["720p"])]
+    if not allowed_norm:
+        allowed_norm = ["720p"]
+    r = str(resolution or "").strip().lower()
+    r = _RESOLUTION_ALIASES.get(r, r)
+    if r in allowed_norm:
+        return r
+    if r:
+        logger.warning("[官转] 分辨率 %r 不在模型白名单 %s 内，降级", resolution, allowed_norm)
+    return "720p" if "720p" in allowed_norm else allowed_norm[0]
+
+
+def _size_for(aspect_ratio: str, resolution: str,
+              fallback_w: int = None, fallback_h: int = None) -> tuple:
+    """按画幅 + 分辨率算宽高；resolution 支持 ``720p`` 或 ``720x1280``。
+
+    约定「p」指短边：9:16 720p → 720×1280，16:9 720p → 1280×720。
+    解析不了时退回调用方给的宽高（SimpleAdapter 已算过），再退 720×1280。
+    """
+    s = str(resolution or "").strip().lower()
+    if "x" in s:
+        parts = s.split("x")
+        if len(parts) == 2 and all(p.strip().isdigit() for p in parts):
+            w, h = int(parts[0]), int(parts[1])
+            if w > 0 and h > 0:
+                return w, h
+    ratio = _RATIO_WH.get(str(aspect_ratio or "").strip(), (9, 16))
+    short = _SHORT_SIDE.get(s, 0)
+    if short:
+        rw, rh = ratio
+        if rw <= rh:
+            w, h = short, round(short * rh / rw / 2) * 2
+        else:
+            w, h = round(short * rw / rh / 2) * 2, short
+        return w, h
+    if fallback_w and fallback_h:
+        return int(fallback_w), int(fallback_h)
+    return 720, 1280
+
+
+def _ark_bind_refs(prompt: str, n_images: int) -> str:
+    """提示词里的「图片N」引用统一归一成官方绑定语法 ``@图片N``。
+
+    ark_content 形态下图片以 ``id="图片N"`` 进 content[]，文本必须用 ``@图片N``
+    引用才能绑定（2026-11-19 智能体对稿：裸「图片N」/``<主体N>`` 定义上游不认）。
+    已带 @ 的不重复加；无数字的「图片」不动；只处理 1..n_images 范围外的也照改
+    （上游自行忽略越界引用）。
+    """
+    import re as _re
+    return _re.sub(r"(?<!@)图片\s*(\d{1,2})", r"@图片\1", prompt or "")
+
+
+# ── 参考图 → data URI / URL ───────────────────────────────────────────
+
+def _to_image_url(src) -> str:
+    """本地路径/URL/data URI → 网关 ``image`` 字段可用值。
+
+    - http(s) / data: 直出；
+    - 本地文件 → base64 data URI（本机没有公网地址）；
+    - ``asset://``（火山认证池引用）本网关不认识 → 跳过并告警。
+    """
+    if not src:
+        return ""
+    s = str(src).strip()
+    if s.startswith("asset://"):
+        logger.warning("[官转] 参考图是 asset:// 认证池引用，本网关不支持，已跳过: %s", s[:80])
+        return ""
+    if s.startswith(("http://", "https://", "data:")):
+        return s
+    p = Path(s)
+    if p.exists():
+        mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
+        import base64
+        try:
+            from generators.image_orientation import upright_bytes
+            raw = upright_bytes(str(p))   # EXIF 转正（横存竖显图不转会躺倒）
+        except Exception:
+            raw = p.read_bytes()
+        return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+    logger.warning("[官转] 参考图来源无效，跳过: %r", s[:120])
+    return ""
+
+
+def _as_path(item) -> str:
+    if isinstance(item, dict):
+        return (item.get("path") or "").strip()
+    return str(item or "").strip()
+
+
+# ── 响应/错误解析 ─────────────────────────────────────────────────────
+
+def _json_or_empty(resp) -> dict:
+    try:
+        data = resp.json()
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _unwrap(body: dict) -> dict:
+    """兼容 ``{...}`` 与 ``{code, data: {...}}`` 两种包法。"""
+    if not isinstance(body, dict):
+        return {}
+    data = body.get("data")
+    if isinstance(data, dict) and ("status" in data or "task_id" in data or "url" in data):
+        return data
+    return body
+
+
+def _parse_error(resp) -> tuple:
+    """返回 (code, message)；兼容嵌套 ``error`` 与扁平 ``code/message``。"""
+    body = _json_or_empty(resp)
+    err = body.get("error")
+    if isinstance(err, dict):
+        return str(err.get("code") or ""), str(err.get("message") or "")
+    if isinstance(err, str):
+        return "", err
+    code = str(body.get("code") or "")
+    msg = str(body.get("message") or "")
+    if not msg:
+        msg = resp.text[:300] if resp.text else ""
+    return code, msg
+
+
+def _format_submit_error(resp, model_id: str) -> str:
+    """把网关错误翻译成人话；重试策略会按文本分档。"""
+    code, msg = _parse_error(resp)
+    low_code = code.lower()
+    low_msg = msg.lower()
+    # 中转自己的额度/权限错误（与上游风平的额度错误分开提示）
+    if "insufficient_quota" in low_code:
+        return ("中转租户余额不足：请给当前租户充值，或先改用更低分辨率/更短时长；"
+                "这不是上游余额问题")
+    if "model_not_allowed" in low_code:
+        return (f"中转未启用模型 {model_id}：请在后台模型/供应商映射里启用它，"
+                "或改用已启用的模型")
+    if "key_pending" in low_code:
+        return "中转 API Key 待平台审核：请在后台批准该 Key 后再试"
+    if "key_disabled" in low_code or "key_expired" in low_code:
+        return "中转 API Key 已禁用或过期：请在门户重新创建/续期"
+    if "tenant_suspended" in low_code:
+        return "中转租户已被停用：请联系平台管理员"
+    if "ip_not_allowed" in low_code or "region_mismatch" in low_code:
+        return "中转拦截了当前来源 IP/地区：请检查 Key 的 IP 白名单或地区锁定"
+    if ("PrivacyInformation" in msg or "privacy information" in low_msg
+            or "真人" in msg or "隐私" in msg):
+        return ("上游触发真人内容墙（PrivacyInformation）：参考图包含未授权的真人形象。"
+                "官转链路需要上游素材库的真人授权资产（asset://）；"
+                "本机「人像授权」的 asset:// 是火山账号级的，通常不能直接跨到官转账号，"
+                "建议改用 seedance2 直连 + 人像授权，或换用 Seedream 生成的形象图（30 天内）。")
+    if "insufficient_user_quota" in low_code or "额度不足" in msg or "quota" in low_msg:
+        return ("官转账户额度不足（站点剩余额度 ¥0）：请到站点充值后再试；"
+                "额度未恢复前该渠道全部模型都不可用")
+    if resp.status_code == 401 or "invalid token" in low_msg:
+        return "官转 API Key 无效或已过期，请在设置页更新 Key"
+    if "model_not_found" in low_code or "no available channel" in low_msg:
+        return (f"官转未开通模型 {model_id}（或该模型在当前分组无可用渠道）；"
+                "请在设置页检查模型 id / 分组")
+    if "prompt is required" in low_msg or "prompt" == low_code:
+        return "提示词为空：请先生成提示词或手动填写"
+    if "invalid_request" in low_code and msg:
+        return f"官转请求参数被拒：{msg[:300]}"
+    return f"官转接口错误 HTTP {resp.status_code}: {code or ''} {msg[:300]}".strip()
+
+
+def _extract_task_id(body: dict) -> str:
+    body = _unwrap(body)
+    for key in ("task_id", "id", "taskId"):
+        val = body.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return ""
+
+
+def _extract_error_text(body: dict) -> str:
+    body = _unwrap(body)
+    err = body.get("error")
+    if isinstance(err, dict):
+        return str(err.get("message") or err.get("code") or err)
+    if isinstance(err, str):
+        return err
+    return str(body.get("message") or body.get("status") or body)[:300]
+
+
+def _extract_video_url(body: dict, base_url: str = "") -> str:
+    """从成功响应里取视频直链，兼容 url / video_url / result_url / content / data 等变体。
+
+    New API 任务详情（2026-11-15 实测）成功时返回::
+
+        {"code":"success","data":{"status":"SUCCESS","result_url":"https://..."}}
+
+    之前只认 url/video_url/output，导致任务已完成却报「无视频地址」。
+    """
+    body = _unwrap(body)
+    candidates = []
+    for key in ("url", "video_url", "output", "result_url", "resultUrl",
+                "download_url", "downloadUrl", "file_url", "fileUrl", "video"):
+        val = body.get(key)
+        if isinstance(val, str):
+            candidates.append(val)
+        elif isinstance(val, dict):
+            candidates.append(
+                val.get("url") or val.get("uri") or val.get("video_url")
+                or val.get("result_url") or "")
+    meta = body.get("metadata")
+    if isinstance(meta, dict):
+        candidates.append(meta.get("url") or meta.get("result_url") or "")
+    result = body.get("result")
+    if isinstance(result, dict):
+        candidates.append(
+            result.get("url") or result.get("video_url")
+            or result.get("result_url") or "")
+    content = body.get("content")
+    if isinstance(content, dict):
+        # v2 文档格式：成功响应的视频地址在 content.video_url
+        # （2026-11-19 中转站《根因与修复指引》；v1 旧接口在顶层 result_url）
+        candidates.append(content.get("video_url") or content.get("url") or "")
+    if isinstance(content, list):
+        for item in content:
+            if not isinstance(item, dict):
+                continue
+            if item.get("type") in ("video_url", "video"):
+                vu = item.get("video_url") or item.get("url")
+                if isinstance(vu, str):
+                    candidates.append(vu)
+                elif isinstance(vu, dict):
+                    candidates.append(vu.get("url") or vu.get("uri") or "")
+    data = body.get("data")
+    if isinstance(data, dict):
+        for key in ("url", "video_url", "result_url", "resultUrl",
+                    "download_url", "downloadUrl", "output_url", "file_url"):
+            val = data.get(key)
+            if isinstance(val, str):
+                candidates.append(val)
+            elif isinstance(val, dict):
+                candidates.append(val.get("url") or val.get("uri") or "")
+    for c in candidates:
+        if isinstance(c, str) and c.strip():
+            url = c.strip()
+            if url.startswith("/") and base_url:
+                return base_url.rstrip("/") + url
+            if url.startswith(("http://", "https://")):
+                return url
+    return ""
+
+
+def _same_host(url: str, base_url: str) -> bool:
+    try:
+        return urlparse(url).netloc.lower() == urlparse(base_url).netloc.lower()
+    except Exception:
+        return False
+
+
+# ── 生成器 ────────────────────────────────────────────────────────────
+
+class FengpingVideoGenerator:
+    """官转单镜头生成：提交任务 → 轮询 → 下载 bytes。"""
+
+    def __init__(self):
+        self.last_usage: Optional[dict] = None
+        self.last_task_id: str = ""
+
+    async def generate_single_video(
+        self,
+        prompt: str,
+        reference_image_paths: Optional[List] = None,
+        width: int = None,
+        height: int = None,
+        frame_rate: int = None,
+        duration_sec: float = 5,
+        aspect_ratio: str = "9:16",
+        resolution: str = "720p",
+        model: str = None,
+        reference_videos: Optional[List] = None,
+        reference_audio_paths: Optional[List] = None,
+        **kwargs,
+    ) -> VideoOutput:
+        api_key = _api_key()
+        if not api_key:
+            raise RuntimeError(
+                "[官转] 未配置 API Key：请在「设置 → 官转视频渠道」填写，"
+                "或设置环境变量 FENGPING_API_KEY"
+            )
+        base = _base_url()
+        model_id = (model or "").strip() or DEFAULT_MODEL
+        if not is_video_model(model_id):
+            raise RuntimeError(
+                f"[官转] 模型 {model_id!r} 是图片/素材模型，不能用于视频生成；"
+                "请在下拉里选 Seedance / 万相 视频模型"
+            )
+        spec = spec_for(model_id)
+        param_style = spec.get("param_style") or "newapi_flat"
+        if param_style not in ("newapi_flat", "ark_content"):
+            raise RuntimeError(
+                f"[官转] 模型 {model_id} 配置为参数风格 {param_style}，当前生成器尚未实现；"
+                "请先在 fengping_generator 补对应分支（不要假定与火山 ARK 一致）"
+            )
+
+        # 参考视频（2026-11-22 中转白名单放开，首批仅 mini-jy）：
+        # 策略/白名单/校验统一在 generators.ref_video 模块（渠道→模型→策略唯一事实源）
+        from generators import ref_video as _ref_video_mod
+        _video_items: List[dict] = []
+        if reference_videos:
+            # 仅在真的带了参考视频时才校验模型白名单（不影响不带视频的正常提交）
+            _rv_policy = _ref_video_mod.policy_for("fengping", model_id)
+            if _rv_policy is None:
+                raise RuntimeError(
+                    f"[官转] 模型 {model_id} 暂不支持参考视频（中转白名单首批仅 "
+                    "doubao-seedance-2-0-mini-jy）；请改选 mini-jy 或去掉参考视频后重试")
+            _video_items, _rv_meta = _ref_video_mod.build_items(
+                _rv_policy, reference_videos, uploader=_upload_ref_video)
+            if _video_items:
+                logger.info("[官转] 参考视频 %d 个进 content[]（role=reference_video，总时长 %.1fs）",
+                            len(_video_items), (_rv_meta.get("total_sec") or 0.0))
+
+        refs = [p for p in (_as_path(x) for x in (reference_image_paths or [])) if p]
+
+        _audio_items: List[dict] = []
+        if reference_audio_paths:
+            if model_id not in REF_AUDIO_MODELS:
+                raise RuntimeError(
+                    f"[官转] 模型 {model_id} 暂不支持参考音频，请换 MiniMax H3 / Seedance 2.5 系列"
+                )
+            if not refs:
+                raise RuntimeError("[官转] 参考音频必须搭配至少一张参考图使用")
+            from generators.ref_audio import RefAudioError, build_items as build_audio_items
+            from generators.relay_upload import upload_audio
+            try:
+                _audio_items, _audio_meta = build_audio_items(
+                    list(reference_audio_paths),
+                    uploader=upload_audio,
+                    require_image=True,
+                    has_image=bool(refs),
+                )
+            except RefAudioError as exc:
+                raise RuntimeError(f"[官转] 参考音频准备失败：{exc}") from exc
+            if _audio_items:
+                logger.info("[官转] 参考音频 %d 段进 content[]（role=reference_audio）",
+                            len(_audio_items))
+
+        image_url = ""
+        metadata = {}
+        content_refs: List[str] = []
+        ref_mode = _ref_mode()
+        # 剪映渠道（-jy）2026-11-16 两次实测定稿：base64 内联与 asset:// 均被上游拒绝，
+        # 唯一可行 = 公网 http(s):// 图片地址 → 专用分支走图床 URL（见 _is_jy 分支）。
+        _is_jy = str(model_id or "").endswith("-jy")
+        asset_mode = (bool(spec.get("asset_mode", True)) and ref_mode == "asset") and not _is_jy
+        # 上限按模型：asset 模式（素材库）和 jy 内联多图都用模型上限；
+        # 只有显式 single 才强制回到 1 张。
+        cap = (REF_IMAGE_CAP if ref_mode == "single"
+               else int(spec.get("ref_image_cap") or REF_IMAGE_CAP))
+        if len(refs) > cap:
+            logger.warning("[官转] 参考图 %d 张超过模型 %s 上限 %d，只保留前 %d 张",
+                           len(refs), model_id, cap, cap)
+            refs = refs[:cap]
+
+        if refs and _is_jy:
+            # 剪映渠道（2026-11-16 两次实测定稿）：base64 内联与 asset:// 均被上游拒绝
+            # （seedance 10001：url 必须 http(s):// 或 asset://，且该渠道不认 asset:// 的 ID 格式）
+            # 唯一可行 = 公网 http(s):// 图片地址 → 本地图先传图床再直出 URL。
+            from generators.relay_upload import RelayUploadError, upload_image
+            try:
+                urls = [upload_image(x) for x in refs]
+            except RelayUploadError as exc:
+                raise RuntimeError(f"[官转] 剪映渠道参考图转公网 URL 失败：{exc}")
+            if urls:
+                image_url = urls[0]
+                if len(urls) > 1:
+                    content_refs = urls
+                    logger.info("[官转] 剪映渠道 %d 张参考图走公网 URL", len(urls))
+            if not urls:
+                raise RuntimeError(
+                    "[官转] 剪映渠道参考图全部上传失败（图床不可用），已终止提交——"
+                    "商户机器需配置图床或等待 relay 素材直传上线"
+                )
+        elif refs and asset_mode:
+            # 本地/公网图 → 公网 URL（TOS/CloudBase）→ /v3/assets → Active。
+            # 任何一张失败都终止：不能静默少图或降级成纯文生。
+            from generators.fengping_assets import FengpingAssetError, create_assets
+            try:
+                asset_refs = await create_assets(
+                    base, api_key, model_id, refs, cap=cap, label="ref",
+                    group_id=_asset_group_id(),
+                )
+            except FengpingAssetError as exc:
+                raise RuntimeError(f"[官转] 素材库准备失败：{exc}")
+            if not asset_refs:
+                raise RuntimeError("[官转] 素材库未返回可用参考图，已终止提交")
+            if len(asset_refs) == 1:
+                image_url = asset_refs[0]
+            else:
+                content_refs = asset_refs
+                image_url = asset_refs[0]
+            logger.info("[官转] 素材库模式 model=%s refs=%d assets=%s",
+                        model_id, len(asset_refs), [a[:36] for a in asset_refs])
+        elif refs:
+            # 内联模式（显式 single / 旧 multi 实验，非 -jy 渠道）：
+            # 单图走 v1 image；多图走 v1 content[]（data URI / 公网 URL），不走素材库。
+            urls = [u for u in (_to_image_url(x) for x in refs) if u]
+            if urls:
+                image_url = urls[0]
+                if len(urls) > 1:
+                    content_refs = urls
+                    if ref_mode == "multi":
+                        metadata["reference_images"] = urls
+                    logger.info("[官转] 内联模式 %d 张参考图走 content[]", len(urls))
+            if not urls:
+                # 全部参考图都不可用（典型：-jy 模型收到 asset://）。不能静默降级成
+                # 纯文生视频——用户会拿到一条没有人物/商品的片子且已付费。
+                raise RuntimeError(
+                    "[官转] 参考图全部无效或不被当前渠道支持（asset:// 认证池素材需改用 "
+                    "非 -jy 模型走素材库，或 Seedance2 直连）；已终止提交"
+                )
+
+        _allowed_res = spec.get("resolutions") or ["720p"]
+        w, h = _size_for(aspect_ratio, _clamp_resolution(resolution, _allowed_res),
+                         fallback_w=width, fallback_h=height)
+        # 时长夹到模型档位（前端已联动；后端兜底防越界）
+        durations = spec.get("durations") or [5, 10]
+        try:
+            dur = int(round(float(duration_sec or 0)))
+        except (TypeError, ValueError):
+            dur = durations[0]
+        if dur < min(durations):
+            dur = min(durations)
+        if dur > max(durations):
+            dur = max(durations)
+
+        if param_style == "ark_content":
+            # 火山原生 content[] 形态（2026-11-19 中转站《参考图不生效-根因与修复指引》定稿）：
+            # /v1 是未文档化旧路径——受理/计费/prompt 都正常但**参考图被静默丢弃**；
+            # /v2 文档格式：content = [text(@图片N 引用), image_url×N(role="reference_image")]，
+            # ratio/resolution 代替 width/height/n。role 是关键：不带 role 的图片
+            # 不符合参考生视频规范。首帧/尾帧续接任务才用 first_frame/last_frame
+            # （不能与 reference_* 混用——本渠道 payload 从不发送 first/last_frame
+            #   role，尾帧以 reference_image 提交，与参考视频自由组合合法）。
+            ark_images: List[dict] = []
+            # 多图时 image_url==content_refs[0]（asset 分支两边都赋了首图），去重防双图
+            all_urls = list(dict.fromkeys(
+                ([image_url] if image_url else []) + list(content_refs)))
+            for _u in all_urls:
+                ark_images.append({
+                    "type": "image_url",
+                    "image_url": {"url": _u},
+                    "role": "reference_image",
+                })
+            payload = {
+                "model": model_id,
+                "content": (
+                    [{"type": "text", "text": _ark_bind_refs(prompt or "", len(ark_images))}]
+                    + ark_images + _video_items + _audio_items
+                ),
+                "duration": dur,
+                "ratio": aspect_ratio or "9:16",
+                "resolution": (resolution or "720p").lower(),
+            }
+        else:
+            payload = {
+                "model": model_id,
+                "prompt": prompt or "",
+                "duration": dur,
+                "width": w,
+                "height": h,
+                "n": 1,
+            }
+            if content_refs:
+                # 多图：v1 content[] 已实测可被网关接受（2 张 → 上游额度检查通过）。
+                payload["content"] = [
+                    {"type": "image_url", "image_url": {"url": u}}
+                    for u in content_refs
+                ]
+            elif image_url:
+                payload["image"] = image_url
+            if metadata:
+                payload["metadata"] = metadata
+
+        headers = {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        }
+        ref_count = len(content_refs) or (1 if image_url else 0)
+        logger.info("[官转] submit model=%s duration=%ds %dx%d ref=%d mode=%s prompt=%r",
+                    model_id, dur, w, h, ref_count,
+                    "asset" if asset_mode else ref_mode, (prompt or "")[:60])
+
+        async with httpx.AsyncClient(timeout=_SUBMIT_TIMEOUT) as client:
+            # 1) 提交（网络断连重试 2 次；任务型接口不会因断连产生第二个任务：
+            #    只有收到 2xx 才认为提交成功）
+            last_exc = None
+            resp = None
+            for attempt in range(3):
+                try:
+                    resp = await client.post(
+                        f"{base}/v2/video/generations",
+                        headers=headers, json=payload,
+                    )
+                    break
+                except (httpx.TransportError, httpx.TimeoutException) as exc:
+                    last_exc = exc
+                    if attempt < 2:
+                        delay = 3.0 * (2 ** attempt)
+                        logger.warning("[官转] POST 网络异常 (attempt %d/3): %s; %.0fs 后重试",
+                                       attempt + 1, exc, delay)
+                        await asyncio.sleep(delay)
+            if resp is None:
+                raise RuntimeError(f"[官转] 提交失败（网络异常，已重试 2 次）: {last_exc}")
+            if resp.status_code >= 400:
+                raise RuntimeError(_format_submit_error(resp, model_id))
+
+            task_id = _extract_task_id(_json_or_empty(resp))
+            if not task_id:
+                raise RuntimeError(f"[官转] 提交未返回 task_id: {resp.text[:300]}")
+            self.last_task_id = task_id
+            _asset_refs = list(content_refs)
+            if not _asset_refs and image_url.startswith("asset://"):
+                _asset_refs = [image_url]
+            self.last_usage = {
+                "provider": "fengping", "model": model_id, "duration": dur,
+                "ref_mode": "asset" if asset_mode else ref_mode,
+                "asset_refs": _asset_refs,
+            }
+            logger.info("[官转] task_id=%s 开始轮询（最长 %d 分钟）",
+                        task_id, _POLL_TIMEOUT_SEC // 60)
+
+            # 2) 轮询
+            deadline = time.time() + _POLL_TIMEOUT_SEC
+            last_status = ""
+            while time.time() < deadline:
+                await asyncio.sleep(_POLL_INTERVAL)
+                try:
+                    poll = await client.get(
+                        f"{base}/v2/video/generations/{task_id}", headers=headers,
+                    )
+                except (httpx.TransportError, httpx.TimeoutException) as exc:
+                    # 查询失败不重新提交，继续查同一个 task_id
+                    logger.warning("[官转] 轮询网络异常 task=%s: %s（继续轮询）", task_id, exc)
+                    continue
+                if poll.status_code >= 400:
+                    # 429/5xx 视为瞬态（限流/网关抖动）继续等；4xx 视为真失败
+                    if poll.status_code == 429 or poll.status_code >= 500:
+                        logger.warning("[官转] 轮询 HTTP %s，继续等待", poll.status_code)
+                        continue
+                    raise RuntimeError(
+                        f"[官转] 查询任务失败 HTTP {poll.status_code}: {poll.text[:300]}"
+                    )
+                body = _json_or_empty(poll)
+                data = _unwrap(body)
+                status = str(data.get("status") or "").lower()
+                if status and status != last_status:
+                    logger.info("[官转] task=%s status=%s", task_id, status)
+                    last_status = status
+                if status in _DONE_MARKERS:
+                    # 上游任务详情带 usage（如 completion_tokens/total_tokens），
+                    # 透传给任务表做计费核对；旧版只看 last_usage 的 provider 字段。
+                    _usage = data.get("usage")
+                    if isinstance(_usage, dict):
+                        _u = self.last_usage if isinstance(self.last_usage, dict) else {}
+                        _u.update({
+                            "total_tokens": int(_usage.get("total_tokens") or 0),
+                            "completion_tokens": int(_usage.get("completion_tokens") or 0),
+                            "total_seconds": int(data.get("duration") or dur or 0),
+                        })
+                        self.last_usage = _u
+                    url = _extract_video_url(data, base)
+                    if not url:
+                        raise RuntimeError(f"[官转] 任务完成但无视频地址: {json_safe(data)}")
+                    await asyncio.sleep(1.0)  # 给 CDN 一点落盘时间
+                    out = await self._download(client, url, base, headers)
+                    logger.info("[官转] 成功 model=%s duration=%ds bytes=%d",
+                                model_id, dur, len(out.data or b""))
+                    return out
+                if status in _FAILED_MARKERS:
+                    raise RuntimeError(f"[官转] 任务失败: {_extract_error_text(data)}")
+            raise RuntimeError(
+                f"[官转] 轮询超时（{_POLL_TIMEOUT_SEC // 60} 分钟）task={task_id}；"
+                "任务可能仍在上游运行，请勿直接重试以免重复扣费"
+            )
+
+    async def _download(self, client: httpx.AsyncClient, url: str,
+                        base: str, headers: dict) -> VideoOutput:
+        """下载成片。同站 URL 带 Bearer；跨站 CDN 不带，避免泄露 key。"""
+        dl_headers = headers if _same_host(url, base) else {}
+        try:
+            resp = await client.get(url, headers=dl_headers,
+                                    follow_redirects=True, timeout=_DOWNLOAD_TIMEOUT)
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise RuntimeError(
+                f"[官转] 成片下载失败 HTTP {exc.response.status_code}: {url[:160]}"
+            )
+        if "json" in (resp.headers.get("content-type") or "").lower():
+            raise RuntimeError(f"[官转] 成片地址返回 JSON 而非视频: {resp.text[:300]}")
+        return VideoOutput(fmt="bytes", ext="mp4", data=resp.content,
+                           usage=self.last_usage)
+
+
+def json_safe(data) -> str:
+    """日志/报错里安全序列化响应体（截断）。"""
+    try:
+        return _json.dumps(data, ensure_ascii=False)[:300]
+    except Exception:
+        return str(data)[:300]

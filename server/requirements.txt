@@ -1,0 +1,7 @@
+fastapi>=0.136.3
+uvicorn>=0.48.0
+httpx>=0.28.1
+Pillow>=11.3.0
+imageio-ffmpeg>=0.6.0
+python-dotenv>=1.0.1
+pytest>=9.1.1

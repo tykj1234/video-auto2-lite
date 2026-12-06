@@ -1,0 +1,200 @@
+import { nativeImage } from 'electron'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { clientLog } from './logger'
+import type { SettingsStore } from './settings'
+import type {
+  GeneratorInfo,
+  ReferenceImage,
+  RelayModelsResult,
+  RelaySettings,
+  RelayTestResult,
+  VideoTask,
+} from '../shared/types'
+
+function responseError(status: number, text: string): Error {
+  try {
+    const parsed = JSON.parse(text)
+    if (typeof parsed?.detail === 'string') return new Error(parsed.detail)
+    if (Array.isArray(parsed?.detail)) {
+      return new Error(parsed.detail.map((item: { msg?: string }) => item.msg).filter(Boolean).join('；'))
+    }
+  } catch {
+    // 非 JSON 错误体按原文返回。
+  }
+  return new Error(text || `HTTP ${status}`)
+}
+
+export class LiteApi {
+  constructor(private readonly settings: SettingsStore) {}
+
+  private baseUrl(): string {
+    return this.settings.get('serverUrl').replace(/\/+$/, '')
+  }
+
+  private headers(): Record<string, string> {
+    return { Authorization: `Bearer ${this.settings.get('accessToken')}` }
+  }
+
+  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+    const method = init?.method || 'GET'
+    try {
+      const response = await fetch(`${this.baseUrl()}${path}`, {
+        ...init,
+        headers: { ...this.headers(), ...(init?.headers || {}) },
+      })
+      if (!response.ok) {
+        throw responseError(response.status, await response.text())
+      }
+      return (await response.json()) as T
+    } catch (error) {
+      clientLog.error('api', error, `${method} ${path}`)
+      throw error
+    }
+  }
+
+  health() {
+    return this.request<{ status: string; version: string }>('/api/health')
+  }
+
+  models() {
+    return this.request<{ models: GeneratorInfo[] }>('/api/v1/models')
+  }
+
+  relaySettings() {
+    return this.request<RelaySettings>('/api/v1/settings/relay')
+  }
+
+  saveRelaySettings(payload: {
+    base_url: string
+    api_key: string
+    model_ids: string[]
+    ref_mode: string
+  }) {
+    return this.request<{ ok: boolean; settings: RelaySettings }>('/api/v1/settings/relay', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  }
+
+  testRelay(payload: { base_url: string; api_key: string }) {
+    return this.request<RelayTestResult>('/api/v1/settings/relay/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  }
+
+  syncRelayModels() {
+    return this.request<RelayModelsResult>('/api/v1/settings/relay/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ save: false }),
+    })
+  }
+
+  private async uploadFile(filePath: string, endpoint: string): Promise<ReferenceImage> {
+    const data = await readFile(filePath)
+    const form = new FormData()
+    form.append('file', new Blob([data]), basename(filePath))
+    return this.request<ReferenceImage>(endpoint, {
+      method: 'POST',
+      body: form,
+    })
+  }
+
+  async uploadReference(filePath: string): Promise<ReferenceImage> {
+    const uploaded = await this.uploadFile(filePath, '/api/v1/reference-images')
+
+    let preview = ''
+    try {
+      const image = nativeImage.createFromPath(filePath)
+      if (!image.isEmpty()) preview = image.resize({ width: 180 }).toDataURL()
+    } catch (error) {
+      clientLog.warn('upload', `thumbnail failed ${filePath}`, error)
+    }
+    return { ...uploaded, preview }
+  }
+
+  uploadReferenceVideo(filePath: string): Promise<ReferenceImage> {
+    return this.uploadFile(filePath, '/api/v1/reference-videos')
+  }
+
+  uploadReferenceAudio(filePath: string): Promise<ReferenceImage> {
+    return this.uploadFile(filePath, '/api/v1/reference-audios')
+  }
+
+  createTask(payload: {
+    prompt: string
+    model: string
+    duration: number
+    aspect_ratio: string
+    resolution: string
+    reference_ids: string[]
+    reference_video_ids: string[]
+    reference_audio_ids: string[]
+  }) {
+    return this.request<{ task_id: string; status: string }>('/api/v1/video-tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  }
+
+  tasks() {
+    return this.request<{ tasks: VideoTask[] }>('/api/v1/video-tasks')
+  }
+
+  task(taskId: string) {
+    return this.request<VideoTask>(`/api/v1/video-tasks/${encodeURIComponent(taskId)}`)
+  }
+
+  retryTask(taskId: string) {
+    return this.request<{ task_id: string; status: string }>(
+      `/api/v1/video-tasks/${encodeURIComponent(taskId)}/retry`,
+      { method: 'POST' },
+    )
+  }
+
+  async previewTask(taskId: string): Promise<ArrayBuffer> {
+    try {
+      const response = await fetch(
+        `${this.baseUrl()}/api/v1/video-tasks/${encodeURIComponent(taskId)}/download`,
+        { headers: this.headers() },
+      )
+      if (!response.ok) {
+        throw responseError(response.status, await response.text())
+      }
+      return await response.arrayBuffer()
+    } catch (error) {
+      clientLog.error('preview', error, `task ${taskId}`)
+      throw error
+    }
+  }
+
+  async downloadTask(taskId: string): Promise<string> {
+    try {
+      const response = await fetch(
+        `${this.baseUrl()}/api/v1/video-tasks/${encodeURIComponent(taskId)}/download`,
+        { headers: this.headers() },
+      )
+      if (!response.ok) {
+        throw responseError(response.status, await response.text())
+      }
+      const task = await this.task(taskId)
+      const date = /^\d{4}-\d{2}-\d{2}/.test(task.created_at || '')
+        ? task.created_at.slice(0, 10)
+        : new Date().toISOString().slice(0, 10)
+      const dir = join(this.settings.get('downloadDir'), 'output', date, taskId)
+      await mkdir(dir, { recursive: true })
+      const path = join(dir, `${taskId}.mp4`)
+      await writeFile(path, Buffer.from(await response.arrayBuffer()))
+      clientLog.info('download', `saved ${taskId} to ${path}`)
+      return path
+    } catch (error) {
+      clientLog.error('download', error, `task ${taskId}`)
+      throw error
+    }
+  }
+}

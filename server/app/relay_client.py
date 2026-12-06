@@ -1,0 +1,160 @@
+# -*- coding: utf-8 -*-
+"""中转站只读客户端：连通性探测与视频模型目录。"""
+from __future__ import annotations
+
+import time
+from typing import Optional
+
+import httpx
+
+from generators.fengping_models import is_gateway_video_model
+
+
+class RelayClientError(RuntimeError):
+    pass
+
+
+def _normalize_base(base_url: str) -> str:
+    base = str(base_url or "").strip().rstrip("/")
+    if not base.startswith(("http://", "https://")):
+        raise RelayClientError("中转地址必须以 http:// 或 https:// 开头")
+    return base
+
+
+def _error_detail(response: httpx.Response) -> tuple[str, str]:
+    try:
+        payload = response.json()
+    except ValueError:
+        return "", (response.text or "").strip()[:300]
+    error = payload.get("error") if isinstance(payload, dict) else None
+    if isinstance(error, dict):
+        return str(error.get("code") or ""), str(error.get("message") or "")
+    if isinstance(payload, dict):
+        return str(payload.get("code") or ""), str(payload.get("message") or "")
+    return "", ""
+
+
+def _auth_error_message(status: int, code: str, message: str) -> str:
+    low_code = code.lower()
+    if low_code == "key_pending":
+        return "中转 API Key 待平台审核：请在中转后台批准该 Key 后再试"
+    if low_code in ("key_disabled", "key_expired"):
+        return "中转 API Key 已禁用或过期：请在中转门户重新创建或续期"
+    if low_code == "tenant_suspended":
+        return "中转租户已被停用：请联系平台管理员"
+    if low_code == "ip_not_allowed":
+        return "中转拦截了当前来源 IP：请检查 Key 的 IP 白名单"
+    if low_code == "region_mismatch":
+        return "中转拦截了当前地区：请检查 Key 的地区锁定"
+    if low_code in ("invalid_api_key", "invalid_token"):
+        return "中转 API Key 无效或已过期"
+    if status == 401:
+        return "中转 API Key 无效或未被识别"
+    detail = f"{code}: {message}" if code or message else "无详细返回"
+    return f"中转拒绝访问模型列表（HTTP {status}，{detail}）"
+
+
+def _extract_models(payload) -> list[dict]:
+    rows = payload
+    if isinstance(payload, dict):
+        for key in ("data", "models", "items"):
+            value = payload.get(key)
+            if isinstance(value, list):
+                rows = value
+                break
+    if not isinstance(rows, list):
+        return []
+    out = []
+    for row in rows:
+        if isinstance(row, str):
+            model_id, owned_by = row.strip(), ""
+        elif isinstance(row, dict):
+            model_id = str(
+                row.get("id") or row.get("model_name") or row.get("name") or ""
+            ).strip()
+            owned_by = str(row.get("owned_by") or row.get("provider") or "").strip()
+        else:
+            continue
+        if not model_id:
+            continue
+        out.append(
+            {
+                "id": model_id,
+                "owned_by": owned_by,
+                "is_video": is_gateway_video_model(
+                    model_id, owned_by, include_channels=True
+                ),
+            }
+        )
+    # 同一模型可能来自多个渠道，仍按 id 去重。
+    seen = set()
+    unique = []
+    for item in out:
+        if item["id"] in seen:
+            continue
+        seen.add(item["id"])
+        unique.append(item)
+    return unique
+
+
+async def fetch_models(base_url: str, api_key: str) -> dict:
+    base = _normalize_base(base_url)
+    key = str(api_key or "").strip()
+    if not key:
+        raise RelayClientError("未配置中转 API Key")
+
+    started = time.perf_counter()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(15.0)) as client:
+            response = await client.get(
+                f"{base}/v1/models",
+                headers={"Authorization": f"Bearer {key}"},
+            )
+    except httpx.HTTPError as exc:
+        raise RelayClientError(f"连接中转失败：{exc}") from exc
+
+    latency_ms = int((time.perf_counter() - started) * 1000)
+    if response.status_code in (401, 403):
+        code, message = _error_detail(response)
+        raise RelayClientError(_auth_error_message(response.status_code, code, message))
+    if response.status_code >= 400:
+        code, message = _error_detail(response)
+        detail = f"{code}: {message}" if code or message else (response.text or "")[:300]
+        raise RelayClientError(f"中转返回 HTTP {response.status_code}：{detail}")
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise RelayClientError("中转模型列表不是合法 JSON") from exc
+
+    models = _extract_models(payload)
+    video_models = [item for item in models if item["is_video"]]
+    return {
+        "ok": True,
+        "base_url": base,
+        "latency_ms": latency_ms,
+        "model_count": len(models),
+        "video_model_count": len(video_models),
+        "models": models,
+        "video_models": video_models,
+    }
+
+
+def account_summary(models_result: dict) -> str:
+    return (
+        f"连接成功，{models_result.get('latency_ms', 0)}ms；"
+        f"共 {models_result.get('model_count', 0)} 个模型，"
+        f"识别到 {models_result.get('video_model_count', 0)} 个视频模型"
+    )
+
+
+def validate_candidate(
+    base_url: Optional[str], api_key: Optional[str], current_key: str
+) -> tuple[str, str]:
+    base = _normalize_base(base_url or "")
+    key = str(api_key or "").strip()
+    if not key or "*" in key:
+        key = current_key
+    if not key:
+        raise RelayClientError("未配置中转 API Key")
+    return base, key

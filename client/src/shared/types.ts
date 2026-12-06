@@ -1,0 +1,109 @@
+export interface ModelPricing {
+  mode: 'per_second' | 'per_request' | 'token'
+  currency: string
+  unit: string
+  amount?: number
+  price_1k?: number
+  estimate_5s?: number | null
+  estimate?: number | null
+  by_resolution?: Record<string, number>
+  label: string
+  estimated: boolean
+}
+
+export interface ModelInfo {
+  value: string
+  label: string
+  ref_image_cap?: number
+  supports_ref_video?: boolean
+  ref_video_cap?: number
+  supports_ref_audio?: boolean
+  ref_audio_cap?: number
+  pricing?: ModelPricing | null
+}
+
+export interface GeneratorInfo {
+  kind: string
+  label: string
+  models: ModelInfo[]
+  durations?: number[]
+  duration_steps?: number[]
+  aspect_ratios?: string[]
+  resolutions?: string[]
+  ref_image_cap?: number
+}
+
+export interface ReferenceImage {
+  reference_id: string
+  filename: string
+  size: number
+  preview?: string
+}
+
+export interface VideoTask {
+  id: string
+  status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+  model: string
+  prompt: string
+  duration: number
+  aspect_ratio: string
+  resolution: string
+  reference_ids: string[]
+  reference_video_ids: string[]
+  reference_audio_ids: string[]
+  provider_task_id?: string | null
+  output_path?: string | null
+  error?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ClientSettings {
+  serverUrl: string
+  accessToken: string
+  downloadDir: string
+}
+
+export interface RelaySettings {
+  base_url: string
+  has_api_key: boolean
+  api_key_masked: string
+  model_ids: string[]
+  ref_mode: string
+  updated_at: string
+  source: string
+}
+
+export interface RelayModel {
+  id: string
+  owned_by: string
+  is_video: boolean
+}
+
+export interface RelayTestResult {
+  ok: boolean
+  base_url: string
+  latency_ms: number
+  model_count: number
+  video_model_count: number
+  models: RelayModel[]
+  video_models: RelayModel[]
+  message: string
+}
+
+export interface RelayModelsResult extends RelayTestResult {
+  saved_model_ids: string[]
+}
+
+export interface UpdateStatus {
+  enabled?: boolean
+  checking: boolean
+  available: boolean
+  downloading: boolean
+  downloaded: boolean
+  error: string | null
+  progress: { percent: number; bytesPerSecond: number; transferred: number; total: number } | null
+  version: string | null
+  releaseDate: string | null
+  releaseNotes: string | null
+}

@@ -1,0 +1,844 @@
+import { useEffect, useState } from 'react'
+import type {
+  ClientSettings,
+  GeneratorInfo,
+  ModelPricing,
+  ReferenceImage,
+  RelayModel,
+  RelaySettings,
+  UpdateStatus,
+  VideoTask,
+} from '../../shared/types'
+
+type Tab = 'create' | 'tasks' | 'settings' | 'about'
+
+const STATUS_TEXT: Record<VideoTask['status'], string> = {
+  queued: '排队中',
+  running: '生成中',
+  succeeded: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
+}
+
+function errorText(error: unknown) {
+  const text = error instanceof Error ? error.message : String(error)
+  void window.video2.app.log('error', 'ui', text).catch(() => undefined)
+  return text
+}
+
+function cny(value: number) {
+  return `¥${value.toFixed(2).replace(/\.?0+$/, '')}`
+}
+
+function priceDetail(pricing: ModelPricing | null | undefined, duration: number, resolution: string) {
+  if (!pricing) return ''
+  if (pricing.mode === 'per_second') {
+    const unit = pricing.by_resolution?.[resolution] ?? pricing.amount ?? 0
+    return `按秒计价：${cny(unit)}/秒，当前 ${duration} 秒约 ${cny(unit * duration)}`
+  }
+  if (pricing.mode === 'per_request') {
+    return `按次计价：${cny(pricing.amount || 0)}/次`
+  }
+  if (pricing.estimate_5s) {
+    return `按 Token 计费：${duration} 秒约 ${cny(pricing.estimate_5s * duration / 5)}（估算，实际以账单为准）`
+  }
+  return `按 Token 计费：${cny(pricing.price_1k || 0)}/1K Token，实际以账单为准`
+}
+
+function CreatePage({ onCreated }: { onCreated: () => void }) {
+  const [generators, setGenerators] = useState<GeneratorInfo[]>([])
+  const [generatorKind, setGeneratorKind] = useState('fengping')
+  const [model, setModel] = useState('')
+  const [prompt, setPrompt] = useState('')
+  const [duration, setDuration] = useState(5)
+  const [aspectRatio, setAspectRatio] = useState('9:16')
+  const [resolution, setResolution] = useState('720p')
+  const [references, setReferences] = useState<ReferenceImage[]>([])
+  const [videos, setVideos] = useState<ReferenceImage[]>([])
+  const [audios, setAudios] = useState<ReferenceImage[]>([])
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+
+  const generator = generators.find((item) => item.kind === generatorKind) || generators[0]
+  const modelInfo = generator?.models.find((item) => item.value === model)
+  const videoCap = modelInfo?.ref_video_cap || 0
+  const audioCap = modelInfo?.ref_audio_cap || 0
+
+  useEffect(() => {
+    window.video2.api.models().then((result) => {
+      setGenerators(result.models)
+      const first = result.models[0]
+      if (first) {
+        setGeneratorKind(first.kind)
+        setModel(first.models[0]?.value || '')
+        setDuration(first.duration_steps?.[0] || first.durations?.[0] || 5)
+        setAspectRatio(first.aspect_ratios?.[0] || '9:16')
+        setResolution(first.resolutions?.[0] || '720p')
+      }
+    }).catch((error) => setMessage(errorText(error)))
+  }, [])
+
+  async function selectReferences() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const paths = await window.video2.api.selectReferences()
+      const uploaded: ReferenceImage[] = []
+      for (const path of paths) uploaded.push(await window.video2.api.uploadReference(path))
+      setReferences((current) => [...current, ...uploaded])
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function selectVideos() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const paths = await window.video2.api.selectVideos()
+      const uploaded: ReferenceImage[] = []
+      for (const path of paths) uploaded.push(await window.video2.api.uploadReferenceVideo(path))
+      setVideos((current) => [...current, ...uploaded].slice(0, videoCap))
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function selectAudios() {
+    setBusy(true)
+    setMessage('')
+    try {
+      const paths = await window.video2.api.selectAudios()
+      const uploaded: ReferenceImage[] = []
+      for (const path of paths) uploaded.push(await window.video2.api.uploadReferenceAudio(path))
+      setAudios((current) => [...current, ...uploaded].slice(0, audioCap))
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submit() {
+    if (!prompt.trim()) {
+      setMessage('请先填写画面描述')
+      return
+    }
+    setBusy(true)
+    setMessage('')
+    try {
+      await window.video2.api.createTask({
+        prompt,
+        model,
+        duration,
+        aspect_ratio: aspectRatio,
+        resolution,
+        reference_ids: references.map((item) => item.reference_id),
+        reference_video_ids: videoCap ? videos.map((item) => item.reference_id) : [],
+        reference_audio_ids: audioCap ? audios.map((item) => item.reference_id) : [],
+      })
+      setPrompt('')
+      setReferences([])
+      setVideos([])
+      setAudios([])
+      onCreated()
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="page">
+      <div className="page-head">
+        <div>
+          <h1>视频创作</h1>
+          <p>上传参考图，描述画面，选择模型后提交生成。</p>
+        </div>
+        <span className="pill">Lite</span>
+      </div>
+
+      <div className="create-layout">
+        <div className="card form-card">
+          <label className="field">
+            <span>生成渠道</span>
+            <select value={generatorKind} onChange={(event) => {
+              const kind = event.target.value
+              setGeneratorKind(kind)
+              const next = generators.find((item) => item.kind === kind)
+              setModel(next?.models[0]?.value || '')
+            }}>
+              {generators.map((item) => <option key={item.kind} value={item.kind}>{item.label}</option>)}
+            </select>
+          </label>
+
+          <label className="field">
+            <span>模型</span>
+            <select value={model} onChange={(event) => setModel(event.target.value)}>
+              {generator?.models.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {item.label}{item.pricing ? ` · ${item.pricing.label}` : ''}
+                </option>
+              ))}
+            </select>
+          </label>
+          {modelInfo?.pricing && (
+            <div className="price-hint">{priceDetail(modelInfo.pricing, duration, resolution)}</div>
+          )}
+
+          <div className="field-row">
+            <label className="field">
+              <span>时长</span>
+              <select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
+                {(generator?.duration_steps || generator?.durations || [5, 10, 15]).map((value) => (
+                  <option key={value} value={value}>{value} 秒</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>画面比例</span>
+              <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value)}>
+                {(generator?.aspect_ratios || ['9:16', '16:9', '1:1']).map((value) => (
+                  <option key={value} value={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>清晰度</span>
+              <select value={resolution} onChange={(event) => setResolution(event.target.value)}>
+                {(generator?.resolutions || ['720p']).map((value) => (
+                  <option key={value} value={value}>{value}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="reference-head">
+            <div>
+              <strong>参考图</strong>
+              <span>最多 {modelInfo?.ref_image_cap || generator?.ref_image_cap || 9} 张，总计不超过 20MB</span>
+            </div>
+            <button className="secondary" onClick={selectReferences} disabled={busy}>上传图片</button>
+          </div>
+          <div className="reference-grid">
+            {references.map((item, index) => (
+              <div className="reference-item" key={item.reference_id}>
+                {item.preview && <img src={item.preview} alt={`图片${index + 1}`} />}
+                <span>图片{index + 1}</span>
+                <small>{item.filename}</small>
+                <button onClick={() => setReferences((current) => current.filter((ref) => ref.reference_id !== item.reference_id))}>移除</button>
+              </div>
+            ))}
+            {references.length === 0 && <div className="empty-reference">尚未上传参考图</div>}
+          </div>
+
+          <div className="reference-head">
+            <div>
+              <strong>参考视频</strong>
+              <span>
+                {videoCap
+                  ? `最多 ${videoCap} 个，单条 ≤15 秒、总时长 ≤15 秒，像素不低于 480P`
+                  : '当前模型不支持参考视频'}
+              </span>
+            </div>
+            <button
+              className="secondary"
+              onClick={selectVideos}
+              disabled={busy || !videoCap || videos.length >= videoCap}
+            >
+              上传视频
+            </button>
+          </div>
+          <div className="reference-grid media-grid">
+            {videos.map((item, index) => (
+              <div className="reference-item" key={item.reference_id}>
+                <span>视频{index + 1}</span>
+                <small>{item.filename}</small>
+                <button onClick={() => setVideos((current) => current.filter((ref) => ref.reference_id !== item.reference_id))}>移除</button>
+              </div>
+            ))}
+            {videos.length === 0 && <div className="empty-reference">{videoCap ? '尚未上传参考视频' : '不可用'}</div>}
+          </div>
+
+          <div className="reference-head">
+            <div>
+              <strong>参考音频</strong>
+              <span>
+                {audioCap
+                  ? `最多 ${audioCap} 段，WAV/MP3，每段 2–15 秒、合计 ≤15 秒，必须搭配参考图`
+                  : '当前模型不支持参考音频'}
+              </span>
+            </div>
+            <button
+              className="secondary"
+              onClick={selectAudios}
+              disabled={busy || !audioCap || audios.length >= audioCap}
+            >
+              上传音频
+            </button>
+          </div>
+          <div className="reference-grid media-grid">
+            {audios.map((item, index) => (
+              <div className="reference-item" key={item.reference_id}>
+                <span>音频{index + 1}</span>
+                <small>{item.filename}</small>
+                <button onClick={() => setAudios((current) => current.filter((ref) => ref.reference_id !== item.reference_id))}>移除</button>
+              </div>
+            ))}
+            {audios.length === 0 && <div className="empty-reference">{audioCap ? '尚未上传参考音频' : '不可用'}</div>}
+          </div>
+
+          <label className="field">
+            <span>画面描述</span>
+            <textarea
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              placeholder="描述主体、动作、镜头、光线和风格。可使用 @图片1、@视频1、@音频1 引用参考素材。"
+              rows={7}
+            />
+          </label>
+
+          {message && <div className="message">{message}</div>}
+          <button className="primary submit" onClick={submit} disabled={busy || !model}>
+            {busy ? '处理中…' : '提交生成'}
+          </button>
+        </div>
+
+        <aside className="card tips-card">
+          <h2>使用建议</h2>
+          <ul>
+            <li>人物、商品、场景图分开上传，效果更稳定。</li>
+            <li>提示词中按顺序使用 @图片1、@图片2。</li>
+            <li>首版只做参考图生视频，不包含文案、图片和声音生成。</li>
+            <li>任务提交后可在“任务记录”查看进度和下载成片。</li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+  )
+}
+
+function TasksPage() {
+  const [tasks, setTasks] = useState<VideoTask[]>([])
+  const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [previewing, setPreviewing] = useState('')
+  const [preview, setPreview] = useState<{ taskId: string; url: string } | null>(null)
+  const [downloaded, setDownloaded] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    return () => {
+      if (preview) URL.revokeObjectURL(preview.url)
+    }
+  }, [preview])
+
+  async function load(silent = false) {
+    if (!silent) setLoading(true)
+    try {
+      const result = await window.video2.api.tasks()
+      setTasks(result.tasks)
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      if (!silent) setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    void load()
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void load(true)
+    }, 5000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  async function retry(taskId: string) {
+    try {
+      await window.video2.api.retryTask(taskId)
+      await load()
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+  }
+
+  async function download(taskId: string) {
+    try {
+      const path = await window.video2.api.downloadTask(taskId)
+      setDownloaded((current) => ({ ...current, [taskId]: path }))
+      setMessage(`已下载：${path}`)
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+  }
+
+  async function showPreview(taskId: string) {
+    setPreviewing(taskId)
+    setMessage('')
+    try {
+      const bytes = await window.video2.api.previewTask(taskId)
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }))
+      setPreview({ taskId, url })
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setPreviewing('')
+    }
+  }
+
+  function closePreview() {
+    setPreview(null)
+  }
+
+  return (
+    <section className="page">
+      <div className="page-head">
+        <div>
+          <h1>任务记录</h1>
+          <p>查看生成状态、失败原因和下载成片。</p>
+        </div>
+        <button className="secondary" onClick={() => load()} disabled={loading}>{loading ? '刷新中…' : '刷新'}</button>
+      </div>
+      {message && <div className="message">{message}</div>}
+      <div className="task-list">
+        {tasks.map((task) => (
+          <article className="card task-card" key={task.id}>
+            <div className="task-top">
+              <div>
+                <strong>{task.model}</strong>
+                <small>{task.id}</small>
+              </div>
+              <span className={`status status-${task.status}`}>{STATUS_TEXT[task.status]}</span>
+            </div>
+            <p>{task.prompt}</p>
+            <div className="task-meta">
+              <span>{task.duration}s</span>
+              <span>{task.aspect_ratio}</span>
+              <span>{task.resolution}</span>
+              <span>{task.reference_ids.length} 张参考图</span>
+              {task.reference_video_ids?.length > 0 && <span>{task.reference_video_ids.length} 个参考视频</span>}
+              {task.reference_audio_ids?.length > 0 && <span>{task.reference_audio_ids.length} 段参考音频</span>}
+            </div>
+            {task.error && <div className="error">{task.error}</div>}
+            <div className="task-actions">
+              {task.status === 'failed' && <button className="secondary" onClick={() => retry(task.id)}>重试</button>}
+              {task.status === 'succeeded' && (
+                <>
+                  <button className="secondary" onClick={() => showPreview(task.id)} disabled={previewing === task.id}>
+                    {previewing === task.id ? '加载中…' : '预览'}
+                  </button>
+                  <button className="primary" onClick={() => download(task.id)}>下载视频</button>
+                  {downloaded[task.id] && (
+                    <button className="secondary" onClick={() => window.video2.app.showInFolder(downloaded[task.id])}>
+                      打开文件夹
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          </article>
+        ))}
+        {tasks.length === 0 && <div className="card empty">暂无任务</div>}
+      </div>
+
+      {preview && (
+        <div className="preview-overlay" onClick={closePreview}>
+          <div className="preview-dialog" onClick={(event) => event.stopPropagation()}>
+            <div className="preview-head">
+              <strong>视频预览</strong>
+              <button className="secondary" onClick={closePreview}>关闭</button>
+            </div>
+            <video src={preview.url} controls autoPlay playsInline />
+            <small>{preview.taskId}</small>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SettingsPage() {
+  const [settings, setSettings] = useState<ClientSettings>({ serverUrl: '', accessToken: '', downloadDir: '' })
+  const [relay, setRelay] = useState<RelaySettings | null>(null)
+  const [relayBaseUrl, setRelayBaseUrl] = useState('')
+  const [relayApiKey, setRelayApiKey] = useState('')
+  const [relayModels, setRelayModels] = useState<string[]>([])
+  const [modelCandidates, setModelCandidates] = useState<RelayModel[]>([])
+  const [selectedModels, setSelectedModels] = useState<string[]>([])
+  const [logPath, setLogPath] = useState('')
+  const [clientMessage, setClientMessage] = useState('')
+  const [relayMessage, setRelayMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function loadRelay() {
+    const current = await window.video2.api.relaySettings()
+    setRelay(current)
+    setRelayBaseUrl(current.base_url)
+    setRelayApiKey('')
+    setRelayModels(current.model_ids)
+    setSelectedModels(current.model_ids)
+    return current
+  }
+
+  useEffect(() => {
+    window.video2.app.logPath().then(setLogPath).catch(() => undefined)
+    window.video2.settings.get()
+      .then(async (saved) => {
+        setSettings(saved)
+        if (saved.accessToken) await loadRelay()
+      })
+      .catch((error) => setClientMessage(errorText(error)))
+  }, [])
+
+  async function persistClient() {
+    const saved = await window.video2.settings.save(settings)
+    setSettings(saved)
+    return saved
+  }
+
+  async function save() {
+    setBusy(true)
+    setClientMessage('')
+    try {
+      await persistClient()
+      setClientMessage('客户端连接设置已保存')
+    } catch (error) {
+      setClientMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function test() {
+    setBusy(true)
+    setClientMessage('')
+    try {
+      await persistClient()
+      const result = await window.video2.api.health()
+      setClientMessage(`Lite 服务连接成功：${result.status} / v${result.version}`)
+    } catch (error) {
+      setClientMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveRelay() {
+    setBusy(true)
+    setRelayMessage('')
+    try {
+      await persistClient()
+      const result = await window.video2.api.saveRelaySettings({
+        base_url: relayBaseUrl,
+        api_key: relayApiKey,
+        model_ids: selectedModels.length ? selectedModels : relay?.model_ids || [],
+        ref_mode: relay?.ref_mode || 'multi',
+      })
+      setRelay(result.settings)
+      setRelayBaseUrl(result.settings.base_url)
+      setRelayModels(result.settings.model_ids)
+      setSelectedModels(result.settings.model_ids)
+      setRelayApiKey('')
+      setRelayMessage('中转配置已保存到服务端')
+    } catch (error) {
+      setRelayMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function testRelay() {
+    setBusy(true)
+    setRelayMessage('')
+    try {
+      await persistClient()
+      const result = await window.video2.api.testRelay({ base_url: relayBaseUrl, api_key: relayApiKey })
+      setRelayMessage(result.message)
+    } catch (error) {
+      setRelayMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function syncModels() {
+    setBusy(true)
+    setRelayMessage('')
+    try {
+      await persistClient()
+      if (!relay?.has_api_key && !relayApiKey) {
+        throw new Error('请先填写并保存中转 API Key')
+      }
+      if (relayApiKey) {
+        const saved = await window.video2.api.saveRelaySettings({
+          base_url: relayBaseUrl,
+          api_key: relayApiKey,
+          model_ids: relay?.model_ids || [],
+          ref_mode: relay?.ref_mode || 'multi',
+        })
+        setRelay(saved.settings)
+        setRelayBaseUrl(saved.settings.base_url)
+        setRelayApiKey('')
+      }
+      const result = await window.video2.api.syncRelayModels()
+      const current = relay?.model_ids || []
+      const candidates = result.video_models
+      setModelCandidates(candidates)
+      setSelectedModels(candidates.map((item) => item.id).filter((id) => current.includes(id)))
+      setRelayMessage(`拉取到 ${candidates.length} 个视频模型，请勾选后保存`)
+    } catch (error) {
+      setRelayMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveSelectedModels() {
+    if (selectedModels.length === 0) {
+      setRelayMessage('请至少勾选一个视频模型')
+      return
+    }
+    setBusy(true)
+    setRelayMessage('')
+    try {
+      await persistClient()
+      const result = await window.video2.api.saveRelaySettings({
+        base_url: relayBaseUrl,
+        api_key: '',
+        model_ids: selectedModels,
+        ref_mode: relay?.ref_mode || 'multi',
+      })
+      setRelay(result.settings)
+      setRelayBaseUrl(result.settings.base_url)
+      setRelayModels(result.settings.model_ids)
+      setSelectedModels(result.settings.model_ids)
+      setRelayMessage(`已启用 ${result.settings.model_ids.length} 个视频模型，生成页下拉已更新`)
+    } catch (error) {
+      setRelayMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function toggleModel(modelId: string) {
+    setSelectedModels((current) => current.includes(modelId)
+      ? current.filter((item) => item !== modelId)
+      : [...current, modelId])
+  }
+
+  async function chooseDir() {
+    const path = await window.video2.settings.selectDownloadDir()
+    if (path) setSettings((current) => ({ ...current, downloadDir: path }))
+  }
+
+  return (
+    <section className="page narrow">
+      <div className="page-head">
+        <div>
+          <h1>设置</h1>
+          <p>配置 Lite 服务连接、中转 API 和下载目录。</p>
+        </div>
+      </div>
+
+      <div className="settings-stack">
+        <div className="card form-card">
+          <div className="section-title">
+            <strong>本地后端（Lite 服务）</strong>
+            <span>普通使用无需修改，启动脚本会自动填入令牌</span>
+          </div>
+          <label className="field">
+            <span>后端服务地址</span>
+            <input value={settings.serverUrl} onChange={(event) => setSettings({ ...settings, serverUrl: event.target.value })} />
+          </label>
+          <label className="field">
+            <span>访问令牌</span>
+            <input type="password" value={settings.accessToken} onChange={(event) => setSettings({ ...settings, accessToken: event.target.value })} />
+          </label>
+          <label className="field">
+            <span>输出根目录</span>
+            <div className="inline-actions">
+              <input value={settings.downloadDir} onChange={(event) => setSettings({ ...settings, downloadDir: event.target.value })} />
+              <button className="secondary" onClick={chooseDir}>选择</button>
+            </div>
+          </label>
+          <div className="path-hint">视频会保存到：输出根目录\output\日期\任务ID\任务ID.mp4</div>
+          <div className="notice">
+            把代码发给其他用户后，对方先双击“启动服务端.bat”，再双击“启动客户端.bat”。客户端会自动读取 server\.env 的访问令牌，不需要手填。只有后端换了电脑或端口时，才需要修改服务地址。
+          </div>
+          <div className="actions">
+            <button className="secondary" onClick={test} disabled={busy}>测试 Lite 连接</button>
+            <button className="primary" onClick={save} disabled={busy}>保存客户端设置</button>
+          </div>
+          {clientMessage && <div className="message">{clientMessage}</div>}
+        </div>
+
+        <div className="card form-card">
+          <div className="section-title">
+            <strong>中转 API</strong>
+            <span>Key 只保存在服务端，客户端不会读取明文</span>
+          </div>
+          <label className="field">
+            <span>中转地址</span>
+            <input value={relayBaseUrl} onChange={(event) => setRelayBaseUrl(event.target.value)} placeholder="https://relay.example.com" />
+          </label>
+          <label className="field">
+            <span>中转 API Key</span>
+            <input
+              type="password"
+              value={relayApiKey}
+              onChange={(event) => setRelayApiKey(event.target.value)}
+              placeholder={relay?.api_key_masked ? `已保存：${relay.api_key_masked}，留空则保持不变` : 'sk-t-...'}
+            />
+          </label>
+          <div className="model-note">
+            <span>当前模型</span>
+            <strong>{relayModels.length ? `${relayModels.length} 个已同步视频模型` : '使用内置模型表'}</strong>
+          </div>
+          {relayModels.length > 0 && (
+            <div className="model-chips">
+              {relayModels.slice(0, 16).map((item) => <span key={item}>{item}</span>)}
+            </div>
+          )}
+          <div className="notice">
+            中转 API Key 目前无法查询余额和价格，只能验证 Key、拉取模型和执行生成。余额请登录中转门户查看。
+          </div>
+          <div className="actions">
+            <button className="secondary" onClick={testRelay} disabled={busy}>测试中转</button>
+            <button className="secondary" onClick={saveRelay} disabled={busy}>保存中转配置</button>
+            <button className="primary" onClick={syncModels} disabled={busy}>拉取模型列表</button>
+          </div>
+
+          {modelCandidates.length > 0 && (
+            <div className="model-picker">
+              <div className="model-picker-head">
+                <strong>选择要启用的模型</strong>
+                <div>
+                  <span>已选 {selectedModels.length} / {modelCandidates.length}</span>
+                  <button className="link-button" onClick={() => setSelectedModels(modelCandidates.map((item) => item.id))}>全选</button>
+                  <button className="link-button" onClick={() => setSelectedModels([])}>清空</button>
+                </div>
+              </div>
+              <div className="model-options">
+                {modelCandidates.map((item) => (
+                  <label className="model-option" key={item.id}>
+                    <input
+                      type="checkbox"
+                      checked={selectedModels.includes(item.id)}
+                      onChange={() => toggleModel(item.id)}
+                    />
+                    <span>{item.id}</span>
+                  </label>
+                ))}
+              </div>
+              <div className="actions">
+                <button className="primary" onClick={saveSelectedModels} disabled={busy || selectedModels.length === 0}>
+                  保存所选模型（{selectedModels.length}）
+                </button>
+              </div>
+            </div>
+          )}
+
+          {relayMessage && <div className="message">{relayMessage}</div>}
+        </div>
+
+        <div className="card form-card">
+          <div className="section-title">
+            <strong>运行日志</strong>
+            <span>报错时会自动写入文件</span>
+          </div>
+          <label className="field">
+            <span>客户端日志</span>
+            <input value={logPath} readOnly />
+          </label>
+          <div className="actions">
+            <button className="secondary" onClick={() => window.video2.app.openLogs()}>打开日志目录</button>
+          </div>
+          <div className="notice">
+            服务端日志位于 server\data\logs\server.log。提交任务失败时，请把任务 ID 和这两个日志一并保留。
+          </div>
+        </div>
+
+      </div>
+    </section>
+  )
+}
+
+function AboutPage() {
+  const [version, setVersion] = useState('')
+  const [status, setStatus] = useState<UpdateStatus | null>(null)
+
+  useEffect(() => {
+    window.video2.app.version().then(setVersion)
+    window.video2.updater.status().then(setStatus)
+    return window.video2.updater.onStatus(setStatus)
+  }, [])
+
+  return (
+    <section className="page narrow">
+      <div className="page-head">
+        <div>
+          <h1>关于与更新</h1>
+          <p>更新机制参考 workbuddy2api：手动检查、手动下载、安装后重启。</p>
+        </div>
+      </div>
+      <div className="card form-card">
+        <div className="about-row"><span>当前版本</span><strong>v{version || '…'}</strong></div>
+        <div className="about-row"><span>最新版本</span><strong>{status?.version || '—'}</strong></div>
+        {status?.enabled === false && (
+          <div className="notice">开发模式不执行更新检查。自动更新只对打包安装版生效。</div>
+        )}
+        {status?.progress && (
+          <div className="progress"><div style={{ width: `${status.progress.percent}%` }} /></div>
+        )}
+        {status?.error && <div className="error">{status.error}</div>}
+        <div className="actions">
+          <button
+            className="secondary"
+            onClick={() => window.video2.updater.check()}
+            disabled={status?.enabled === false || status?.checking || status?.downloading}
+          >
+            {status?.checking ? '检查中…' : '检查更新'}
+          </button>
+          {status?.available && !status.downloaded && (
+            <button className="primary" onClick={() => window.video2.updater.download()} disabled={status.downloading}>
+              {status.downloading ? '下载中…' : '下载更新'}
+            </button>
+          )}
+          {status?.downloaded && (
+            <button className="primary" onClick={() => window.video2.updater.install()}>安装并重启</button>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export default function App() {
+  const [tab, setTab] = useState<Tab>('create')
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <div className="logo">V2</div>
+          <div><strong>VideoAuto2</strong><span>Lite Client</span></div>
+        </div>
+        <nav>
+          <button className={tab === 'create' ? 'active' : ''} onClick={() => setTab('create')}>视频创作</button>
+          <button className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>任务记录</button>
+          <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>设置</button>
+          <button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}>关于与更新</button>
+        </nav>
+      </aside>
+      <main className="content">
+        {tab === 'create' && <CreatePage onCreated={() => setTab('tasks')} />}
+        {tab === 'tasks' && <TasksPage />}
+        {tab === 'settings' && <SettingsPage />}
+        {tab === 'about' && <AboutPage />}
+      </main>
+    </div>
+  )
+}

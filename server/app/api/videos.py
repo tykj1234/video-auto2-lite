@@ -1,0 +1,124 @@
+# -*- coding: utf-8 -*-
+"""视频任务接口。"""
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from api.auth import require_access_token
+from generators.fengping_models import REF_AUDIO_CAP, REF_AUDIO_MODELS, spec_for
+from generators.ref_video import FENGPING_REF_VIDEO_MODELS
+from storage.database import (
+    create_task,
+    get_audio_reference,
+    get_reference,
+    get_task,
+    get_video_reference,
+    list_tasks,
+    update_task,
+)
+
+router = APIRouter(prefix="/api/v1", tags=["video-tasks"])
+
+
+class CreateVideoTaskRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=12000)
+    model: str = Field(min_length=1, max_length=160)
+    duration: int = Field(ge=1, le=60)
+    aspect_ratio: str = Field(default="9:16", max_length=16)
+    resolution: str = Field(default="720p", max_length=16)
+    reference_ids: list[str] = Field(default_factory=list)
+    reference_video_ids: list[str] = Field(default_factory=list)
+    reference_audio_ids: list[str] = Field(default_factory=list)
+
+
+def _validate_media(ids: list[str], getter, label: str, cap: int) -> None:
+    if len(ids) > cap:
+        raise HTTPException(status_code=400, detail=f"当前模型最多支持 {cap} 个{label}")
+    for media_id in ids:
+        if not getter(media_id):
+            raise HTTPException(status_code=400, detail=f"{label}不存在：{media_id}")
+
+
+def _validate_references(reference_ids: list[str], cap: int) -> None:
+    if len(reference_ids) > cap:
+        raise HTTPException(status_code=400, detail=f"当前模型最多支持 {cap} 张参考图")
+    total = 0
+    for reference_id in reference_ids:
+        reference = get_reference(reference_id)
+        if not reference:
+            raise HTTPException(status_code=400, detail=f"参考图不存在：{reference_id}")
+        total += int(reference.get("size") or 0)
+    # 预留 base64 膨胀和请求头空间，避免超过中转 80MB 上限。
+    if total > 20 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="参考图总大小不能超过 20MB")
+
+
+@router.post("/video-tasks", status_code=202, dependencies=[Depends(require_access_token)])
+def submit_video_task(body: CreateVideoTaskRequest):
+    spec = spec_for(body.model)
+    _validate_references(body.reference_ids, int(spec.get("ref_image_cap") or 1))
+
+    if body.reference_video_ids:
+        if body.model not in FENGPING_REF_VIDEO_MODELS:
+            raise HTTPException(status_code=400, detail=f"模型 {body.model} 暂不支持参考视频")
+        _validate_media(body.reference_video_ids, get_video_reference, "参考视频", 5)
+
+    if body.reference_audio_ids:
+        if body.model not in REF_AUDIO_MODELS:
+            raise HTTPException(status_code=400, detail=f"模型 {body.model} 暂不支持参考音频")
+        if not body.reference_ids:
+            raise HTTPException(status_code=400, detail="参考音频必须搭配至少一张参考图")
+        _validate_media(body.reference_audio_ids, get_audio_reference, "参考音频", REF_AUDIO_CAP)
+
+    task_id = create_task(
+        model=body.model,
+        prompt=body.prompt,
+        duration=body.duration,
+        aspect_ratio=body.aspect_ratio,
+        resolution=body.resolution,
+        reference_ids=body.reference_ids,
+        reference_video_ids=body.reference_video_ids,
+        reference_audio_ids=body.reference_audio_ids,
+    )
+    return {"task_id": task_id, "status": "queued"}
+
+
+@router.get("/video-tasks", dependencies=[Depends(require_access_token)])
+def get_video_tasks(limit: int = 100):
+    return {"tasks": list_tasks(limit=max(1, min(limit, 200)))}
+
+
+@router.get("/video-tasks/{task_id}", dependencies=[Depends(require_access_token)])
+def get_video_task(task_id: str):
+    task = get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return task
+
+
+@router.post("/video-tasks/{task_id}/retry", dependencies=[Depends(require_access_token)])
+def retry_video_task(task_id: str):
+    task = get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.get("status") != "failed":
+        raise HTTPException(status_code=400, detail="只有失败任务可以重试")
+    update_task(task_id, status="queued", error=None, provider_task_id=None, output_path=None)
+    return {"task_id": task_id, "status": "queued"}
+
+
+@router.get("/video-tasks/{task_id}/download", dependencies=[Depends(require_access_token)])
+def download_video_task(task_id: str):
+    task = get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.get("status") != "succeeded" or not task.get("output_path"):
+        raise HTTPException(status_code=400, detail="视频尚未生成成功")
+    path = Path(task["output_path"])
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="视频文件不存在")
+    return FileResponse(path, media_type="video/mp4", filename=f"{task_id}.mp4")
