@@ -140,6 +140,10 @@ DEFAULT_MODEL = "MiniMax-H3_10"
 REF_AUDIO_CAP = 3
 REF_AUDIO_MODELS = frozenset({
     "MiniMax-H3_10",
+    "doubao-seedance-2-0-aicc",
+    "doubao-seedance-2-0-fast",
+    "doubao-seedance-2-0-mini",
+    "doubao-seedance-2-0-mini-jy",
     "doubao-seedance-2-5",
     "doubao-seedance-2-5-jy",
 })

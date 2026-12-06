@@ -5,6 +5,9 @@ import { clientLog } from './logger'
 import type { SettingsStore } from './settings'
 import type {
   GeneratorInfo,
+  ProviderMutationResult,
+  ProviderPayload,
+  ProviderProfilesResult,
   ReferenceImage,
   RelayModelsResult,
   RelaySettings,
@@ -94,6 +97,65 @@ export class LiteApi {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ save: false }),
     })
+  }
+
+  providers() {
+    return this.request<ProviderProfilesResult>('/api/v1/settings/providers')
+  }
+
+  createProvider(payload: ProviderPayload & { activate?: boolean }) {
+    return this.request<ProviderMutationResult>('/api/v1/settings/providers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  }
+
+  updateProvider(providerId: string, payload: Partial<ProviderPayload>) {
+    return this.request<ProviderMutationResult>(
+      `/api/v1/settings/providers/${encodeURIComponent(providerId)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    )
+  }
+
+  deleteProvider(providerId: string) {
+    return this.request<ProviderMutationResult>(
+      `/api/v1/settings/providers/${encodeURIComponent(providerId)}`,
+      { method: 'DELETE' },
+    )
+  }
+
+  activateProvider(providerId: string) {
+    return this.request<ProviderMutationResult>(
+      `/api/v1/settings/providers/${encodeURIComponent(providerId)}/activate`,
+      { method: 'POST' },
+    )
+  }
+
+  testProvider(providerId: string, payload: { base_url: string; api_key: string }) {
+    return this.request<RelayTestResult & { provider_id: string }>(
+      `/api/v1/settings/providers/${encodeURIComponent(providerId)}/test`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    )
+  }
+
+  syncProviderModels(providerId: string) {
+    return this.request<RelayModelsResult & { provider_id: string }>(
+      `/api/v1/settings/providers/${encodeURIComponent(providerId)}/models`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ save: false }),
+      },
+    )
   }
 
   private async uploadFile(filePath: string, endpoint: string): Promise<ReferenceImage> {
@@ -195,7 +257,7 @@ export class LiteApi {
       const date = /^\d{4}-\d{2}-\d{2}/.test(task.created_at || '')
         ? task.created_at.slice(0, 10)
         : new Date().toISOString().slice(0, 10)
-      const dir = join(this.settings.get('downloadDir'), 'output', date, taskId)
+      const dir = join(this.settings.get('downloadDir'), date, taskId)
       await mkdir(dir, { recursive: true })
       const path = join(dir, `${taskId}.mp4`)
       await writeFile(path, Buffer.from(await response.arrayBuffer()))

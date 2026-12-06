@@ -77,6 +77,8 @@ export interface ClientSettings {
 }
 
 export interface RelaySettings {
+  id?: string
+  active_provider_id?: string
   base_url: string
   has_api_key: boolean
   api_key_masked: string
@@ -87,6 +89,40 @@ export interface RelaySettings {
   capabilities: Record<string, boolean | string>
   updated_at: string
   source: string
+}
+
+export interface ProviderProfile {
+  id: string
+  provider_name: string
+  provider_type: 'fengping' | 'generic'
+  base_url: string
+  has_api_key: boolean
+  api_key_masked: string
+  model_ids: string[]
+  ref_mode: string
+  capabilities: Record<string, boolean | string>
+  updated_at: string
+  active: boolean
+}
+
+export interface ProviderProfilesResult {
+  active_provider_id: string
+  providers: ProviderProfile[]
+}
+
+export interface ProviderMutationResult extends ProviderProfilesResult {
+  ok: boolean
+  provider?: ProviderProfile
+  settings: RelaySettings
+}
+
+export interface ProviderPayload {
+  base_url: string
+  api_key: string
+  model_ids: string[]
+  ref_mode: string
+  provider_name: string
+  provider_type: 'fengping' | 'generic'
 }
 
 export interface RelayModel {
@@ -116,6 +152,15 @@ export interface RelayTestResult {
 
 export interface RelayModelsResult extends RelayTestResult {
   saved_model_ids: string[]
+}
+
+export interface UpdateDownloadLink {
+  source: string
+  builtIn: boolean
+  version: string
+  downloadUrl: string
+  openUrl: string
+  reachable: boolean
 }
 
 export interface UpdateStatus {

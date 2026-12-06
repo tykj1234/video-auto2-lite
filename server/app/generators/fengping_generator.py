@@ -279,6 +279,13 @@ def _format_submit_error(resp, model_id: str) -> str:
     return f"官转接口错误 HTTP {resp.status_code}: {code or ''} {msg[:300]}".strip()
 
 
+def _looks_like_audio_rejection(resp) -> bool:
+    """判断上游错误是否与参考音频有关。"""
+    _, msg = _parse_error(resp)
+    text = f"{msg} {getattr(resp, 'text', '')}".lower()
+    return any(marker in text for marker in ("audio", "音频", "reference_audio", "audio_url"))
+
+
 def _extract_task_id(body: dict) -> str:
     body = _unwrap(body)
     for key in ("task_id", "id", "taskId"):
@@ -624,7 +631,13 @@ class FengpingVideoGenerator:
             if resp is None:
                 raise RuntimeError(f"[官转] 提交失败（网络异常，已重试 2 次）: {last_exc}")
             if resp.status_code >= 400:
-                raise RuntimeError(_format_submit_error(resp, model_id))
+                detail = _format_submit_error(resp, model_id)
+                if _audio_items and _looks_like_audio_rejection(resp):
+                    detail += (
+                        "\n本次提交包含参考音频。该中转/渠道可能未开放 Seedance 音频能力；"
+                        "请移除参考音频，或换用已确认支持音频的模型后重试。"
+                    )
+                raise RuntimeError(detail)
 
             task_id = _extract_task_id(_json_or_empty(resp))
             if not task_id:

@@ -207,11 +207,22 @@ def test_retry_guard_blocks_upstream_submitted_task():
     assert "避免重复扣费" in response.json()["detail"]
 
 
-def test_model_duration_capabilities():
+def test_model_duration_and_audio_capabilities():
+    from generators.fengping_models import ui_models
+
     assert 20 in spec_for("doubao-seedance-2-5")["durations"]
     assert 25 in spec_for("doubao-seedance-2-5")["durations"]
     assert 30 not in spec_for("doubao-seedance-2-0-mini")["durations"]
     assert spec_for("MiniMax-H3_10")["durations"] == list(range(4, 16))
+
+    models = {item["value"]: item for item in ui_models([
+        "doubao-seedance-2-0-mini",
+        "doubao-seedance-2-0-mini-jy",
+        "doubao-seedance-2-5",
+    ])}
+    assert models["doubao-seedance-2-0-mini"]["ref_audio_cap"] == 3
+    assert models["doubao-seedance-2-0-mini-jy"]["ref_audio_cap"] == 3
+    assert models["doubao-seedance-2-5"]["ref_audio_cap"] == 3
 
     with TestClient(app) as client:
         response = client.post(
@@ -262,3 +273,78 @@ def test_model_pricing_modes():
     assert token["estimate"] == 0.8
 
     assert pricing_for("unknown-model") is None
+
+
+def test_multi_provider_profiles():
+    from relay_config import get_api_key, get_base_url
+
+    with TestClient(app) as client:
+        initial = client.get("/api/v1/settings/providers", headers=HEADERS).json()
+        initial_count = len(initial["providers"])
+        initial_active = initial["active_provider_id"]
+
+        first = client.post(
+            "/api/v1/settings/providers",
+            headers=HEADERS,
+            json={
+                "provider_name": "供应商 A",
+                "provider_type": "fengping",
+                "base_url": "https://a.example/v1",
+                "api_key": "key-a",
+                "model_ids": ["doubao-seedance-2-0-mini"],
+                "activate": True,
+            },
+        )
+        assert first.status_code == 200, first.text
+        first_id = first.json()["provider"]["id"]
+        assert first.json()["provider"]["active"] is True
+        assert first.json()["provider"]["api_key_masked"] != "key-a"
+
+        second = client.post(
+            "/api/v1/settings/providers",
+            headers=HEADERS,
+            json={
+                "provider_name": "供应商 B",
+                "provider_type": "generic",
+                "base_url": "https://b.example",
+                "api_key": "key-b",
+                "model_ids": [],
+                "activate": False,
+            },
+        )
+        assert second.status_code == 200, second.text
+        second_id = second.json()["provider"]["id"]
+        assert second.json()["provider"]["active"] is False
+
+        listed = client.get("/api/v1/settings/providers", headers=HEADERS)
+        assert listed.status_code == 200
+        assert len(listed.json()["providers"]) == initial_count + 2
+        assert listed.json()["active_provider_id"] == first_id
+
+        activated = client.post(
+            f"/api/v1/settings/providers/{second_id}/activate",
+            headers=HEADERS,
+        )
+        assert activated.status_code == 200, activated.text
+        assert activated.json()["provider"]["active"] is True
+        assert get_base_url() == "https://b.example"
+        assert get_api_key() == "key-b"
+
+        updated = client.put(
+            f"/api/v1/settings/providers/{second_id}",
+            headers=HEADERS,
+            json={"api_key": "", "provider_name": "供应商 B2"},
+        )
+        assert updated.status_code == 200, updated.text
+        assert updated.json()["provider"]["provider_name"] == "供应商 B2"
+        assert get_api_key() == "key-b"
+
+        deleted = client.delete(f"/api/v1/settings/providers/{first_id}", headers=HEADERS)
+        assert deleted.status_code == 200, deleted.text
+        assert deleted.json()["active_provider_id"] == second_id
+        assert len(deleted.json()["providers"]) == initial_count + 1
+
+        cleared = client.delete(f"/api/v1/settings/providers/{second_id}", headers=HEADERS)
+        assert cleared.status_code == 200, cleared.text
+        assert len(cleared.json()["providers"]) == initial_count
+        assert cleared.json()["active_provider_id"] == initial_active

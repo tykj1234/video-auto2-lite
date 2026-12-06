@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { clientLog } from './logger'
+import { clientLogDirectory } from './runtimePaths'
 import type { SettingsStore } from './settings'
 
 const BACKEND_PORT = 8765
@@ -73,6 +74,7 @@ export class BackendManager {
         VIDEO2_PORT: String(BACKEND_PORT),
         VIDEO2_ACCESS_TOKEN: token,
         VIDEO2_DATA_DIR: dataDir,
+        VIDEO2_LOG_DIR: clientLogDirectory(),
         VIDEO2_APP_VERSION: app.getVersion(),
         FENGPING_REF_MODE: 'multi',
       },

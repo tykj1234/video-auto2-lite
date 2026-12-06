@@ -1,10 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   ClientSettings,
+  ProviderMutationResult,
+  ProviderPayload,
+  ProviderProfilesResult,
   ReferenceImage,
   RelayModelsResult,
   RelaySettings,
   RelayTestResult,
+  UpdateDownloadLink,
   UpdateStatus,
 } from '../shared/types'
 
@@ -20,9 +24,10 @@ const video2 = {
     openLogs: () => ipcRenderer.invoke('app:openLogs') as Promise<string>,
     showInFolder: (filePath: string) => ipcRenderer.invoke('app:showInFolder', filePath) as Promise<void>,
     openReleases: () => ipcRenderer.invoke('app:openReleases') as Promise<void>,
-    getUpdateSources: () => ipcRenderer.invoke('app:getUpdateSources') as Promise<string[]>,
-    saveUpdateSources: (urls: string[]) =>
-      ipcRenderer.invoke('app:saveUpdateSources', urls) as Promise<string[]>,
+    getUpdateDownloadLinks: () =>
+      ipcRenderer.invoke('app:getUpdateDownloadLinks') as Promise<UpdateDownloadLink[]>,
+    getManualDownloadUrl: () => ipcRenderer.invoke('app:getManualDownloadUrl') as Promise<string>,
+    openExternal: (url: string) => ipcRenderer.invoke('app:openExternal', url) as Promise<void>,
     log: (level: 'info' | 'warn' | 'error', scope: string, message: string) =>
       ipcRenderer.invoke('app:log', level, scope, message) as Promise<void>,
   },
@@ -44,6 +49,19 @@ const video2 = {
     testRelay: (payload: { base_url: string; api_key: string }) =>
       ipcRenderer.invoke('api:testRelay', payload) as Promise<RelayTestResult>,
     syncRelayModels: () => ipcRenderer.invoke('api:syncRelayModels') as Promise<RelayModelsResult>,
+    providers: () => ipcRenderer.invoke('api:providers') as Promise<ProviderProfilesResult>,
+    createProvider: (payload: ProviderPayload & { activate?: boolean }) =>
+      ipcRenderer.invoke('api:createProvider', payload) as Promise<ProviderMutationResult>,
+    updateProvider: (providerId: string, payload: Partial<ProviderPayload>) =>
+      ipcRenderer.invoke('api:updateProvider', providerId, payload) as Promise<ProviderMutationResult>,
+    deleteProvider: (providerId: string) =>
+      ipcRenderer.invoke('api:deleteProvider', providerId) as Promise<ProviderMutationResult>,
+    activateProvider: (providerId: string) =>
+      ipcRenderer.invoke('api:activateProvider', providerId) as Promise<ProviderMutationResult>,
+    testProvider: (providerId: string, payload: { base_url: string; api_key: string }) =>
+      ipcRenderer.invoke('api:testProvider', providerId, payload) as Promise<RelayTestResult & { provider_id: string }>,
+    syncProviderModels: (providerId: string) =>
+      ipcRenderer.invoke('api:syncProviderModels', providerId) as Promise<RelayModelsResult & { provider_id: string }>,
     selectReferences: () => ipcRenderer.invoke('api:selectReferences') as Promise<string[]>,
     selectVideos: () => ipcRenderer.invoke('api:selectVideos') as Promise<string[]>,
     selectAudios: () => ipcRenderer.invoke('api:selectAudios') as Promise<string[]>,

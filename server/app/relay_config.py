@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Lite 服务端运行时中转配置。
 
-配置优先级：服务端运行时配置 > 环境变量 > 内置默认值。
+支持保存多个供应商配置，同时只有一个“当前启用”的供应商参与生成。
 客户端只提交/读取脱敏信息，中转 Key 不写入客户端本地配置。
 """
 from __future__ import annotations
@@ -10,23 +10,19 @@ import json
 import os
 import threading
 import time
-from pathlib import Path
+import uuid
 from typing import Optional
 
 from config import settings
 
 _STATE_FILE = settings.data_dir / "relay_settings.json"
 _LOCK = threading.RLock()
-_state = {
-    "base_url": settings.relay_base_url,
-    "api_key": settings.relay_api_key,
-    "model_ids": [],
-    "ref_mode": settings.fengping_ref_mode,
-    "provider_name": "当前中转",
-    "provider_type": "fengping",
-    "updated_at": "",
+_state: dict = {
+    "active_provider_id": None,
+    "providers": [],
     "source": "environment",
 }
+
 
 def normalize_base_url(value: str) -> str:
     """允许用户填写根地址或 OpenAI 风格 /v1 地址。"""
@@ -62,6 +58,154 @@ _PROVIDER_CAPABILITIES = {
 }
 
 
+def _new_provider_id() -> str:
+    return f"p_{uuid.uuid4().hex[:12]}"
+
+
+def _clean_model_ids(value) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    items = [str(item).strip() for item in value if str(item).strip()]
+    return list(dict.fromkeys(items))[:200]
+
+
+def _clean_provider_type(value) -> str:
+    provider_type = str(value or "fengping").strip().lower()
+    return provider_type if provider_type in _PROVIDER_CAPABILITIES else "fengping"
+
+
+def _clean_ref_mode(value) -> str:
+    ref_mode = str(value or "multi").strip().lower()
+    return ref_mode if ref_mode in ("multi", "single") else "multi"
+
+
+def _clean_provider_name(value) -> str:
+    return str(value or "").strip()[:120] or "未命名供应商"
+
+
+def _clean_base_url(value, *, required: bool) -> str:
+    base = normalize_base_url(value)
+    if required or base:
+        if not base.startswith(("http://", "https://")):
+            raise ValueError("中转地址必须以 http:// 或 https:// 开头")
+    return base
+
+
+def _active_provider() -> Optional[dict]:
+    active_id = _state.get("active_provider_id")
+    for provider in _state.get("providers") or []:
+        if provider.get("id") == active_id:
+            return provider
+    return None
+
+
+def _find_provider(provider_id: str) -> Optional[dict]:
+    for provider in _state.get("providers") or []:
+        if provider.get("id") == provider_id:
+            return provider
+    return None
+
+
+def _public_provider(provider: dict) -> dict:
+    key = str(provider.get("api_key") or "")
+    provider_type = _clean_provider_type(provider.get("provider_type"))
+    return {
+        "id": str(provider.get("id") or ""),
+        "provider_name": str(provider.get("provider_name") or "未命名供应商"),
+        "provider_type": provider_type,
+        "base_url": str(provider.get("base_url") or ""),
+        "has_api_key": bool(key),
+        "api_key_masked": mask_secret(key),
+        "model_ids": list(provider.get("model_ids") or []),
+        "ref_mode": _clean_ref_mode(provider.get("ref_mode")),
+        "capabilities": dict(_PROVIDER_CAPABILITIES[provider_type]),
+        "updated_at": str(provider.get("updated_at") or ""),
+        "active": provider.get("id") == _state.get("active_provider_id"),
+    }
+
+
+def _normalize_stored_provider(data: dict) -> Optional[dict]:
+    if not isinstance(data, dict):
+        return None
+    provider_id = str(data.get("id") or "").strip() or _new_provider_id()
+    base_url = normalize_base_url(data.get("base_url") or "")
+    return {
+        "id": provider_id,
+        "provider_name": _clean_provider_name(data.get("provider_name") or "当前中转"),
+        "provider_type": _clean_provider_type(data.get("provider_type")),
+        "base_url": base_url,
+        "api_key": str(data.get("api_key") or "").strip(),
+        "model_ids": _clean_model_ids(data.get("model_ids")),
+        "ref_mode": _clean_ref_mode(data.get("ref_mode")),
+        "updated_at": str(data.get("updated_at") or ""),
+    }
+
+
+def _seed_environment_provider() -> None:
+    base_url = normalize_base_url(settings.relay_base_url)
+    api_key = str(settings.relay_api_key or "").strip()
+    if not base_url and not api_key:
+        _state["providers"] = []
+        _state["active_provider_id"] = None
+        _state["source"] = "environment"
+        return
+    provider = {
+        "id": "p_default",
+        "provider_name": "当前中转",
+        "provider_type": "fengping",
+        "base_url": base_url,
+        "api_key": api_key,
+        "model_ids": [],
+        "ref_mode": _clean_ref_mode(settings.fengping_ref_mode),
+        "updated_at": "",
+    }
+    _state["providers"] = [provider]
+    _state["active_provider_id"] = provider["id"]
+    _state["source"] = "environment"
+
+
+def _apply_payload(data: dict) -> None:
+    if isinstance(data.get("providers"), list):
+        providers = [
+            item
+            for item in (_normalize_stored_provider(raw) for raw in data.get("providers") or [])
+            if item is not None
+        ]
+        active_id = str(data.get("active_provider_id") or "").strip()
+        if active_id not in {item["id"] for item in providers}:
+            active_id = providers[0]["id"] if providers else None
+        _state["providers"] = providers
+        _state["active_provider_id"] = active_id
+        _state["source"] = "runtime_file"
+        return
+
+    # 兼容旧版单供应商配置文件。
+    if any(
+        data.get(key)
+        for key in ("base_url", "api_key", "model_ids", "provider_name", "provider_type")
+    ):
+        provider = _normalize_stored_provider(
+            {
+                "id": "p_legacy",
+                "provider_name": data.get("provider_name") or "当前中转",
+                "provider_type": data.get("provider_type") or "fengping",
+                "base_url": data.get("base_url") or "",
+                "api_key": data.get("api_key") or "",
+                "model_ids": data.get("model_ids") or [],
+                "ref_mode": data.get("ref_mode") or "multi",
+                "updated_at": data.get("updated_at") or "",
+            }
+        )
+        _state["providers"] = [provider] if provider else []
+        _state["active_provider_id"] = provider["id"] if provider else None
+        _state["source"] = "runtime_file"
+        return
+
+    _state["providers"] = []
+    _state["active_provider_id"] = None
+    _state["source"] = "runtime_file"
+
+
 def _read_state_file() -> Optional[dict]:
     if not _STATE_FILE.is_file():
         return None
@@ -72,35 +216,30 @@ def _read_state_file() -> Optional[dict]:
     return data if isinstance(data, dict) else None
 
 
-def _apply_file(data: dict) -> None:
-    base_url = normalize_base_url(data.get("base_url") or "")
-    api_key = str(data.get("api_key") or "").strip()
-    model_ids = data.get("model_ids")
-    if not isinstance(model_ids, list):
-        model_ids = []
-    model_ids = [str(item).strip() for item in model_ids if str(item).strip()]
-    ref_mode = str(data.get("ref_mode") or "multi").strip().lower()
-    provider_type = str(data.get("provider_type") or "fengping").strip().lower()
-    provider_name = str(data.get("provider_name") or "当前中转").strip()
-    if base_url:
-        _state["base_url"] = base_url
-    if api_key:
-        _state["api_key"] = api_key
-    _state["model_ids"] = model_ids
-    _state["provider_name"] = provider_name or "当前中转"
-    _state["provider_type"] = provider_type if provider_type in _PROVIDER_CAPABILITIES else "fengping"
-    if ref_mode in ("multi", "single"):
-        _state["ref_mode"] = ref_mode
-    _state["updated_at"] = str(data.get("updated_at") or "")
+def _save_state() -> None:
+    _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "active_provider_id": _state.get("active_provider_id"),
+        "providers": _state.get("providers") or [],
+    }
+    tmp = _STATE_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, _STATE_FILE)
+    try:
+        os.chmod(_STATE_FILE, 0o600)
+    except OSError:
+        pass
     _state["source"] = "runtime_file"
 
 
 def load_runtime_relay_config() -> None:
-    """服务启动时调用；文件不存在时继续使用环境变量。"""
+    """服务启动时调用；文件不存在时读取环境变量。"""
     with _LOCK:
         data = _read_state_file()
-        if data:
-            _apply_file(data)
+        if data is not None:
+            _apply_payload(data)
+        else:
+            _seed_environment_provider()
 
 
 def mask_secret(value: str) -> str:
@@ -114,55 +253,218 @@ def mask_secret(value: str) -> str:
 
 def get_base_url() -> str:
     with _LOCK:
-        return str(_state.get("base_url") or settings.relay_base_url).rstrip("/")
+        provider = _active_provider()
+        if provider is not None:
+            return str(provider.get("base_url") or "").rstrip("/")
+        return str(settings.relay_base_url or "").rstrip("/")
 
 
 def get_api_key() -> str:
     with _LOCK:
-        return str(_state.get("api_key") or "").strip()
+        provider = _active_provider()
+        return str((provider or {}).get("api_key") or "").strip()
 
 
 def get_model_ids() -> list[str]:
     with _LOCK:
-        return list(_state.get("model_ids") or [])
+        provider = _active_provider()
+        return list((provider or {}).get("model_ids") or [])
 
 
 def get_ref_mode() -> str:
     with _LOCK:
-        value = str(_state.get("ref_mode") or "multi").strip().lower()
-        return value if value in ("multi", "single") else "multi"
+        provider = _active_provider()
+        return _clean_ref_mode((provider or {}).get("ref_mode") or settings.fengping_ref_mode)
 
 
 def get_provider_name() -> str:
     with _LOCK:
-        return str(_state.get("provider_name") or "当前中转").strip()
+        provider = _active_provider()
+        return str((provider or {}).get("provider_name") or "当前中转").strip()
 
 
 def get_provider_type() -> str:
     with _LOCK:
-        value = str(_state.get("provider_type") or "fengping").strip().lower()
-        return value if value in _PROVIDER_CAPABILITIES else "fengping"
+        provider = _active_provider()
+        return _clean_provider_type((provider or {}).get("provider_type"))
 
 
 def get_capabilities() -> dict:
     return dict(_PROVIDER_CAPABILITIES[get_provider_type()])
 
 
+def capabilities_for_type(provider_type: str) -> dict:
+    return dict(_PROVIDER_CAPABILITIES[_clean_provider_type(provider_type)])
+
+
 def get_public_config() -> dict:
     with _LOCK:
-        key = str(_state.get("api_key") or "").strip()
+        provider = _active_provider()
+        if provider is None:
+            return {
+                "id": "",
+                "active_provider_id": "",
+                "base_url": normalize_base_url(settings.relay_base_url),
+                "has_api_key": bool(settings.relay_api_key),
+                "api_key_masked": mask_secret(settings.relay_api_key),
+                "model_ids": [],
+                "ref_mode": _clean_ref_mode(settings.fengping_ref_mode),
+                "provider_name": "未配置",
+                "provider_type": "fengping",
+                "capabilities": dict(_PROVIDER_CAPABILITIES["fengping"]),
+                "updated_at": "",
+                "source": str(_state.get("source") or "environment"),
+            }
+        public = _public_provider(provider)
         return {
-            "base_url": get_base_url(),
-            "has_api_key": bool(key),
-            "api_key_masked": mask_secret(key),
-            "model_ids": list(_state.get("model_ids") or []),
-            "ref_mode": get_ref_mode(),
-            "provider_name": get_provider_name(),
-            "provider_type": get_provider_type(),
-            "capabilities": get_capabilities(),
-            "updated_at": str(_state.get("updated_at") or ""),
-            "source": str(_state.get("source") or "environment"),
+            **public,
+            "active_provider_id": str(_state.get("active_provider_id") or ""),
+            "source": str(_state.get("source") or "runtime_file"),
         }
+
+
+def list_provider_profiles() -> dict:
+    with _LOCK:
+        providers = [_public_provider(item) for item in _state.get("providers") or []]
+        return {
+            "active_provider_id": str(_state.get("active_provider_id") or ""),
+            "providers": providers,
+        }
+
+
+def get_provider_profile(provider_id: str) -> dict:
+    with _LOCK:
+        provider = _find_provider(provider_id)
+        if provider is None:
+            raise ValueError("供应商不存在")
+        return _public_provider(provider)
+
+
+def get_provider_secret(provider_id: str) -> dict:
+    """内部使用：返回包含明文 Key 的供应商配置。"""
+    with _LOCK:
+        provider = _find_provider(provider_id)
+        if provider is None:
+            raise ValueError("供应商不存在")
+        return {
+            "id": str(provider.get("id") or ""),
+            "provider_name": str(provider.get("provider_name") or ""),
+            "provider_type": _clean_provider_type(provider.get("provider_type")),
+            "base_url": str(provider.get("base_url") or ""),
+            "api_key": str(provider.get("api_key") or ""),
+            "model_ids": list(provider.get("model_ids") or []),
+            "ref_mode": _clean_ref_mode(provider.get("ref_mode")),
+        }
+
+
+def _update_provider_in_place(
+    provider: dict,
+    *,
+    base_url,
+    api_key,
+    model_ids,
+    ref_mode,
+    provider_name,
+    provider_type,
+) -> None:
+    if base_url is not None:
+        provider["base_url"] = _clean_base_url(base_url, required=True)
+    if api_key is not None:
+        candidate_key = str(api_key or "").strip()
+        if candidate_key and "*" not in candidate_key:
+            provider["api_key"] = candidate_key
+    if model_ids is not None:
+        provider["model_ids"] = _clean_model_ids(model_ids)
+    if ref_mode is not None:
+        provider["ref_mode"] = _clean_ref_mode(ref_mode)
+    if provider_name is not None:
+        provider["provider_name"] = _clean_provider_name(provider_name)
+    if provider_type is not None:
+        provider["provider_type"] = _clean_provider_type(provider_type)
+    provider["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def create_provider_profile(
+    *,
+    base_url: str,
+    api_key: str = "",
+    model_ids: Optional[list[str]] = None,
+    ref_mode: str = "multi",
+    provider_name: str = "",
+    provider_type: str = "fengping",
+    activate: bool = True,
+) -> dict:
+    clean_base = _clean_base_url(base_url, required=True)
+    provider = {
+        "id": _new_provider_id(),
+        "provider_name": _clean_provider_name(provider_name),
+        "provider_type": _clean_provider_type(provider_type),
+        "base_url": clean_base,
+        "api_key": str(api_key or "").strip(),
+        "model_ids": _clean_model_ids(model_ids),
+        "ref_mode": _clean_ref_mode(ref_mode),
+        "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    with _LOCK:
+        _state.setdefault("providers", []).append(provider)
+        if activate or not _state.get("active_provider_id"):
+            _state["active_provider_id"] = provider["id"]
+        _save_state()
+        return _public_provider(provider)
+
+
+def update_provider_profile(
+    provider_id: str,
+    *,
+    base_url: Optional[str] = None,
+    api_key: Optional[str] = None,
+    model_ids: Optional[list[str]] = None,
+    ref_mode: Optional[str] = None,
+    provider_name: Optional[str] = None,
+    provider_type: Optional[str] = None,
+) -> dict:
+    with _LOCK:
+        provider = _find_provider(provider_id)
+        if provider is None:
+            raise ValueError("供应商不存在")
+        _update_provider_in_place(
+            provider,
+            base_url=base_url,
+            api_key=api_key,
+            model_ids=model_ids,
+            ref_mode=ref_mode,
+            provider_name=provider_name,
+            provider_type=provider_type,
+        )
+        _save_state()
+        return _public_provider(provider)
+
+
+def delete_provider_profile(provider_id: str) -> dict:
+    with _LOCK:
+        providers = _state.get("providers") or []
+        remaining = [item for item in providers if item.get("id") != provider_id]
+        if len(remaining) == len(providers):
+            raise ValueError("供应商不存在")
+        _state["providers"] = remaining
+        if _state.get("active_provider_id") == provider_id:
+            _state["active_provider_id"] = remaining[0]["id"] if remaining else None
+        _save_state()
+        return list_provider_profiles()
+
+
+def activate_provider_profile(provider_id: str) -> dict:
+    with _LOCK:
+        provider = _find_provider(provider_id)
+        if provider is None:
+            raise ValueError("供应商不存在")
+        _state["active_provider_id"] = provider_id
+        _save_state()
+        return _public_provider(provider)
+
+
+def save_provider_models(provider_id: str, model_ids: list[str]) -> dict:
+    return update_provider_profile(provider_id, model_ids=model_ids)
 
 
 def save_runtime_relay_config(
@@ -174,53 +476,28 @@ def save_runtime_relay_config(
     provider_name: Optional[str] = None,
     provider_type: Optional[str] = None,
 ) -> dict:
-    """保存中转配置；api_key 为空表示保留旧 Key。
-
-    返回脱敏后的公开配置，调用方不得把明文 Key 回传客户端。
-    """
-    clean_base = normalize_base_url(base_url)
-    if not clean_base.startswith(("http://", "https://")):
-        raise ValueError("中转地址必须以 http:// 或 https:// 开头")
-    clean_ref_mode = str(ref_mode or get_ref_mode()).strip().lower()
-    if clean_ref_mode not in ("multi", "single"):
-        raise ValueError("ref_mode 仅支持 multi 或 single")
-    clean_model_ids = [
-        str(item).strip() for item in (model_ids or []) if str(item).strip()
-    ]
-    # 去重并保持用户/上游顺序。
-    clean_model_ids = list(dict.fromkeys(clean_model_ids))[:200]
-    clean_provider_type = str(provider_type or get_provider_type()).strip().lower()
-    if clean_provider_type not in _PROVIDER_CAPABILITIES:
-        raise ValueError("供应商类型仅支持 fengping 或 generic")
-    clean_provider_name = str(provider_name or get_provider_name()).strip()[:120]
-
+    """兼容旧调用：保存当前启用供应商；不存在时创建。"""
     with _LOCK:
-        candidate_key = str(api_key or "").strip()
-        if candidate_key and "*" not in candidate_key:
-            _state["api_key"] = candidate_key
-        _state["base_url"] = clean_base
-        _state["model_ids"] = clean_model_ids
-        _state["ref_mode"] = clean_ref_mode
-        _state["provider_name"] = clean_provider_name or "当前中转"
-        _state["provider_type"] = clean_provider_type
-        _state["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-        _state["source"] = "runtime_file"
-
-        _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        payload = {
-            "base_url": _state["base_url"],
-            "api_key": _state["api_key"],
-            "model_ids": _state["model_ids"],
-            "ref_mode": _state["ref_mode"],
-            "provider_name": _state["provider_name"],
-            "provider_type": _state["provider_type"],
-            "updated_at": _state["updated_at"],
-        }
-        tmp = _STATE_FILE.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        os.replace(tmp, _STATE_FILE)
-        try:
-            os.chmod(_STATE_FILE, 0o600)
-        except OSError:
-            pass
+        active = _active_provider()
+        if active is None:
+            create_provider_profile(
+                base_url=base_url,
+                api_key=api_key or "",
+                model_ids=model_ids or [],
+                ref_mode=ref_mode or "multi",
+                provider_name=provider_name or "当前中转",
+                provider_type=provider_type or "fengping",
+                activate=True,
+            )
+            return get_public_config()
+        _update_provider_in_place(
+            active,
+            base_url=base_url,
+            api_key=api_key,
+            model_ids=model_ids,
+            ref_mode=ref_mode,
+            provider_name=provider_name,
+            provider_type=provider_type,
+        )
+        _save_state()
         return get_public_config()

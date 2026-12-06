@@ -3,9 +3,10 @@ import type {
   ClientSettings,
   GeneratorInfo,
   ModelPricing,
+  ProviderProfile,
   ReferenceImage,
   RelayModel,
-  RelaySettings,
+  UpdateDownloadLink,
   UpdateStatus,
   VideoTask,
 } from '../../shared/types'
@@ -24,6 +25,13 @@ function errorText(error: unknown) {
   const text = error instanceof Error ? error.message : String(error)
   void window.video2.app.log('error', 'ui', text).catch(() => undefined)
   return text
+}
+
+function updateErrorText(message: string) {
+  if (/ERR_CONNECTION|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ETIMEDOUT|timeout|socket/i.test(message)) {
+    return '连接更新服务器失败，请稍后重试或使用网盘手动下载。'
+  }
+  return message
 }
 
 function cny(value: number) {
@@ -336,7 +344,7 @@ function CreatePage() {
               <strong>参考音频</strong>
               <span>
                 {audioCap
-                  ? `最多 ${audioCap} 段，WAV/MP3，每段 2–15 秒、合计 ≤15 秒，必须搭配参考图`
+                  ? `最多 ${audioCap} 段，WAV/MP3，每段 2–15 秒、合计 ≤15 秒，必须搭配参考图；上游渠道未开放时会直接报错`
                   : '当前模型不支持参考音频'}
               </span>
             </div>
@@ -670,10 +678,11 @@ function TasksPage() {
 
 function SettingsPage() {
   const [settings, setSettings] = useState<ClientSettings>({ serverUrl: '', accessToken: '', downloadDir: '' })
-  const [relay, setRelay] = useState<RelaySettings | null>(null)
+  const [providers, setProviders] = useState<ProviderProfile[]>([])
+  const [editingId, setEditingId] = useState<string | null>(null)
   const [relayBaseUrl, setRelayBaseUrl] = useState('')
   const [relayApiKey, setRelayApiKey] = useState('')
-  const [providerName, setProviderName] = useState('当前中转')
+  const [providerName, setProviderName] = useState('')
   const [providerType, setProviderType] = useState<'fengping' | 'generic'>('fengping')
   const [relayModels, setRelayModels] = useState<string[]>([])
   const [modelCandidates, setModelCandidates] = useState<RelayModel[]>([])
@@ -683,16 +692,29 @@ function SettingsPage() {
   const [relayMessage, setRelayMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
-  async function loadRelay() {
-    const current = await window.video2.api.relaySettings()
-    setRelay(current)
-    setRelayBaseUrl(current.base_url)
+  const editingProvider = editingId ? providers.find((item) => item.id === editingId) || null : null
+
+  function applyProvider(provider: ProviderProfile | null) {
+    setEditingId(provider?.id || null)
+    setRelayBaseUrl(provider?.base_url || '')
     setRelayApiKey('')
-    setProviderName(current.provider_name || '当前中转')
-    setProviderType(current.provider_type || 'fengping')
-    setRelayModels(current.model_ids)
-    setSelectedModels(current.model_ids)
-    return current
+    setProviderName(provider?.provider_name || '')
+    setProviderType(provider?.provider_type || 'fengping')
+    const models = provider?.model_ids || []
+    setRelayModels(models)
+    setSelectedModels(models)
+    setModelCandidates([])
+  }
+
+  async function loadProviders(preferredId?: string) {
+    const result = await window.video2.api.providers()
+    setProviders(result.providers)
+    const target = result.providers.find((item) => item.id === preferredId)
+      || result.providers.find((item) => item.active)
+      || result.providers[0]
+      || null
+    applyProvider(target)
+    return result
   }
 
   useEffect(() => {
@@ -700,7 +722,7 @@ function SettingsPage() {
     window.video2.settings.get()
       .then(async (saved) => {
         setSettings(saved)
-        if (saved.accessToken) await loadRelay()
+        if (saved.accessToken) await loadProviders()
       })
       .catch((error) => setClientMessage(errorText(error)))
   }, [])
@@ -715,7 +737,8 @@ function SettingsPage() {
     setBusy(true)
     setClientMessage('')
     try {
-      await persistClient()
+      const saved = await persistClient()
+      if (saved.accessToken) await loadProviders(editingId || undefined)
       setClientMessage('客户端连接设置已保存')
     } catch (error) {
       setClientMessage(errorText(error))
@@ -747,27 +770,34 @@ function SettingsPage() {
     }
   }
 
-  async function saveRelay() {
+  async function saveProvider(silent = false): Promise<ProviderProfile | null> {
     setBusy(true)
-    setRelayMessage('')
+    if (!silent) setRelayMessage('')
     try {
       await persistClient()
-      const result = await window.video2.api.saveRelaySettings({
+      const payload = {
         base_url: relayBaseUrl,
         api_key: relayApiKey,
-        model_ids: selectedModels.length ? selectedModels : relay?.model_ids || [],
-        ref_mode: relay?.ref_mode || 'multi',
+        model_ids: selectedModels,
+        ref_mode: editingProvider?.ref_mode || 'multi',
         provider_name: providerName,
         provider_type: providerType,
-      })
-      setRelay(result.settings)
-      setRelayBaseUrl(result.settings.base_url)
-      setRelayModels(result.settings.model_ids)
-      setSelectedModels(result.settings.model_ids)
-      setRelayApiKey('')
-      setRelayMessage('中转配置已保存到服务端')
+      }
+      const result = editingId
+        ? await window.video2.api.updateProvider(editingId, payload)
+        : await window.video2.api.createProvider({ ...payload, activate: true })
+      setProviders(result.providers)
+      const target = result.provider
+        || result.providers.find((item) => item.id === editingId)
+        || null
+      applyProvider(target)
+      if (!silent) {
+        setRelayMessage(editingId ? '供应商配置已保存' : '供应商已添加并设为当前启用')
+      }
+      return target
     } catch (error) {
       setRelayMessage(errorText(error))
+      return null
     } finally {
       setBusy(false)
     }
@@ -777,8 +807,11 @@ function SettingsPage() {
     setBusy(true)
     setRelayMessage('')
     try {
+      if (!editingId && !relayApiKey.trim()) throw new Error('请先填写中转 API Key')
       await persistClient()
-      const result = await window.video2.api.testRelay({ base_url: relayBaseUrl, api_key: relayApiKey })
+      const result = editingId
+        ? await window.video2.api.testProvider(editingId, { base_url: relayBaseUrl, api_key: relayApiKey })
+        : await window.video2.api.testRelay({ base_url: relayBaseUrl, api_key: relayApiKey })
       setRelayMessage(result.message)
     } catch (error) {
       setRelayMessage(errorText(error))
@@ -791,30 +824,15 @@ function SettingsPage() {
     setBusy(true)
     setRelayMessage('')
     try {
+      if (!relayBaseUrl.trim()) throw new Error('请先填写中转地址')
       await persistClient()
-      if (!relay?.has_api_key && !relayApiKey) {
-        throw new Error('请先填写并保存中转 API Key')
-      }
-      if (relayApiKey) {
-        const saved = await window.video2.api.saveRelaySettings({
-          base_url: relayBaseUrl,
-          api_key: relayApiKey,
-          model_ids: relay?.model_ids || [],
-          ref_mode: relay?.ref_mode || 'multi',
-          provider_name: providerName,
-          provider_type: providerType,
-        })
-        setRelay(saved.settings)
-        setRelayBaseUrl(saved.settings.base_url)
-        setProviderName(saved.settings.provider_name)
-        setProviderType(saved.settings.provider_type)
-        setRelayApiKey('')
-      }
-      const result = await window.video2.api.syncRelayModels()
-      const current = relay?.model_ids || []
+      const saved = await saveProvider(true)
+      if (!saved) return
+      const result = await window.video2.api.syncProviderModels(saved.id)
       const candidates = result.video_models
       setModelCandidates(candidates)
-      setSelectedModels(candidates.map((item) => item.id).filter((id) => current.includes(id)))
+      setSelectedModels(candidates.map((item) => item.id).filter((id) => saved.model_ids.includes(id)))
+      setRelayModels(saved.model_ids)
       setRelayMessage(`拉取到 ${candidates.length} 个视频模型，请勾选后保存`)
     } catch (error) {
       setRelayMessage(errorText(error))
@@ -824,6 +842,10 @@ function SettingsPage() {
   }
 
   async function saveSelectedModels() {
+    if (!editingId) {
+      setRelayMessage('请先保存供应商')
+      return
+    }
     if (selectedModels.length === 0) {
       setRelayMessage('请至少勾选一个视频模型')
       return
@@ -831,27 +853,53 @@ function SettingsPage() {
     setBusy(true)
     setRelayMessage('')
     try {
-      await persistClient()
-      const result = await window.video2.api.saveRelaySettings({
-        base_url: relayBaseUrl,
-        api_key: '',
-        model_ids: selectedModels,
-        ref_mode: relay?.ref_mode || 'multi',
-        provider_name: providerName,
-        provider_type: providerType,
-      })
-      setRelay(result.settings)
-      setRelayBaseUrl(result.settings.base_url)
-      setProviderName(result.settings.provider_name)
-      setProviderType(result.settings.provider_type)
-      setRelayModels(result.settings.model_ids)
-      setSelectedModels(result.settings.model_ids)
-      setRelayMessage(`已启用 ${result.settings.model_ids.length} 个视频模型，生成页下拉已更新`)
+      const result = await window.video2.api.updateProvider(editingId, { model_ids: selectedModels })
+      setProviders(result.providers)
+      const target = result.provider || result.providers.find((item) => item.id === editingId) || null
+      applyProvider(target)
+      setRelayMessage(`已为该供应商启用 ${selectedModels.length} 个视频模型`)
     } catch (error) {
       setRelayMessage(errorText(error))
     } finally {
       setBusy(false)
     }
+  }
+
+  async function activateProvider(providerId: string) {
+    setBusy(true)
+    setRelayMessage('')
+    try {
+      const result = await window.video2.api.activateProvider(providerId)
+      await loadProviders(providerId)
+      const name = result.provider?.provider_name || '供应商'
+      setRelayMessage(`已启用：${name}`)
+    } catch (error) {
+      setRelayMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function removeProvider(providerId: string) {
+    if (!window.confirm('删除这个供应商配置？中转 Key 也会一并删除。')) return
+    setBusy(true)
+    setRelayMessage('')
+    try {
+      const result = await window.video2.api.deleteProvider(providerId)
+      setProviders(result.providers)
+      const target = result.providers.find((item) => item.active) || result.providers[0] || null
+      applyProvider(target)
+      setRelayMessage('供应商已删除')
+    } catch (error) {
+      setRelayMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function startNewProvider() {
+    applyProvider(null)
+    setRelayMessage('')
   }
 
   function toggleModel(modelId: string) {
@@ -889,16 +937,13 @@ function SettingsPage() {
             <input type="password" value={settings.accessToken} onChange={(event) => setSettings({ ...settings, accessToken: event.target.value })} />
           </label>
           <label className="field">
-            <span>输出根目录</span>
+            <span>输出目录</span>
             <div className="inline-actions">
               <input value={settings.downloadDir} onChange={(event) => setSettings({ ...settings, downloadDir: event.target.value })} />
               <button className="secondary" onClick={chooseDir}>选择</button>
             </div>
           </label>
-          <div className="path-hint">视频会保存到：输出根目录\output\日期\任务ID\任务ID.mp4</div>
-          <div className="notice">
-            把代码发给其他用户后，对方先双击“启动服务端.bat”，再双击“启动客户端.bat”。客户端会自动读取 server\.env 的访问令牌，不需要手填。只有后端换了电脑或端口时，才需要修改服务地址。
-          </div>
+          <div className="path-hint">视频会保存到：输出目录\日期\任务ID\任务ID.mp4</div>
           <div className="actions">
             <button className="secondary" onClick={test} disabled={busy}>测试 Lite 连接</button>
             <button className="primary" onClick={save} disabled={busy}>保存客户端设置</button>
@@ -908,17 +953,69 @@ function SettingsPage() {
 
         <div className="card form-card">
           <div className="section-title">
-            <strong>中转 API</strong>
-            <span>Key 只保存在服务端，客户端不会读取明文</span>
+            <strong>供应商</strong>
+            <span>可保存多个，生成时使用“当前启用”的供应商</span>
+          </div>
+          <div className="provider-list">
+            {providers.length === 0 && (
+              <div className="empty provider-empty">还没有供应商，点击下方“添加供应商”开始配置。</div>
+            )}
+            {providers.map((provider) => (
+              <div className={`provider-row ${provider.active ? 'active' : ''}`} key={provider.id}>
+                <div className="provider-main">
+                  <strong>
+                    {provider.provider_name}
+                    {provider.active && <span className="provider-badge">当前启用</span>}
+                  </strong>
+                  <small>
+                    {provider.provider_type === 'fengping' ? 'NEWAPI 视频兼容' : '通用兼容'}
+                    {' · '}
+                    {provider.base_url}
+                  </small>
+                  <small>
+                    {provider.has_api_key ? `Key 已保存（${provider.api_key_masked}）` : 'Key 未保存'}
+                    {' · '}
+                    {provider.model_ids.length} 个视频模型
+                  </small>
+                </div>
+                <div className="provider-actions">
+                  {!provider.active && (
+                    <button className="secondary" onClick={() => activateProvider(provider.id)} disabled={busy}>
+                      启用
+                    </button>
+                  )}
+                  <button
+                    className="secondary"
+                    onClick={() => {
+                      applyProvider(provider)
+                      setRelayMessage('')
+                    }}
+                    disabled={busy}
+                  >
+                    编辑
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="actions">
+            <button className="primary" onClick={startNewProvider} disabled={busy}>添加供应商</button>
+          </div>
+        </div>
+
+        <div className="card form-card">
+          <div className="section-title">
+            <strong>{editingId ? `编辑供应商：${providerName || editingProvider?.provider_name || '未命名'}` : '新增供应商'}</strong>
+            <span>{editingProvider?.active ? '当前启用' : editingId ? '保存后不会自动启用' : '保存后自动启用'}</span>
           </div>
           <label className="field">
             <span>供应商名称</span>
-            <input value={providerName} onChange={(event) => setProviderName(event.target.value)} placeholder="当前中转" />
+            <input value={providerName} onChange={(event) => setProviderName(event.target.value)} placeholder="例如：我的中转" />
           </label>
           <label className="field">
             <span>供应商类型</span>
             <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'fengping' | 'generic')}>
-              <option value="fengping">风平 / NewAPI 视频兼容（参考视频、直传、统计）</option>
+              <option value="fengping">NEWAPI 视频兼容</option>
               <option value="generic">通用兼容（仅模型列表和视频提交）</option>
             </select>
           </label>
@@ -935,12 +1032,12 @@ function SettingsPage() {
               type="password"
               value={relayApiKey}
               onChange={(event) => setRelayApiKey(event.target.value)}
-              placeholder={relay?.api_key_masked ? `已保存：${relay.api_key_masked}，留空则保持不变` : 'sk-t-...'}
+              placeholder={editingProvider?.api_key_masked ? `已保存：${editingProvider.api_key_masked}，留空则保持不变` : 'sk-t-...'}
             />
           </label>
           <div className="model-note">
-            <span>当前模型</span>
-            <strong>{relayModels.length ? `${relayModels.length} 个已同步视频模型` : '尚未同步模型'}</strong>
+            <span>该供应商已启用模型</span>
+            <strong>{relayModels.length ? `${relayModels.length} 个视频模型` : '尚未保存模型'}</strong>
           </div>
           {relayModels.length > 0 && (
             <div className="model-chips">
@@ -948,13 +1045,19 @@ function SettingsPage() {
             </div>
           )}
           <div className="notice">
-            中转 API Key 目前无法查询余额和价格，只能验证 Key、拉取模型和执行生成。余额请登录中转门户查看。
+            Key 只保存在服务端，客户端不会读取明文。多供应商可以分别保存地址和 Key，但同一时间只有一个处于“当前启用”状态。
           </div>
           <div className="actions">
-            <button className="secondary" onClick={testRelay} disabled={busy}>测试中转</button>
-            <button className="secondary" onClick={saveRelay} disabled={busy}>保存中转配置</button>
-            <button className="primary" onClick={syncModels} disabled={busy}>拉取模型列表</button>
+            <button className="primary" onClick={() => saveProvider()} disabled={busy}>
+              {editingId ? '保存修改' : '保存并启用'}
+            </button>
+            <button className="secondary" onClick={testRelay} disabled={busy || !relayBaseUrl}>测试连接</button>
+            <button className="secondary" onClick={syncModels} disabled={busy || !relayBaseUrl}>拉取模型</button>
+            {editingId && (
+              <button className="secondary" onClick={() => removeProvider(editingId)} disabled={busy}>删除供应商</button>
+            )}
           </div>
+          {relayMessage && <div className="message">{relayMessage}</div>}
 
           {modelCandidates.length > 0 && (
             <div className="model-picker">
@@ -997,8 +1100,6 @@ function SettingsPage() {
               </div>
             </div>
           )}
-
-          {relayMessage && <div className="message">{relayMessage}</div>}
         </div>
 
         <div className="card form-card">
@@ -1014,7 +1115,7 @@ function SettingsPage() {
             <button className="secondary" onClick={() => window.video2.app.openLogs()}>打开日志目录</button>
           </div>
           <div className="notice">
-            服务端日志位于 server\data\logs\server.log。提交任务失败时，请把任务 ID 和这两个日志一并保留。
+            客户端和服务端日志默认写入安装目录的 logs 文件夹；安装目录不可写时会回退到用户数据目录。提交任务失败时，请保留任务 ID 和日志。
           </div>
         </div>
 
@@ -1026,25 +1127,35 @@ function SettingsPage() {
 function AboutPage() {
   const [version, setVersion] = useState('')
   const [status, setStatus] = useState<UpdateStatus | null>(null)
-  const [sourceText, setSourceText] = useState('')
+  const [downloadLinks, setDownloadLinks] = useState<UpdateDownloadLink[]>([])
+  const [linksLoading, setLinksLoading] = useState(false)
+  const [manualUrl, setManualUrl] = useState('')
   const [sourceMessage, setSourceMessage] = useState('')
 
   useEffect(() => {
     window.video2.app.version().then(setVersion)
     window.video2.updater.status().then(setStatus)
-    window.video2.app.getUpdateSources()
-      .then((urls) => setSourceText(urls.join('\n')))
+    window.video2.app.getManualDownloadUrl()
+      .then(setManualUrl)
       .catch(() => undefined)
+    void loadDownloadLinks()
     return window.video2.updater.onStatus(setStatus)
   }, [])
 
-  async function saveUpdateSources() {
+  async function loadDownloadLinks() {
+    setLinksLoading(true)
     try {
-      const saved = await window.video2.app.saveUpdateSources(
-        sourceText.split(/\r?\n/).map((item) => item.trim()).filter(Boolean),
-      )
-      setSourceText(saved.join('\n'))
-      setSourceMessage(`已保存 ${saved.length} 个镜像源`)
+      setDownloadLinks(await window.video2.app.getUpdateDownloadLinks())
+    } catch (error) {
+      setSourceMessage(errorText(error))
+    } finally {
+      setLinksLoading(false)
+    }
+  }
+
+  async function openDownload(url: string) {
+    try {
+      await window.video2.app.openExternal(url)
     } catch (error) {
       setSourceMessage(errorText(error))
     }
@@ -1067,7 +1178,7 @@ function AboutPage() {
         {status?.progress && (
           <div className="progress"><div style={{ width: `${status.progress.percent}%` }} /></div>
         )}
-        {status?.error && <div className="error">{status.error}</div>}
+        {status?.error && <div className="error">{updateErrorText(status.error)}</div>}
         <div className="actions">
           <button
             className="secondary"
@@ -1087,31 +1198,56 @@ function AboutPage() {
           <button className="secondary" onClick={() => window.video2.app.openReleases()}>历史版本 / 手动回退</button>
         </div>
         <div className="notice">
-          自动更新没有可靠回滚。如需回退，请在历史版本中下载旧安装包覆盖安装；本地配置和任务数据会保留。
+          更新前会备份旧版；新版本启动失败会自动回装。也可从历史版本手动下载覆盖安装。
         </div>
       </div>
 
       <div className="card form-card">
         <div className="section-title">
-          <strong>更新镜像源</strong>
-          <span>一行一个 HTTPS 地址，客户端会自动测速并选择可用源</span>
+          <strong>下载源</strong>
+          <span>自动更新失败时，逐个尝试</span>
         </div>
-        <label className="field">
-          <span>镜像地址</span>
-          <textarea
-            value={sourceText}
-            onChange={(event) => setSourceText(event.target.value)}
-            rows={4}
-            placeholder={'https://your-r2-domain.example.com/\nhttps://your-server.example.com/video2/'}
-          />
-        </label>
-        <div className="path-hint">
-          默认始终保留 GitHub 官方源作为兜底。镜像目录必须包含 latest.yml 和对应安装包。
+        {linksLoading && <div className="path-hint">正在检测下载源…</div>}
+        <div className="source-list">
+          {downloadLinks.map((link) => {
+            const mirrorIndex = downloadLinks
+              .filter((item) => !item.builtIn)
+              .findIndex((item) => item.source === link.source) + 1
+            return (
+              <div className="source-row" key={link.source}>
+                <div className="source-info">
+                  <strong>{link.builtIn ? 'GitHub 官方源' : `镜像源 ${mirrorIndex}`}</strong>
+                </div>
+                <span className={link.reachable ? 'source-badge ready' : 'source-badge'}>
+                  {link.reachable ? `v${link.version}` : '连接失败'}
+                </span>
+                <button
+                  className="secondary"
+                  onClick={() => openDownload(link.reachable ? link.downloadUrl : link.openUrl)}
+                >
+                  {link.reachable ? '下载' : '打开'}
+                </button>
+              </div>
+            )
+          })}
+          {manualUrl && (
+            <div className="source-row">
+              <div className="source-info">
+                <strong>网盘手动下载</strong>
+                <small>{manualUrl}</small>
+              </div>
+              <span className="source-badge manual">手动</span>
+              <button className="secondary" onClick={() => openDownload(manualUrl)}>打开</button>
+            </div>
+          )}
+        </div>
+        <div className="source-foot">
+          <button className="link-button" onClick={() => loadDownloadLinks()} disabled={linksLoading}>
+            刷新下载源
+          </button>
+          <span>下载会打开浏览器；一个源不行就点下一个。网盘需手动下载安装包。</span>
         </div>
         {sourceMessage && <div className="message">{sourceMessage}</div>}
-        <div className="actions">
-          <button className="primary" onClick={saveUpdateSources}>保存镜像源</button>
-        </div>
       </div>
     </section>
   )

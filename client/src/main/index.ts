@@ -6,7 +6,7 @@ import { clientLog, configureClientLogging, getClientLogPath, openLogDirectory }
 import { handleStartupRollback } from './rollback'
 import { createSettingsStore, selectDownloadDir } from './settings'
 import { UpdaterManager } from './updater/UpdaterManager'
-import { getCustomUpdateSources, saveCustomUpdateSources } from './updateSources'
+import { getManualDownloadUrl, getUpdateDownloadLinks, normalizeWebUrl } from './updateSources'
 
 const settings = createSettingsStore()
 const backend = new BackendManager(settings)
@@ -28,8 +28,13 @@ function registerIpc() {
   ipcMain.handle('app:openReleases', () =>
     shell.openExternal('https://github.com/tykj1234/video-auto2-lite/releases'),
   )
-  ipcMain.handle('app:getUpdateSources', () => getCustomUpdateSources())
-  ipcMain.handle('app:saveUpdateSources', (_event, urls: string[]) => saveCustomUpdateSources(urls))
+  ipcMain.handle('app:getUpdateDownloadLinks', () => getUpdateDownloadLinks())
+  ipcMain.handle('app:getManualDownloadUrl', () => getManualDownloadUrl())
+  ipcMain.handle('app:openExternal', async (_event, url: string) => {
+    const normalized = normalizeWebUrl(url)
+    if (!normalized) throw new Error('只允许打开 http/https 地址')
+    await shell.openExternal(normalized)
+  })
   ipcMain.handle('app:log', (_event, level: string, scope: string, message: string) => {
     if (level === 'error') clientLog.error(scope || 'renderer', message)
     else if (level === 'warn') clientLog.warn(scope || 'renderer', message)
@@ -42,6 +47,19 @@ function registerIpc() {
   ipcMain.handle('api:saveRelaySettings', (_event, payload) => api.saveRelaySettings(payload))
   ipcMain.handle('api:testRelay', (_event, payload) => api.testRelay(payload))
   ipcMain.handle('api:syncRelayModels', () => api.syncRelayModels())
+  ipcMain.handle('api:providers', () => api.providers())
+  ipcMain.handle('api:createProvider', (_event, payload) => api.createProvider(payload))
+  ipcMain.handle('api:updateProvider', (_event, providerId: string, payload) =>
+    api.updateProvider(providerId, payload),
+  )
+  ipcMain.handle('api:deleteProvider', (_event, providerId: string) => api.deleteProvider(providerId))
+  ipcMain.handle('api:activateProvider', (_event, providerId: string) => api.activateProvider(providerId))
+  ipcMain.handle('api:testProvider', (_event, providerId: string, payload) =>
+    api.testProvider(providerId, payload),
+  )
+  ipcMain.handle('api:syncProviderModels', (_event, providerId: string) =>
+    api.syncProviderModels(providerId),
+  )
   ipcMain.handle('api:selectReferences', async () => {
     const result = await dialog.showOpenDialog({
       title: '选择参考图',

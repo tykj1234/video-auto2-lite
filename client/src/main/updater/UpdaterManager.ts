@@ -23,10 +23,14 @@ export class UpdaterManager extends EventEmitter {
   private mainWindow: BrowserWindow | null = null
   private readonly enabled = app.isPackaged
   private readonly feedOverride = (process.env.VIDEO2_UPDATE_URL || '').trim()
+  private updateSources: string[] = []
+  private sourceIndex = 0
+  private switchingSource = false
+  private primaryFailed = false
 
   constructor() {
     super()
-    autoUpdater.autoDownload = true
+    autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = false
     autoUpdater.disableDifferentialDownload = true
     autoUpdater.disableWebInstaller = true
@@ -55,9 +59,17 @@ export class UpdaterManager extends EventEmitter {
         releaseDate: info.releaseDate,
         releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : null,
       })
+      setTimeout(() => void this.downloadUpdate(), 200)
     })
     autoUpdater.on('update-not-available', (info: UpdateInfo) => {
-      this.patch({ checking: false, available: false, version: info.version })
+      const fallbackMessage =
+        this.primaryFailed && this.sourceIndex > 0 ? '主源更新失败，备用源暂无可用更新' : null
+      this.patch({
+        checking: false,
+        available: false,
+        version: info.version,
+        error: fallbackMessage,
+      })
     })
     autoUpdater.on('download-progress', (progress) => {
       this.patch({
@@ -78,6 +90,7 @@ export class UpdaterManager extends EventEmitter {
     })
     autoUpdater.on('error', (error: Error) => {
       clientLog.error('updater', error)
+      if (this.tryFallback(error)) return
       this.patch({ checking: false, downloading: false, error: error.message })
     })
   }
@@ -105,17 +118,63 @@ export class UpdaterManager extends EventEmitter {
     }
     if (this.status.checking || this.status.downloading) return
     this.patch({ checking: true, error: null })
+    this.primaryFailed = false
+    this.switchingSource = false
     try {
-      if (!this.feedOverride) {
+      if (this.feedOverride) {
+        this.updateSources = [this.feedOverride]
+        this.sourceIndex = 0
+        autoUpdater.setFeedURL({ provider: 'generic', url: this.feedOverride })
+      } else {
         const source = await resolveUpdateSource()
+        this.updateSources = source.sources
+        this.sourceIndex = 0
         autoUpdater.setFeedURL({ provider: 'generic', url: source.url })
         clientLog.info('updater', `using update source ${source.url}`)
       }
       await autoUpdater.checkForUpdates()
     } catch (error) {
       clientLog.error('updater', error, 'check failed')
+      if (this.tryFallback(error)) return
       this.patch({ checking: false, error: error instanceof Error ? error.message : String(error) })
     }
+  }
+
+  private tryFallback(error: unknown): boolean {
+    if (this.status.downloaded) return false
+    if (this.switchingSource) return true
+    const nextIndex = this.sourceIndex + 1
+    if (nextIndex >= this.updateSources.length) return false
+
+    this.sourceIndex = nextIndex
+    this.primaryFailed = true
+    this.switchingSource = true
+    const nextSource = this.updateSources[nextIndex]
+    const reason = error instanceof Error ? error.message : String(error)
+    clientLog.warn('updater', `source failed (${reason}), retrying ${nextSource}`)
+    this.patch({
+      checking: true,
+      available: false,
+      downloading: false,
+      downloaded: false,
+      progress: null,
+      error: null,
+    })
+
+    setTimeout(() => {
+      this.switchingSource = false
+      autoUpdater.setFeedURL({ provider: 'generic', url: nextSource })
+      void autoUpdater.checkForUpdates().catch((retryError) => {
+        clientLog.error('updater', retryError, 'fallback check failed')
+        if (this.tryFallback(retryError)) return
+        this.patch({
+          checking: false,
+          downloading: false,
+          error: retryError instanceof Error ? retryError.message : String(retryError),
+        })
+      })
+    }, 1500)
+    return true
   }
 
   async downloadUpdate() {
@@ -124,6 +183,7 @@ export class UpdaterManager extends EventEmitter {
     try {
       await autoUpdater.downloadUpdate()
     } catch (error) {
+      if (this.tryFallback(error)) return
       this.patch({ downloading: false, error: error instanceof Error ? error.message : String(error) })
     }
   }

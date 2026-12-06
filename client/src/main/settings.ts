@@ -2,17 +2,12 @@ import { app, dialog } from 'electron'
 import Store from 'electron-store'
 import { join, resolve } from 'node:path'
 import type { ClientSettings } from '../shared/types'
+import { defaultOutputDirectory } from './runtimePaths'
 
 export type SettingsStore = Store<ClientSettings>
 
-function defaultOutputRoot(): string {
-  // 开发运行默认落到项目根目录，实际视频再写入 <root>/output/日期/任务ID。
-  if (!app.isPackaged) return resolve(app.getAppPath(), '..')
-  return join(app.getPath('documents'), 'VideoAuto2')
-}
-
 export function createSettingsStore(): SettingsStore {
-  const defaultRoot = defaultOutputRoot()
+  const defaultRoot = defaultOutputDirectory()
   const store = new Store<ClientSettings>({
     name: 'video2-settings',
     defaults: {
@@ -22,11 +17,19 @@ export function createSettingsStore(): SettingsStore {
     },
   })
 
-  // 旧版本默认写到系统下载目录；只在用户没有改成其他路径时迁移。
-  const legacyRoot = resolve(app.getPath('downloads'), 'VideoAuto2').toLowerCase()
-  const currentRoot = String(store.get('downloadDir') || '').toLowerCase()
-  if (!currentRoot || currentRoot === legacyRoot) {
+  // 旧版本的 downloadDir 是“根目录”，实际文件写到 <根目录>\output。
+  // 新版本把 downloadDir 直接当作输出目录，安装版默认 <安装目录>\output。
+  const legacyDefaults = [
+    resolve(app.getPath('downloads'), 'VideoAuto2').toLowerCase(),
+    join(app.getPath('documents'), 'VideoAuto2').toLowerCase(),
+    join(app.getPath('videos'), 'VideoAuto2').toLowerCase(),
+  ]
+  const currentValue = String(store.get('downloadDir') || '').trim()
+  const currentRoot = currentValue.toLowerCase()
+  if (!currentRoot || legacyDefaults.includes(currentRoot)) {
     store.set('downloadDir', defaultRoot)
+  } else if (!/[\\/]output$/i.test(currentValue)) {
+    store.set('downloadDir', join(currentValue, 'output'))
   }
 
   // 启动脚本从 server/.env 读取令牌后注入，避免每个使用方手填。
@@ -39,7 +42,7 @@ export function createSettingsStore(): SettingsStore {
 
 export async function selectDownloadDir(current: string): Promise<string | null> {
   const result = await dialog.showOpenDialog({
-    title: '选择视频输出根目录',
+    title: '选择视频输出目录',
     defaultPath: current,
     properties: ['openDirectory', 'createDirectory'],
   })

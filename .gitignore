@@ -12,6 +12,7 @@ server/data/
 # Node / Electron
 node_modules/
 dist/
+dist020/
 out/
 release/
 *.log

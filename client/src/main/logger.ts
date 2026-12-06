@@ -8,6 +8,7 @@ import {
   statSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { clientLogDirectory as runtimeClientLogDirectory } from './runtimePaths'
 
 const MAX_BYTES = 5 * 1024 * 1024
 let logFile: string | null = null
@@ -35,9 +36,7 @@ function rotateIfNeeded(path: string) {
 function clientLogDirectory(): string {
   const override = (process.env.VIDEO2_CLIENT_LOG_DIR || '').trim()
   if (override) return override
-  // 开发运行时固定写回项目根目录 logs，便于和服务端日志一起排查。
-  if (!app.isPackaged) return join(app.getAppPath(), '..', 'logs')
-  return join(app.getPath('userData'), 'logs')
+  return runtimeClientLogDirectory()
 }
 
 export function configureClientLogging(): string {
