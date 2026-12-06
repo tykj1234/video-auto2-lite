@@ -924,8 +924,11 @@ function SettingsPage() {
           </label>
           <label className="field">
             <span>中转地址</span>
-            <input value={relayBaseUrl} onChange={(event) => setRelayBaseUrl(event.target.value)} placeholder="https://relay.example.com" />
+            <input value={relayBaseUrl} onChange={(event) => setRelayBaseUrl(event.target.value)} placeholder="https://relay.example.com 或 https://relay.example.com/v1" />
           </label>
+          <div className="path-hint">
+            可以填写根地址或带 /v1 的地址。通用兼容仅支持 OpenAI/NewAPI 风格模型列表和视频提交；其它协议需要修改服务端 generators 适配层。
+          </div>
           <label className="field">
             <span>中转 API Key</span>
             <input
@@ -1035,7 +1038,7 @@ function AboutPage() {
       <div className="page-head">
         <div>
           <h1>关于与更新</h1>
-          <p>更新机制参考 workbuddy2api：手动检查、手动下载、安装后重启。</p>
+          <p>启动后自动检查更新，手动下载，安装后重启。</p>
         </div>
       </div>
       <div className="card form-card">

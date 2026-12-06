@@ -28,6 +28,14 @@ _state = {
     "source": "environment",
 }
 
+def normalize_base_url(value: str) -> str:
+    """允许用户填写根地址或 OpenAI 风格 /v1 地址。"""
+    base = str(value or "").strip().rstrip("/")
+    if base.endswith("/v1"):
+        base = base[:-3].rstrip("/")
+    return base
+
+
 _PROVIDER_CAPABILITIES = {
     "fengping": {
         "model_list": True,
@@ -65,7 +73,7 @@ def _read_state_file() -> Optional[dict]:
 
 
 def _apply_file(data: dict) -> None:
-    base_url = str(data.get("base_url") or "").strip().rstrip("/")
+    base_url = normalize_base_url(data.get("base_url") or "")
     api_key = str(data.get("api_key") or "").strip()
     model_ids = data.get("model_ids")
     if not isinstance(model_ids, list):
@@ -170,7 +178,7 @@ def save_runtime_relay_config(
 
     返回脱敏后的公开配置，调用方不得把明文 Key 回传客户端。
     """
-    clean_base = str(base_url or "").strip().rstrip("/")
+    clean_base = normalize_base_url(base_url)
     if not clean_base.startswith(("http://", "https://")):
         raise ValueError("中转地址必须以 http:// 或 https:// 开头")
     clean_ref_mode = str(ref_mode or get_ref_mode()).strip().lower()

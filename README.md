@@ -131,6 +131,10 @@ npm run build:win
 2. 在 Defender、360、火绒、腾讯管家实测。
 3. 确认安装包内 `resources/server/VideoAuto2Server.exe` 存在。
 
+供应商协议差异和新增供应商的修改入口见：
+
+[供应商适配说明](docs/供应商适配说明.md)
+
 ## Code signing / 代码签名
 
 Windows code signing is being applied for through the **SignPath Foundation** open-source program. Until approval, releases are unsigned and include `SHA256SUMS.txt`.

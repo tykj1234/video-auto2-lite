@@ -15,7 +15,8 @@ class RelayClientError(RuntimeError):
 
 
 def _normalize_base(base_url: str) -> str:
-    base = str(base_url or "").strip().rstrip("/")
+    from relay_config import normalize_base_url
+    base = normalize_base_url(base_url)
     if not base.startswith(("http://", "https://")):
         raise RelayClientError("中转地址必须以 http:// 或 https:// 开头")
     return base
