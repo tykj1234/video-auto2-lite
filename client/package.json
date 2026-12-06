@@ -1,6 +1,6 @@
 {
   "name": "video-auto2-lite",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "description": "VideoAuto2 Lite - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",
@@ -44,6 +44,12 @@
     "asarUnpack": [
       "**/*.node",
       "**/node_modules/electron-updater/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../server/dist/VideoAuto2Server",
+        "to": "server"
+      }
     ],
     "win": {
       "target": [

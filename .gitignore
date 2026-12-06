@@ -22,6 +22,9 @@ release/
 logs/
 output/
 updates-test/
+server/.venv-build/
+server/build/
+server/dist/
 server/data/logs/
 
 # Local secrets

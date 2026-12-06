@@ -1,11 +1,13 @@
 import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import { LiteApi } from './api'
+import { BackendManager } from './backend'
 import { clientLog, configureClientLogging, getClientLogPath, openLogDirectory } from './logger'
 import { createSettingsStore, selectDownloadDir } from './settings'
 import { UpdaterManager } from './updater/UpdaterManager'
 
 const settings = createSettingsStore()
+const backend = new BackendManager(settings)
 const api = new LiteApi(settings)
 const updater = new UpdaterManager()
 let mainWindow: BrowserWindow | null = null
@@ -114,14 +116,19 @@ process.on('uncaughtException', (error) => {
   clientLog.error('process', error, 'uncaughtException')
 })
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   configureClientLogging()
   clientLog.info('app', `ready ${app.getPath('userData')}`)
+  await backend.ensureStarted()
   registerIpc()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+app.on('before-quit', () => {
+  backend.stop()
 })
 
 app.on('window-all-closed', () => {
