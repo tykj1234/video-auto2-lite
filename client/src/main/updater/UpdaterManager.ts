@@ -26,6 +26,7 @@ export class UpdaterManager extends EventEmitter {
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
     autoUpdater.disableDifferentialDownload = true
+    autoUpdater.disableWebInstaller = true
     autoUpdater.allowPrerelease = false
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = {
@@ -125,7 +126,8 @@ export class UpdaterManager extends EventEmitter {
 
   installUpdate() {
     if (!this.status.downloaded) return
-    autoUpdater.quitAndInstall(false, true)
+    const silent = process.env.VIDEO2_UPDATE_AUTO_INSTALL === '1'
+    autoUpdater.quitAndInstall(silent, true)
   }
 
   getStatus() {
