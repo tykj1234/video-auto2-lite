@@ -119,11 +119,11 @@ npm run build:win
 
 ## 更新机制
 
-更新使用 `electron-updater` + 通用 HTTPS 静态源，不绑定 GitHub：
+当前使用 GitHub Releases：
 
 ```text
-https://your-update-server/video2/latest.yml
-https://your-update-server/video2/VideoAuto2-x.y.z-x64-setup.exe
+仓库：https://github.com/tykj1234/video-auto2-lite
+Release 资源：latest.yml + VideoAuto2-x.y.z-x64-setup.exe
 ```
 
 客户端策略：
@@ -132,22 +132,23 @@ https://your-update-server/video2/VideoAuto2-x.y.z-x64-setup.exe
 - 手动检查仍然保留；
 - 默认不自动下载；测试环境可用 `VIDEO2_UPDATE_AUTO_DOWNLOAD=1`；
 - 下载完成后由用户点击“安装并重启”；
-- 测试环境可用 `VIDEO2_UPDATE_AUTO_INSTALL=1` 自动安装；
+- 测试环境可用 `VIDEO2_UPDATE_AUTO_INSTALL=1` 自动触发安装；
+- 强制全量下载，避免首次更新没有旧安装包缓存导致差分失败；
 - `electron-updater` 负责 SHA-512 校验和 NSIS 替换；
 - 不允许降级；
-- 已实测 `0.1.0 → 0.1.1` 检查、下载、安装、重启成功。
+- 已在 0.1.0 → 0.1.1 本地更新源实测成功；GitHub 源已完成检查、下载、调起安装器验证。
 
 正式发布流程：
 
 1. 修改版本号：`npm version x.y.z --no-git-tag-version`
-2. 构建：`npm run build:win`
-3. 将 `client/dist/latest.yml`、`VideoAuto2-x.y.z-x64-setup.exe`、对应 `.blockmap` 上传到更新源。
-4. 保留上一版本安装包和 blockmap，差分更新失败时会自动回退全量下载。
-5. 用旧版安装包实测一次升级。
+2. 提交并推送：`git push origin main`
+3. 打标签并推送：`git tag vx.y.z && git push origin vx.y.z`
+4. GitHub Actions 自动构建，并直接发布正式 Release（不是 Draft）。
+5. 用上一个版本实测一次检查、下载、安装重启。
 
-成本参考：GitHub Releases 免费但国内网络不稳定；自有服务器按流量计费；Cloudflare R2 等对象存储通常无出站流量费，适合做静态更新源。当前结构可以在不改客户端代码的情况下切换这些来源。
+更新包约 83MB，GitHub Releases 对公开仓库免费；国内下载可能受网络影响。后续可在不改客户端逻辑的情况下切换为自有 HTTPS 更新源或对象存储。
 
-尚未实现更新后的健康检查与自动回滚，正式发布前需要补。
+尚未实现代码签名、更新后健康检查和自动回滚，正式大范围分发前需要补。
 
 ## 明确不做
 
