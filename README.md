@@ -131,6 +131,14 @@ npm run build:win
 2. 在 Defender、360、火绒、腾讯管家实测。
 3. 确认安装包内 `resources/server/VideoAuto2Server.exe` 存在。
 
+## 未签名安装
+
+当前安装包没有商业代码签名。SmartScreen 处理方式、SHA-256 校验和用户配置步骤见：
+
+[未签名安装说明](docs/未签名安装说明.md)
+
+Release 会附带 `SHA256SUMS.txt`。
+
 ## 更新机制
 
 当前使用 GitHub Releases：
