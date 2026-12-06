@@ -2,6 +2,14 @@
 
 申请页：https://signpath.org/apply
 
+## 申请状态
+
+- 提交日期：2026-12-06
+- 状态：已提交，等待审核
+- 提交确认：`Form submitted — Thank you, we'll be in touch soon.`
+- 注意：项目刚开源，Reputation 较弱，可能被拒或要求补充材料。
+- 审核通过后需要记录 Organization ID、Project slug、Signing Policy slug，并在 GitHub Secrets 中配置 SignPath API Token。
+
 ## 可直接填写
 
 **Project Name**
