@@ -4,7 +4,7 @@
   "description": "VideoAuto2 Lite - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",

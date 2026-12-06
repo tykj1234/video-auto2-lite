@@ -1,6 +1,6 @@
 # VideoAuto2 Lite
 
-独立于旧 `video` 工作台的轻量视频产品。
+独立于旧 `video` 工作台的轻量视频产品。项目使用 MIT 许可证。
 
 ## 产品形态
 
@@ -131,13 +131,19 @@ npm run build:win
 2. 在 Defender、360、火绒、腾讯管家实测。
 3. 确认安装包内 `resources/server/VideoAuto2Server.exe` 存在。
 
-## 未签名安装
+## Code signing / 代码签名
 
-当前安装包没有商业代码签名。SmartScreen 处理方式、SHA-256 校验和用户配置步骤见：
+Windows code signing is being applied for through the **SignPath Foundation** open-source program. Until approval, releases are unsigned and include `SHA256SUMS.txt`.
+
+Windows 安装包的代码签名正在申请 **SignPath Foundation** 开源免费签名；审核通过前，Release 为未签名版本，并提供 `SHA256SUMS.txt` 校验文件。
+
+SmartScreen 处理方式、SHA-256 校验和用户配置步骤见：
 
 [未签名安装说明](docs/未签名安装说明.md)
 
-Release 会附带 `SHA256SUMS.txt`。
+Privacy policy / 隐私说明：
+
+[PRIVACY.md](PRIVACY.md)
 
 ## 更新机制
 
