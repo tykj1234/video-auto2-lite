@@ -149,6 +149,12 @@ Privacy policy / 隐私说明：
 
 [PRIVACY.md](PRIVACY.md)
 
+## 多更新源
+
+更新检查会并行探测多个静态源，选择可访问且延迟最低的一个。默认源为 GitHub 静态 `latest/download`，可额外配置 R2、自有服务器或镜像。
+
+配置说明：[更新源配置](docs/更新源配置.md)
+
 ## 更新机制
 
 当前使用 GitHub Releases：

@@ -3,6 +3,7 @@ import { autoUpdater, type UpdateInfo } from 'electron-updater'
 import { EventEmitter } from 'node:events'
 import { clientLog } from '../logger'
 import { prepareRollbackBeforeInstall } from '../rollback'
+import { resolveUpdateSource } from '../updateSources'
 import type { UpdateStatus } from '../../shared/types'
 
 export class UpdaterManager extends EventEmitter {
@@ -21,6 +22,7 @@ export class UpdaterManager extends EventEmitter {
 
   private mainWindow: BrowserWindow | null = null
   private readonly enabled = app.isPackaged
+  private readonly feedOverride = (process.env.VIDEO2_UPDATE_URL || '').trim()
 
   constructor() {
     super()
@@ -37,10 +39,9 @@ export class UpdaterManager extends EventEmitter {
       debug: (message?: unknown) => clientLog.info('updater', String(message ?? '')),
     }
 
-    const feedUrl = (process.env.VIDEO2_UPDATE_URL || '').trim()
-    if (feedUrl) {
-      autoUpdater.setFeedURL({ provider: 'generic', url: feedUrl })
-      clientLog.info('updater', `feed override ${feedUrl}`)
+    if (this.feedOverride) {
+      autoUpdater.setFeedURL({ provider: 'generic', url: this.feedOverride })
+      clientLog.info('updater', `feed override ${this.feedOverride}`)
     }
 
     autoUpdater.on('checking-for-update', () => {
@@ -105,6 +106,11 @@ export class UpdaterManager extends EventEmitter {
     if (this.status.checking || this.status.downloading) return
     this.patch({ checking: true, error: null })
     try {
+      if (!this.feedOverride) {
+        const source = await resolveUpdateSource()
+        autoUpdater.setFeedURL({ provider: 'generic', url: source.url })
+        clientLog.info('updater', `using update source ${source.url}`)
+      }
       await autoUpdater.checkForUpdates()
     } catch (error) {
       clientLog.error('updater', error, 'check failed')
