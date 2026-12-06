@@ -18,6 +18,7 @@ from api import settings as settings_api
 from generators.fengping_generator import FengpingVideoGenerator
 from interfaces.video_output import VideoOutput
 from main import app
+from generators.fengping_models import spec_for
 from model_pricing import pricing_for
 from relay_client import _auth_error_message
 from relay_config import get_api_key, get_base_url
@@ -204,6 +205,26 @@ def test_retry_guard_blocks_upstream_submitted_task():
         )
     assert response.status_code == 409
     assert "避免重复扣费" in response.json()["detail"]
+
+
+def test_model_duration_capabilities():
+    assert 20 in spec_for("doubao-seedance-2-5")["durations"]
+    assert 25 in spec_for("doubao-seedance-2-5")["durations"]
+    assert 30 not in spec_for("doubao-seedance-2-0-mini")["durations"]
+    assert spec_for("MiniMax-H3_10")["durations"] == list(range(4, 16))
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/video-tasks",
+            headers=HEADERS,
+            json={
+                "prompt": "duration validation",
+                "model": "doubao-seedance-2-0-mini",
+                "duration": 30,
+            },
+        )
+    assert response.status_code == 400
+    assert "不支持 30 秒" in response.json()["detail"]
 
 
 def test_model_pricing_modes():

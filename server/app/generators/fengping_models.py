@@ -44,7 +44,7 @@ MODEL_SPECS: Dict[str, Dict] = {
         "label": "MiniMax H3（10 渠道）",
         # 源站价格表：480P / 768P / 2K（无 720P）；按用户要求放 480P/768P，
         # 默认 768P（列表第一项），2K 暂不开放。
-        "durations": [5, 10, 15],
+        "durations": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
         "resolutions": ["768p", "480p"],
         "family": "minimax",
         "asset_mode": True,
@@ -78,7 +78,7 @@ MODEL_SPECS: Dict[str, Dict] = {
         "label": "Seedance 2.5",
         # 源站文档：Seedance 2.5（剪映渠道）4–30s；统一视频入口官方范围 [2,30]。
         # 非剪映渠道的 30s 真实出片待上游充值后回归；先按文档放出 30s 档。
-        "durations": [5, 10, 15, 30],
+        "durations": [5, 10, 15, 20, 25, 30],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "asset_mode": True,
@@ -97,7 +97,7 @@ MODEL_SPECS: Dict[str, Dict] = {
     "doubao-seedance-2-5-jy": {
         # 剪映渠道同 mini-jy：base64 与 asset:// 均拒，参考图走图床公网 URL。
         "label": "Seedance 2.5（内联渠道）",
-        "durations": [5, 10, 15, 30],
+        "durations": [5, 10, 15, 20, 25, 30],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "asset_mode": False,
@@ -106,7 +106,7 @@ MODEL_SPECS: Dict[str, Dict] = {
     "kling-4.0": {
         "label": "可灵 4.0",
         # 源站定价表：720p ¥1/s、1080p ¥1.5/s；文档时长 3–30s（默认 5）。
-        "durations": [5, 10, 15, 30],
+        "durations": [5, 10, 15, 20, 25, 30],
         "resolutions": ["720p", "1080p"],
         "family": "kling",
         "asset_mode": True,

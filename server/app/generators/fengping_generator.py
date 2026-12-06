@@ -533,16 +533,17 @@ class FengpingVideoGenerator:
         _allowed_res = spec.get("resolutions") or ["720p"]
         w, h = _size_for(aspect_ratio, _clamp_resolution(resolution, _allowed_res),
                          fallback_w=width, fallback_h=height)
-        # 时长夹到模型档位（前端已联动；后端兜底防越界）
-        durations = spec.get("durations") or [5, 10]
+        # 时长必须落在模型档位内；不再静默改成相邻档位。
+        durations = [int(value) for value in (spec.get("durations") or [5, 10])]
         try:
             dur = int(round(float(duration_sec or 0)))
         except (TypeError, ValueError):
             dur = durations[0]
-        if dur < min(durations):
-            dur = min(durations)
-        if dur > max(durations):
-            dur = max(durations)
+        if dur not in durations:
+            raise RuntimeError(
+                f"[官转] 模型 {model_id} 不支持 {dur} 秒；可选时长："
+                + "、".join(str(value) for value in durations)
+            )
 
         if param_style == "ark_content":
             # 火山原生 content[] 形态（2026-11-19 中转站《参考图不生效-根因与修复指引》定稿）：

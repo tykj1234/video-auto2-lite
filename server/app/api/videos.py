@@ -60,6 +60,13 @@ def _validate_references(reference_ids: list[str], cap: int) -> None:
 @router.post("/video-tasks", status_code=202, dependencies=[Depends(require_access_token)])
 def submit_video_task(body: CreateVideoTaskRequest):
     spec = spec_for(body.model)
+    allowed_durations = [int(value) for value in (spec.get("durations") or [])]
+    if allowed_durations and body.duration not in allowed_durations:
+        supported = "、".join(str(value) for value in allowed_durations)
+        raise HTTPException(
+            status_code=400,
+            detail=f"模型 {body.model} 不支持 {body.duration} 秒；可选时长：{supported} 秒",
+        )
     _validate_references(body.reference_ids, int(spec.get("ref_image_cap") or 1))
 
     if body.reference_video_ids:

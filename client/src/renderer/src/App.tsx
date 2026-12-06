@@ -71,7 +71,7 @@ function CreatePage({ onCreated }: { onCreated: () => void }) {
       if (first) {
         setGeneratorKind(first.kind)
         setModel(first.models[0]?.value || '')
-        setDuration(first.duration_steps?.[0] || first.durations?.[0] || 5)
+        setDuration(first.models[0]?.durations?.[0] || first.duration_steps?.[0] || 5)
         setAspectRatio(first.aspect_ratios?.[0] || '9:16')
         setResolution(first.resolutions?.[0] || '720p')
       }
@@ -172,6 +172,7 @@ function CreatePage({ onCreated }: { onCreated: () => void }) {
               setGeneratorKind(kind)
               const next = generators.find((item) => item.kind === kind)
               setModel(next?.models[0]?.value || '')
+              setDuration(next?.models[0]?.durations?.[0] || 5)
             }}>
               {generators.map((item) => <option key={item.kind} value={item.kind}>{item.label}</option>)}
             </select>
@@ -179,7 +180,14 @@ function CreatePage({ onCreated }: { onCreated: () => void }) {
 
           <label className="field">
             <span>模型</span>
-            <select value={model} onChange={(event) => setModel(event.target.value)}>
+            <select value={model} onChange={(event) => {
+              const nextModel = event.target.value
+              const nextInfo = generator?.models.find((item) => item.value === nextModel)
+              setModel(nextModel)
+              if (!nextInfo?.durations?.includes(duration)) {
+                setDuration(nextInfo?.durations?.[0] || 5)
+              }
+            }}>
               {generator?.models.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label}{item.pricing ? ` · ${item.pricing.label}` : ''}
@@ -200,7 +208,10 @@ function CreatePage({ onCreated }: { onCreated: () => void }) {
             <label className="field">
               <span>时长</span>
               <select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
-                {(generator?.duration_steps || generator?.durations || [5, 10, 15]).map((value) => (
+                {(modelInfo?.durations?.length
+                  ? modelInfo.durations
+                  : generator?.duration_steps || generator?.durations || [5, 10, 15]
+                ).map((value) => (
                   <option key={value} value={value}>{value} 秒</option>
                 ))}
               </select>
