@@ -157,6 +157,13 @@ export class LiteApi {
     )
   }
 
+  recoverTask(taskId: string) {
+    return this.request<{ status: string; recovered: boolean; task: VideoTask }>(
+      `/api/v1/video-tasks/${encodeURIComponent(taskId)}/recover`,
+      { method: 'POST' },
+    )
+  }
+
   async previewTask(taskId: string): Promise<ArrayBuffer> {
     try {
       const response = await fetch(

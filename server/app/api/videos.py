@@ -11,6 +11,8 @@ from pydantic import BaseModel, Field
 from api.auth import require_access_token
 from generators.fengping_models import REF_AUDIO_CAP, REF_AUDIO_MODELS, spec_for
 from generators.ref_video import FENGPING_REF_VIDEO_MODELS
+from relay_config import get_base_url
+from services.task_recovery import TaskRecoveryError, recover_task
 from storage.database import (
     create_task,
     get_audio_reference,
@@ -90,6 +92,7 @@ def submit_video_task(body: CreateVideoTaskRequest):
         reference_ids=body.reference_ids,
         reference_video_ids=body.reference_video_ids,
         reference_audio_ids=body.reference_audio_ids,
+        provider_base_url=get_base_url(),
     )
     return {"task_id": task_id, "status": "queued"}
 
@@ -122,6 +125,16 @@ def retry_video_task(task_id: str):
     if not requeue_failed_task(task_id):
         raise HTTPException(status_code=409, detail="任务状态已变化，请刷新后重试")
     return {"task_id": task_id, "status": "queued"}
+
+
+@router.post("/video-tasks/{task_id}/recover", dependencies=[Depends(require_access_token)])
+async def recover_video_task(task_id: str):
+    try:
+        return await recover_task(task_id)
+    except TaskRecoveryError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)[:500]) from exc
 
 
 @router.get("/video-tasks/{task_id}/download", dependencies=[Depends(require_access_token)])

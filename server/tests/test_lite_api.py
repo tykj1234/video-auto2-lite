@@ -227,6 +227,31 @@ def test_model_duration_capabilities():
     assert "不支持 30 秒" in response.json()["detail"]
 
 
+def test_provider_snapshot_and_recover_requires_upstream_id():
+    from storage.database import create_task, get_task, update_task
+
+    task_id = create_task(
+        model="doubao-seedance-2-0-mini",
+        prompt="provider snapshot",
+        duration=5,
+        aspect_ratio="9:16",
+        resolution="720p",
+        reference_ids=[],
+        provider_base_url="https://relay.example",
+    )
+    task = get_task(task_id)
+    assert task["provider_base_url"] == "https://relay.example"
+    update_task(task_id, status="failed", error="local failure")
+
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/v1/video-tasks/{task_id}/recover",
+            headers=HEADERS,
+        )
+    assert response.status_code == 409
+    assert "没有上游 task_id" in response.json()["detail"]
+
+
 def test_model_pricing_modes():
     seconds = pricing_for("doubao-seedance-2-0-mini-jy", "720p", 5)
     assert seconds and seconds["mode"] == "per_second"

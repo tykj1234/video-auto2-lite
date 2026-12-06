@@ -89,6 +89,7 @@ def init_db() -> None:
             "attempts": "INTEGER NOT NULL DEFAULT 0",
             "started_at": "TEXT",
             "finished_at": "TEXT",
+            "provider_base_url": "TEXT",
         }
         for name, column_type in additions.items():
             if name not in columns:
@@ -174,6 +175,7 @@ def create_task(
     reference_ids: list[str],
     reference_video_ids: list[str] | None = None,
     reference_audio_ids: list[str] | None = None,
+    provider_base_url: str | None = None,
 ) -> str:
     task_id = f"vt_{uuid.uuid4().hex}"
     now = _now()
@@ -183,8 +185,8 @@ def create_task(
             INSERT INTO video_tasks(
                 id, status, model, prompt, duration, aspect_ratio, resolution,
                 reference_ids, reference_video_ids, reference_audio_ids,
-                created_at, updated_at
-            ) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                provider_base_url, created_at, updated_at
+            ) VALUES (?, 'queued', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 task_id,
@@ -196,6 +198,7 @@ def create_task(
                 json.dumps(reference_ids, ensure_ascii=False),
                 json.dumps(reference_video_ids or [], ensure_ascii=False),
                 json.dumps(reference_audio_ids or [], ensure_ascii=False),
+                provider_base_url or None,
                 now,
                 now,
             ),

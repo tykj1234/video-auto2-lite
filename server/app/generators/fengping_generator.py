@@ -700,6 +700,46 @@ class FengpingVideoGenerator:
                 "任务可能仍在上游运行，请勿直接重试以免重复扣费"
             )
 
+    async def query_existing_task(self, provider_task_id: str, model_id: str = "") -> dict:
+        """核对已提交上游的任务；成功时返回下载好的 VideoOutput。"""
+        api_key = _api_key()
+        if not api_key:
+            raise RuntimeError("[官转] 未配置 API Key，无法核对上游任务")
+        base = _base_url()
+        headers = {"Authorization": f"Bearer {api_key}"}
+        async with httpx.AsyncClient(timeout=_SUBMIT_TIMEOUT) as client:
+            response = await client.get(
+                f"{base}/v2/video/generations/{provider_task_id}",
+                headers=headers,
+            )
+            if response.status_code >= 400:
+                raise RuntimeError(
+                    f"[官转] 查询上游任务失败 HTTP {response.status_code}: "
+                    f"{response.text[:300]}"
+                )
+            data = _unwrap(_json_or_empty(response))
+            status = str(data.get("status") or "").lower()
+            if status in _DONE_MARKERS:
+                usage = data.get("usage")
+                if isinstance(usage, dict):
+                    self.last_usage = {
+                        "total_tokens": int(usage.get("total_tokens") or 0),
+                        "completion_tokens": int(usage.get("completion_tokens") or 0),
+                        "total_seconds": int(data.get("duration") or 0),
+                    }
+                url = _extract_video_url(data, base)
+                if not url:
+                    raise RuntimeError("[官转] 上游任务已完成，但没有视频地址")
+                output = await self._download(client, url, base, headers)
+                return {"status": "succeeded", "output": output, "usage": self.last_usage}
+            if status in _FAILED_MARKERS:
+                return {
+                    "status": "failed",
+                    "error": _extract_error_text(data),
+                    "usage": {},
+                }
+            return {"status": status or "unknown", "usage": {}}
+
     async def _download(self, client: httpx.AsyncClient, url: str,
                         base: str, headers: dict) -> VideoOutput:
         """下载成片。同站 URL 带 Bearer；跨站 CDN 不带，避免泄露 key。"""

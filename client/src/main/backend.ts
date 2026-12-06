@@ -73,6 +73,7 @@ export class BackendManager {
         VIDEO2_PORT: String(BACKEND_PORT),
         VIDEO2_ACCESS_TOKEN: token,
         VIDEO2_DATA_DIR: dataDir,
+        VIDEO2_APP_VERSION: app.getVersion(),
         FENGPING_REF_MODE: 'multi',
       },
       stdio: ['ignore', 'pipe', 'pipe'],

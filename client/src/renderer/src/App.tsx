@@ -346,6 +346,8 @@ function TasksPage() {
   const [previewing, setPreviewing] = useState('')
   const [preview, setPreview] = useState<{ taskId: string; url: string } | null>(null)
   const [downloaded, setDownloaded] = useState<Record<string, string>>({})
+  const [detailTask, setDetailTask] = useState<VideoTask | null>(null)
+  const [recovering, setRecovering] = useState('')
 
   useEffect(() => {
     return () => {
@@ -358,6 +360,9 @@ function TasksPage() {
     try {
       const result = await window.video2.api.tasks()
       setTasks(result.tasks)
+      setDetailTask((current) => current
+        ? result.tasks.find((task: VideoTask) => task.id === current.id) || current
+        : null)
     } catch (error) {
       setMessage(errorText(error))
     } finally {
@@ -387,6 +392,32 @@ function TasksPage() {
       const path = await window.video2.api.downloadTask(taskId)
       setDownloaded((current) => ({ ...current, [taskId]: path }))
       setMessage(`已下载：${path}`)
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+  }
+
+  async function recover(taskId: string) {
+    setRecovering(taskId)
+    setMessage('')
+    try {
+      const result = await window.video2.api.recoverTask(taskId)
+      setDetailTask(result.task)
+      await load()
+      if (result.status === 'succeeded') setMessage('上游任务已完成，成片已捞回')
+      else if (result.status === 'failed') setMessage('上游任务确认失败')
+      else setMessage(`上游任务仍在 ${result.status}，请稍后再核对`)
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setRecovering('')
+    }
+  }
+
+  async function copyText(text: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setMessage(`${label}已复制`)
     } catch (error) {
       setMessage(errorText(error))
     }
@@ -445,7 +476,16 @@ function TasksPage() {
             </div>
             {task.error && <div className="error">{task.error}</div>}
             <div className="task-actions">
-              {task.status === 'failed' && <button className="secondary" onClick={() => retry(task.id)}>重试</button>}
+              <button className="secondary" onClick={() => setDetailTask(task)}>详情</button>
+              {task.status === 'failed' && (
+                task.provider_task_id ? (
+                  <button className="secondary" onClick={() => recover(task.id)} disabled={recovering === task.id}>
+                    {recovering === task.id ? '核对中…' : '核对上游'}
+                  </button>
+                ) : (
+                  <button className="secondary" onClick={() => retry(task.id)}>重试</button>
+                )
+              )}
               {task.status === 'succeeded' && (
                 <>
                   <button className="secondary" onClick={() => showPreview(task.id)} disabled={previewing === task.id}>
@@ -474,6 +514,46 @@ function TasksPage() {
             </div>
             <video src={preview.url} controls autoPlay playsInline />
             <small>{preview.taskId}</small>
+          </div>
+        </div>
+      )}
+
+      {detailTask && (
+        <div className="preview-overlay" onClick={() => setDetailTask(null)}>
+          <div className="preview-dialog detail-dialog" onClick={(event) => event.stopPropagation()}>
+            <div className="preview-head">
+              <strong>任务详情</strong>
+              <button className="secondary" onClick={() => setDetailTask(null)}>关闭</button>
+            </div>
+            <div className="detail-grid">
+              <span>任务 ID</span>
+              <div><code>{detailTask.id}</code><button className="link-button" onClick={() => copyText(detailTask.id, '任务 ID')}>复制</button></div>
+              <span>状态</span><strong>{STATUS_TEXT[detailTask.status]}</strong>
+              <span>模型</span><strong>{detailTask.model}</strong>
+              <span>创建时间</span><strong>{detailTask.created_at}</strong>
+              <span>开始时间</span><strong>{detailTask.started_at || '—'}</strong>
+              <span>结束时间</span><strong>{detailTask.finished_at || '—'}</strong>
+              <span>尝试次数</span><strong>{detailTask.attempts || 0}</strong>
+              <span>上游任务 ID</span>
+              <div>
+                <code>{detailTask.provider_task_id || '—'}</code>
+                {detailTask.provider_task_id && <button className="link-button" onClick={() => copyText(detailTask.provider_task_id!, '上游任务 ID')}>复制</button>}
+              </div>
+              <span>服务端路径</span>
+              <div>
+                <code>{detailTask.output_path || '—'}</code>
+                {detailTask.output_path && <button className="link-button" onClick={() => copyText(detailTask.output_path!, '路径')}>复制</button>}
+              </div>
+            </div>
+            <label className="field">
+              <span>提示词</span>
+              <textarea value={detailTask.prompt} readOnly rows={4} />
+            </label>
+            {detailTask.error && <div className="error">{detailTask.error}</div>}
+            <div className="detail-usage">
+              <span>usage</span>
+              <pre>{JSON.stringify(detailTask.usage || {}, null, 2)}</pre>
+            </div>
           </div>
         </div>
       )}
@@ -538,8 +618,17 @@ function SettingsPage() {
     setClientMessage('')
     try {
       await persistClient()
-      const result = await window.video2.api.health()
-      setClientMessage(`Lite 服务连接成功：${result.status} / v${result.version}`)
+      const [result, appVersion] = await Promise.all([
+        window.video2.api.health(),
+        window.video2.app.version(),
+      ])
+      const serverCore = result.version.split('.').slice(0, 2).join('.')
+      const clientCore = appVersion.split('.').slice(0, 2).join('.')
+      if (serverCore !== clientCore) {
+        setClientMessage(`版本不兼容：客户端 v${appVersion}，服务端 v${result.version}`)
+      } else {
+        setClientMessage(`Lite 服务连接成功：${result.status} / v${result.version}`)
+      }
     } catch (error) {
       setClientMessage(errorText(error))
     } finally {

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from generators.fengping_generator import FengpingVideoGenerator
 from model_pricing import cost_from_usage
+from relay_config import get_base_url
 from paths import OUTPUTS_DIR
 from storage.database import (
     claim_next_task,
@@ -27,6 +28,13 @@ _stop_event = threading.Event()
 def _run_task(task: dict) -> None:
     task_id = task["id"]
     try:
+        snapshot = str(task.get("provider_base_url") or "").rstrip("/")
+        current = get_base_url().rstrip("/")
+        if snapshot and current and snapshot != current:
+            raise RuntimeError(
+                f"任务创建时的供应商是 {snapshot}，当前已切换到 {current}；"
+                "为避免串单，请切回原供应商后再执行"
+            )
         references = []
         for reference_id in task.get("reference_ids") or []:
             reference = get_reference(reference_id)
