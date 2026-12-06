@@ -25,6 +25,7 @@ export class UpdaterManager extends EventEmitter {
     super()
     autoUpdater.autoDownload = false
     autoUpdater.autoInstallOnAppQuit = true
+    autoUpdater.disableDifferentialDownload = true
     autoUpdater.allowPrerelease = false
     autoUpdater.allowDowngrade = false
     autoUpdater.logger = {
