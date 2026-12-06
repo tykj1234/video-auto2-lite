@@ -39,18 +39,18 @@ export class BackendManager {
     }
   }
 
-  async ensureStarted(): Promise<void> {
-    if (!app.isPackaged || !this.isLocalServer()) return
+  async ensureStarted(): Promise<boolean> {
+    if (!app.isPackaged || !this.isLocalServer()) return true
     if (await this.healthy()) {
       clientLog.info('backend', 'existing backend detected')
-      return
+      return true
     }
 
     const exe = join(process.resourcesPath, 'server', 'VideoAuto2Server.exe')
     if (!existsSync(exe)) {
       clientLog.error('backend', new Error('bundled backend missing'), exe)
       dialog.showErrorBox('后端组件缺失', `未找到内置后端：${exe}`)
-      return
+      return false
     }
 
     let token = String(this.settings.get('accessToken') || '').trim()
@@ -98,7 +98,7 @@ export class BackendManager {
       if (this.child === null) break
       if (await this.healthy()) {
         clientLog.info('backend', 'startup ready')
-        return
+        return true
       }
       await new Promise((resolve) => setTimeout(resolve, 500))
     }
@@ -106,8 +106,9 @@ export class BackendManager {
     clientLog.error('backend', new Error('backend startup timeout'))
     dialog.showErrorBox(
       '后端启动失败',
-      '内置后端未能在 30 秒内启动。请查看客户端日志，确认端口 8765 是否被占用。',
+      '内置后端未能在 30 秒内启动。若存在上一版本备份，将尝试自动回滚。',
     )
+    return false
   }
 
   stop(): void {

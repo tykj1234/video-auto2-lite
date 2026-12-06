@@ -95,7 +95,7 @@ function priceDetail(pricing: ModelPricing | null | undefined, duration: number,
   return `按 Token 计费：${cny(pricing.price_1k || 0)}/1K Token，实际以账单为准`
 }
 
-function CreatePage({ onCreated }: { onCreated: () => void }) {
+function CreatePage() {
   const [generators, setGenerators] = useState<GeneratorInfo[]>([])
   const [generatorKind, setGeneratorKind] = useState('fengping')
   const [model, setModel] = useState('')
@@ -181,7 +181,7 @@ function CreatePage({ onCreated }: { onCreated: () => void }) {
     setBusy(true)
     setMessage('')
     try {
-      await window.video2.api.createTask({
+      const created = await window.video2.api.createTask({
         prompt,
         model,
         duration,
@@ -195,7 +195,7 @@ function CreatePage({ onCreated }: { onCreated: () => void }) {
       setReferences([])
       setVideos([])
       setAudios([])
-      onCreated()
+      setMessage(`任务已提交：${created.task_id}。可以直接继续提交下一条。`)
     } catch (error) {
       setMessage(errorText(error))
     } finally {
@@ -1091,7 +1091,7 @@ export default function App() {
         </nav>
       </aside>
       <main className="content">
-        {tab === 'create' && <CreatePage onCreated={() => setTab('tasks')} />}
+        {tab === 'create' && <CreatePage />}
         {tab === 'tasks' && <TasksPage />}
         {tab === 'settings' && <SettingsPage />}
         {tab === 'about' && <AboutPage />}

@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { LiteApi } from './api'
 import { BackendManager } from './backend'
 import { clientLog, configureClientLogging, getClientLogPath, openLogDirectory } from './logger'
+import { handleStartupRollback } from './rollback'
 import { createSettingsStore, selectDownloadDir } from './settings'
 import { UpdaterManager } from './updater/UpdaterManager'
 
@@ -123,7 +124,8 @@ process.on('uncaughtException', (error) => {
 app.whenReady().then(async () => {
   configureClientLogging()
   clientLog.info('app', `ready ${app.getPath('userData')}`)
-  await backend.ensureStarted()
+  const healthy = await backend.ensureStarted()
+  if (await handleStartupRollback(healthy)) return
   registerIpc()
   createWindow()
   app.on('activate', () => {

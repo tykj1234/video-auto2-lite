@@ -1,0 +1,122 @@
+import { app } from 'electron'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { clientLog } from './logger'
+
+interface RollbackState {
+  version: string
+  installer: string
+  createdAt: string
+  rollbackTriggered?: boolean
+}
+
+function statePath(): string {
+  return join(app.getPath('userData'), 'update-rollback.json')
+}
+
+function readState(): RollbackState | null {
+  try {
+    const value = JSON.parse(readFileSync(statePath(), 'utf-8')) as RollbackState
+    return value && value.installer ? value : null
+  } catch {
+    return null
+  }
+}
+
+function writeState(state: RollbackState) {
+  writeFileSync(statePath(), JSON.stringify(state, null, 2), 'utf-8')
+}
+
+export async function prepareRollbackBeforeInstall(currentVersion: string): Promise<boolean> {
+  if (!app.isPackaged) return false
+  const existing = readState()
+  if (
+    existing
+    && existing.version === currentVersion
+    && existsSync(existing.installer)
+    && !existing.rollbackTriggered
+  ) {
+    return true
+  }
+
+  const filename = `VideoAuto2-${currentVersion}-x64-setup.exe`
+  const dir = join(app.getPath('userData'), 'update-backup')
+  const installer = join(dir, filename)
+  mkdirSync(dir, { recursive: true })
+
+  if (!existsSync(installer)) {
+    const url =
+      `https://github.com/tykj1234/video-auto2-lite/releases/download/` +
+      `v${currentVersion}/${filename}`
+    clientLog.info('rollback', `downloading backup installer ${url}`)
+    try {
+      const response = await fetch(url, { redirect: 'follow' })
+      if (!response.ok) {
+        clientLog.warn('rollback', `backup download failed HTTP ${response.status}`)
+        return false
+      }
+      writeFileSync(installer, Buffer.from(await response.arrayBuffer()))
+    } catch (error) {
+      clientLog.error('rollback', error, 'backup download failed')
+      return false
+    }
+  }
+
+  writeState({
+    version: currentVersion,
+    installer,
+    createdAt: new Date().toISOString(),
+  })
+  clientLog.info('rollback', `backup ready version=${currentVersion}`)
+  return true
+}
+
+export async function handleStartupRollback(healthy: boolean): Promise<boolean> {
+  if (!app.isPackaged) return false
+  const state = readState()
+  if (!state) return false
+
+  if (state.rollbackTriggered) {
+    if (healthy) {
+      clientLog.info('rollback', 'rolled back version started healthy')
+      try {
+        rmSync(state.installer, { force: true })
+        rmSync(statePath(), { force: true })
+      } catch {
+        // 清理失败不影响使用。
+      }
+    }
+    return false
+  }
+
+  if (healthy) {
+    clientLog.info('rollback', 'updated version healthy; rollback marker cleared')
+    try {
+      rmSync(state.installer, { force: true })
+      rmSync(statePath(), { force: true })
+    } catch {
+      // 清理失败不影响使用。
+    }
+    return false
+  }
+
+  if (!existsSync(state.installer)) {
+    clientLog.error('rollback', new Error('backup installer missing'), state.installer)
+    return false
+  }
+
+  writeState({ ...state, rollbackTriggered: true })
+  clientLog.warn('rollback', `health failed; restoring ${state.version}`)
+  try {
+    spawn(state.installer, ['/S', '--updated', '--force-run'], {
+      detached: true,
+      stdio: 'ignore',
+    }).unref()
+  } catch (error) {
+    clientLog.error('rollback', error, 'failed to launch backup installer')
+    return false
+  }
+  app.quit()
+  return true
+}

@@ -2,6 +2,7 @@ import { app, BrowserWindow } from 'electron'
 import { autoUpdater, type UpdateInfo } from 'electron-updater'
 import { EventEmitter } from 'node:events'
 import { clientLog } from '../logger'
+import { prepareRollbackBeforeInstall } from '../rollback'
 import type { UpdateStatus } from '../../shared/types'
 
 export class UpdaterManager extends EventEmitter {
@@ -74,7 +75,7 @@ export class UpdaterManager extends EventEmitter {
     autoUpdater.on('update-downloaded', (info: UpdateInfo) => {
       this.patch({ downloading: false, downloaded: true, progress: null, version: info.version })
       if (process.env.VIDEO2_UPDATE_AUTO_INSTALL === '1') {
-        setTimeout(() => this.installUpdate(), 1500)
+        setTimeout(() => void this.installUpdate(), 1500)
       }
     })
     autoUpdater.on('error', (error: Error) => {
@@ -124,8 +125,12 @@ export class UpdaterManager extends EventEmitter {
     }
   }
 
-  installUpdate() {
+  async installUpdate() {
     if (!this.status.downloaded) return
+    const ready = await prepareRollbackBeforeInstall(app.getVersion())
+    if (!ready) {
+      clientLog.warn('updater', 'no rollback backup; installing without rollback')
+    }
     const silent = process.env.VIDEO2_UPDATE_AUTO_INSTALL === '1'
     autoUpdater.quitAndInstall(silent, true)
   }
