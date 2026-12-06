@@ -270,13 +270,13 @@ def spec_for(model_id: str) -> Dict:
 def ui_models(model_ids: List[str] = None) -> List[Dict]:
     """生成前端 ``models[]`` 项（与 VideoGeneratorProfile.describe() 同形）。
 
-    ``model_ids`` 非空时按它生成（顺序即下拉顺序，第一项为默认）；
-    为空时用内置模型表。图片/素材模型一律剔除——它们不属于视频链路。
+    只使用用户同步并保存的模型；未同步时返回空列表，避免把开发期内置表
+    误当成当前中转真实可用的模型。``MODEL_SPECS`` 仅用于能力/价格兜底。
     """
     ids = [str(x).strip() for x in (model_ids or []) if str(x).strip()]
     ids = [x for x in ids if is_video_model(x)]
     if not ids:
-        ids = list(MODEL_SPECS.keys())
+        return []
     from generators.ref_video import FENGPING_REF_VIDEO_MODELS
     out: List[Dict] = []
     for mid in ids:

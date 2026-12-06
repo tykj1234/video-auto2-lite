@@ -187,6 +187,11 @@ function CreatePage({ onCreated }: { onCreated: () => void }) {
               ))}
             </select>
           </label>
+          {generator && generator.models.length === 0 && (
+            <div className="notice">
+              尚未同步模型。请先到“设置 → 中转 API”配置地址和 Key，拉取模型并勾选保存。
+            </div>
+          )}
           {modelInfo?.pricing && (
             <div className="price-hint">{priceDetail(modelInfo.pricing, duration, resolution)}</div>
           )}
@@ -700,7 +705,7 @@ function SettingsPage() {
           </label>
           <div className="model-note">
             <span>当前模型</span>
-            <strong>{relayModels.length ? `${relayModels.length} 个已同步视频模型` : '使用内置模型表'}</strong>
+            <strong>{relayModels.length ? `${relayModels.length} 个已同步视频模型` : '尚未同步模型'}</strong>
           </div>
           {relayModels.length > 0 && (
             <div className="model-chips">
