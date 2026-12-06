@@ -140,6 +140,62 @@ async def fetch_models(base_url: str, api_key: str) -> dict:
     }
 
 
+async def fetch_model_stats(base_url: str, api_key: str, limit: int = 100) -> dict:
+    """从 Ark 任务列表计算最近任务成功率；失败时返回空字典，不阻塞模型同步。"""
+    base = _normalize_base(base_url)
+    key = str(api_key or "").strip()
+    if not key:
+        return {}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0)) as client:
+            response = await client.get(
+                f"{base}/api/v3/contents/generations/tasks",
+                params={"page_num": 1, "page_size": max(1, min(limit, 100))},
+                headers={"Authorization": f"Bearer {key}"},
+            )
+    except httpx.HTTPError:
+        return {}
+    if response.status_code != 200:
+        return {}
+    try:
+        payload = response.json()
+    except ValueError:
+        return {}
+    items = payload.get("items") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        return {}
+
+    counts: dict[str, dict] = {}
+    success = {"completed", "succeeded", "success", "done"}
+    failed = {"failed", "failure", "fail", "error", "cancelled", "canceled", "expired"}
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        model = str(item.get("model") or "").strip()
+        status = str(item.get("status") or "").strip().lower()
+        if not model:
+            continue
+        bucket = counts.setdefault(model, {"success": 0, "failure": 0})
+        if status in success:
+            bucket["success"] += 1
+        elif status in failed:
+            bucket["failure"] += 1
+
+    stats = {}
+    for model, bucket in counts.items():
+        total = bucket["success"] + bucket["failure"]
+        if total <= 0:
+            continue
+        stats[model] = {
+            "success": bucket["success"],
+            "failure": bucket["failure"],
+            "total": total,
+            "success_rate": round(bucket["success"] / total, 4),
+            "window": f"最近 {total} 条已结束任务",
+        }
+    return stats
+
+
 def account_summary(models_result: dict) -> str:
     return (
         f"连接成功，{models_result.get('latency_ms', 0)}ms；"

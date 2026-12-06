@@ -724,7 +724,10 @@ function SettingsPage() {
           {modelCandidates.length > 0 && (
             <div className="model-picker">
               <div className="model-picker-head">
-                <strong>选择要启用的模型</strong>
+                <div>
+                  <strong>选择要启用的模型</strong>
+                  <span>价格仅供参考，成功率来自最近任务</span>
+                </div>
                 <div>
                   <span>已选 {selectedModels.length} / {modelCandidates.length}</span>
                   <button className="link-button" onClick={() => setSelectedModels(modelCandidates.map((item) => item.id))}>全选</button>
@@ -739,7 +742,16 @@ function SettingsPage() {
                       checked={selectedModels.includes(item.id)}
                       onChange={() => toggleModel(item.id)}
                     />
-                    <span>{item.id}</span>
+                    <div className="model-option-text">
+                      <span>{item.id}</span>
+                      <small>
+                        {item.pricing?.label ? `参考价 ${item.pricing.label}` : '价格未知'}
+                        {' · '}
+                        {item.stats
+                          ? `成功率 ${Math.round(item.stats.success_rate * 100)}%（${item.stats.total} 条）`
+                          : '成功率暂无'}
+                      </small>
+                    </div>
                   </label>
                 ))}
               </div>

@@ -80,6 +80,9 @@ button { cursor: pointer; }
 .model-picker-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .model-picker-head strong { font-size: 14px; }
 .model-picker-head > div { display: flex; align-items: center; gap: 10px; color: #8e9ab2; font-size: 12px; }
+.model-picker-head > div:first-child { flex-direction: column; align-items: flex-start; gap: 3px; }
+.model-option-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.model-option-text small { color: #7f8aa3; font-size: 11px; }
 .model-options {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
   max-height: 280px; overflow-y: auto; padding: 12px;

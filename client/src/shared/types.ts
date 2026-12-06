@@ -85,6 +85,14 @@ export interface RelayModel {
   id: string
   owned_by: string
   is_video: boolean
+  pricing?: ModelPricing | null
+  stats?: {
+    success: number
+    failure: number
+    total: number
+    success_rate: number
+    window: string
+  } | null
 }
 
 export interface RelayTestResult {

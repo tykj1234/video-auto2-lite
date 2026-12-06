@@ -8,9 +8,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.auth import require_access_token
+from generators.fengping_models import spec_for
+from model_pricing import pricing_for
 from relay_client import (
     RelayClientError,
     account_summary,
+    fetch_model_stats,
     fetch_models,
     validate_candidate,
 )
@@ -101,12 +104,21 @@ async def sync_relay_models(body: RelayModelsRequest):
         logger.warning("relay model sync failed base=%s error=%s", base, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    stats = await fetch_model_stats(base, key)
+    for item in result["video_models"]:
+        spec = spec_for(item["id"])
+        resolutions = list(spec.get("resolutions") or ["720p"])
+        durations = list(spec.get("durations") or [5, 10])
+        item["pricing"] = pricing_for(item["id"], resolutions[0], durations[0])
+        item["stats"] = stats.get(item["id"])
+
     video_ids = [item["id"] for item in result["video_models"]]
     logger.info(
-        "relay model sync ok base=%s models=%s video_models=%s save=%s",
+        "relay model sync ok base=%s models=%s video_models=%s stats_models=%s save=%s",
         base,
         result["model_count"],
         len(video_ids),
+        len(stats),
         body.save,
     )
     if body.save and video_ids:
