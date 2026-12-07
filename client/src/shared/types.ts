@@ -16,7 +16,6 @@ export interface ModelInfo {
   label: string
   durations?: number[]
   resolutions?: string[]
-  asset_mode?: boolean
   ref_image_cap?: number
   supports_ref_video?: boolean
   ref_video_cap?: number

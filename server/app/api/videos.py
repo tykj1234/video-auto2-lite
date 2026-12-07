@@ -48,15 +48,9 @@ def _validate_media(ids: list[str], getter, label: str, cap: int) -> None:
 def _validate_references(reference_ids: list[str], cap: int) -> None:
     if len(reference_ids) > cap:
         raise HTTPException(status_code=400, detail=f"当前模型最多支持 {cap} 张参考图")
-    total = 0
     for reference_id in reference_ids:
-        reference = get_reference(reference_id)
-        if not reference:
+        if not get_reference(reference_id):
             raise HTTPException(status_code=400, detail=f"参考图不存在：{reference_id}")
-        total += int(reference.get("size") or 0)
-    # 预留 base64 膨胀和请求头空间，避免超过中转 80MB 上限。
-    if total > 20 * 1024 * 1024:
-        raise HTTPException(status_code=400, detail="参考图总大小不能超过 20MB")
 
 
 @router.post("/video-tasks", status_code=202, dependencies=[Depends(require_access_token)])

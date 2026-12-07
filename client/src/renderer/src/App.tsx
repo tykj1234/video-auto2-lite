@@ -379,7 +379,17 @@ function CreatePage() {
           <div className="reference-head">
             <div>
               <strong>参考图</strong>
-              <span>最多 {modelInfo?.ref_image_cap || generator?.ref_image_cap || 9} 张，总计不超过 20MB</span>
+              <span>
+                最多 {modelInfo?.ref_image_cap || generator?.ref_image_cap || 9} 张；单张超过 10MB
+                自动压缩，原图最大 100MB
+                {references.length > 0
+                  ? `；已选 ${references.length} 张，共 ${(
+                      references.reduce((sum, item) => sum + (item.size || 0), 0) /
+                      1024 /
+                      1024
+                    ).toFixed(1)}MB`
+                  : ''}
+              </span>
             </div>
             <button className="secondary" onClick={selectReferences} disabled={busy}>上传图片</button>
           </div>
@@ -388,7 +398,12 @@ function CreatePage() {
               <div className="reference-item" key={item.reference_id}>
                 {item.preview && <img src={item.preview} alt={`图片${index + 1}`} />}
                 <span>图片{index + 1}</span>
-                <small>{item.filename}</small>
+                <small>
+                  {item.filename}
+                  {item.compressed && item.original_size
+                    ? ` · 已压缩 ${(item.original_size / 1024 / 1024).toFixed(1)}→${(item.size / 1024 / 1024).toFixed(1)}MB`
+                    : ''}
+                </small>
                 <button onClick={() => setReferences((current) => current.filter((ref) => ref.reference_id !== item.reference_id))}>移除</button>
               </div>
             ))}

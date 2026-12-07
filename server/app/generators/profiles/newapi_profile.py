@@ -5,11 +5,9 @@
 ``generators/newapi_models.py`` 的数据表里，新增模型不改本文件：
 
 * 提示词：沿用 Seedance 分镜体系（``to_seedance_prompt``，图片N 编号）；
-* 参考图：``ref_mode=asset``（默认）走素材库——本地图→公网图床→
-  ``/v3/assets``→``asset://``，单图放 v1 ``image``、多图放 v1 ``content[]``；
-  ``ref_mode=single`` 强制内联 data URI；``-jy`` 内联渠道不走素材库，
-  参考图先上传图床转公网 http(s) URL 再提交（上游 base64 / asset:// 均拒绝）；
-* 请求体：扁平 DTO（model/prompt/image|content/duration/width/height）；
+* 参考图：统一走 ``/v1/files/upload-url`` → ``file_url``，不再内联 Base64；
+  标准模型放 ``content[]``，m-* 模型放 ``reference_images[]``；
+* 请求体：标准模型用 ``/v2`` content[]，m-* 用 ``/v1`` 扁平 DTO；
 * 模型下拉：内置 7 个；设置页 ``model_ids`` 可覆盖/一键拉取中转已启用模型。
 
 ⚠️ 万相 3.0 也先走 Seedance 分镜提示词——上游是否吃这套语法未实测，
@@ -55,9 +53,7 @@ class NewApiProfile(Seedance2Profile):
     eta_minutes = 15
     ref_image_hint = (
         "参考图上限按模型：Seedance / 内联渠道 9 张，Kling 4.0 / 万相 10 张，MiniMax H3 9 张。"
-        "非内联渠道走素材库（本地图 → /v3/assets → asset://）；"
-        "内联渠道不走素材库：需要有桶配置（设置 → 图床 配置 COS/TOS）才能选参考图；"
-        "不选参考图可直接生成。"
+        "参考图统一走中转 upload-url，超过 10MB 本地自动压缩；不选参考图可直接生成。"
     )
 
     @property

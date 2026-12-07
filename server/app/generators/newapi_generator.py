@@ -15,11 +15,11 @@
    → 状态小写 queued/running/succeeded/failed/cancelled；视频地址在 ``content.video_url``
 3. ``completed`` → 下载 ``url`` 转 bytes 落库（``VideoOutput``）。
 
-参考图（2026-11-13 实测）：
-* ``ref_mode=asset``（默认，非剪映模型）：本地图→图床→``/v3/assets``→
-  ``asset://``；单图放 ``image``，多图（Seedance 最多 9 张）放 ``content[]``；
-* ``ref_mode=single`` 或 ``-jy`` 剪映模型：内联 data URI，单张 ``image``；
-* 素材是渠道级的，asset 模式必须和生成使用同一个中转渠道/model。
+参考图（2026-11-13 实测，2026-12 起统一走 upload-url）：
+* 标准模型：本地图→``/v1/files/upload-url``→``file_url``，放进 ``content[]``
+  的 ``image_url``（role=reference_image）；多图（Seedance 最多 9 张）按上限截断；
+* ``-jy`` 剪映模型：同样走 upload-url，只接受公网 ``http(s)://`` 地址；
+* m-* 模型：走 ``/v1/video/generations`` 扁平 DTO，``file_url`` 放 ``reference_images`` 数组。
 
 与官方 ARK 的差异：
 * 请求是扁平 DTO，不是 ARK 原始 content 数组（v1 的 content[] 只用于多图引用，
@@ -37,7 +37,6 @@ from __future__ import annotations
 import asyncio
 import json as _json
 import logging
-import mimetypes
 import os
 import time
 from pathlib import Path
@@ -67,11 +66,6 @@ _FAILED_MARKERS = ("failed", "failure", "fail", "error", "cancelled", "canceled"
 
 
 # ── 配置解析 ──────────────────────────────────────────────────────────
-
-def _asset_group_id() -> str:
-    """Lite 版不接旧活体授权组，仅保留环境变量扩展点。"""
-    return (os.environ.get("NEWAPI_ASSET_GROUP_ID") or "").strip()
-
 
 def _api_key() -> str:
     from relay_config import get_api_key
@@ -170,11 +164,11 @@ def _ark_bind_refs(prompt: str, n_images: int) -> str:
 # ── 参考图 → data URI / URL ───────────────────────────────────────────
 
 def _to_image_url(src) -> str:
-    """本地路径/URL/data URI → 网关 ``image`` 字段可用值。
+    """本地路径/URL → 网关可用的公网 URL，不再生成 Base64。
 
-    - http(s) / data: 直出；
-    - 本地文件 → base64 data URI（本机没有公网地址）；
-    - ``asset://``（火山认证池引用）本网关不认识 → 跳过并告警。
+    - http(s) 直出；
+    - 本地文件 → 中转 ``/v1/files/upload-url`` → ``file_url``；
+    - ``data:`` / ``asset://`` 来源不再接受，跳过并告警。
     """
     if not src:
         return ""
@@ -182,18 +176,19 @@ def _to_image_url(src) -> str:
     if s.startswith("asset://"):
         logger.warning("[中转] 参考图是 asset:// 认证池引用，本网关不支持，已跳过: %s", s[:80])
         return ""
-    if s.startswith(("http://", "https://", "data:")):
+    if s.startswith("data:"):
+        logger.warning("[中转] 不再接受 Base64 参考图，已跳过")
+        return ""
+    if s.startswith(("http://", "https://")):
         return s
     p = Path(s)
     if p.exists():
-        mime = mimetypes.guess_type(p.name)[0] or "image/jpeg"
-        import base64
+        from generators.relay_upload import RelayUploadError, upload_image
         try:
-            from generators.image_orientation import upright_bytes
-            raw = upright_bytes(str(p))   # EXIF 转正（横存竖显图不转会躺倒）
-        except Exception:
-            raw = p.read_bytes()
-        return f"data:{mime};base64,{base64.b64encode(raw).decode('ascii')}"
+            return upload_image(str(p))
+        except RelayUploadError as exc:
+            logger.warning("[中转] 参考图上传失败，已跳过: %s", exc)
+            return ""
     logger.warning("[中转] 参考图来源无效，跳过: %r", s[:120])
     return ""
 
@@ -483,12 +478,9 @@ class NewApiVideoGenerator:
         metadata = {}
         content_refs: List[str] = []
         ref_mode = _ref_mode()
-        # 剪映渠道（-jy）2026-11-16 两次实测定稿：base64 内联与 asset:// 均被上游拒绝，
-        # 唯一可行 = 公网 http(s):// 图片地址 → 专用分支走图床 URL（见 _is_jy 分支）。
+        # 剪映渠道（-jy）：上游只接受公网 http(s) 图片地址，本地图先走 upload-url。
         _is_jy = str(model_id or "").endswith("-jy")
-        asset_mode = (bool(spec.get("asset_mode", True)) and ref_mode == "asset") and not _is_jy
-        # 上限按模型：asset 模式（素材库）和 jy 内联多图都用模型上限；
-        # 只有显式 single 才强制回到 1 张。
+        # 上限按模型；只有显式 single 才强制回到 1 张。
         cap = (REF_IMAGE_CAP if ref_mode == "single"
                else int(spec.get("ref_image_cap") or REF_IMAGE_CAP))
         if len(refs) > cap:
@@ -509,9 +501,7 @@ class NewApiVideoGenerator:
             content_refs = urls
             logger.info("[中转] m-* %d 张参考图走 upload-url file_url 数组", len(urls))
         elif refs and _is_jy:
-            # 剪映渠道（2026-11-16 两次实测定稿）：base64 内联与 asset:// 均被上游拒绝
-            # （seedance 10001：url 必须 http(s):// 或 asset://，且该渠道不认 asset:// 的 ID 格式）
-            # 唯一可行 = 公网 http(s):// 图片地址 → 本地图先传图床再直出 URL。
+            # 剪映渠道：上游要求公网 http(s):// 图片地址，本地图先走 upload-url。
             from generators.relay_upload import RelayUploadError, upload_image
             try:
                 urls = [upload_image(x) for x in refs]
@@ -527,26 +517,6 @@ class NewApiVideoGenerator:
                     "[中转] 剪映渠道参考图全部上传失败（图床不可用），已终止提交——"
                     "商户机器需配置图床或等待 relay 素材直传上线"
                 )
-        elif refs and asset_mode:
-            # 本地/公网图 → 公网 URL（TOS/CloudBase）→ /v3/assets → Active。
-            # 任何一张失败都终止：不能静默少图或降级成纯文生。
-            from generators.newapi_assets import NewApiAssetError, create_assets
-            try:
-                asset_refs = await create_assets(
-                    base, api_key, model_id, refs, cap=cap, label="ref",
-                    group_id=_asset_group_id(),
-                )
-            except NewApiAssetError as exc:
-                raise RuntimeError(f"[中转] 素材库准备失败：{exc}")
-            if not asset_refs:
-                raise RuntimeError("[中转] 素材库未返回可用参考图，已终止提交")
-            if len(asset_refs) == 1:
-                image_url = asset_refs[0]
-            else:
-                content_refs = asset_refs
-                image_url = asset_refs[0]
-            logger.info("[中转] 素材库模式 model=%s refs=%d assets=%s",
-                        model_id, len(asset_refs), [a[:36] for a in asset_refs])
         elif refs:
             # 标准模型参考图统一先走 upload-url，只把 file_url 放进请求，
             # 不再把本地图片转 Base64（体积 +33%，容易触发 413）。
@@ -665,7 +635,7 @@ class NewApiVideoGenerator:
         logger.info(
             "[中转] submit model=%s duration=%ds %dx%d ref=%d mode=%s bytes=%d prompt=%r",
             model_id, dur, w, h, ref_count,
-            "asset" if asset_mode else ref_mode, content_length, (prompt or "")[:60],
+            ref_mode, content_length, (prompt or "")[:60],
         )
 
         async with httpx.AsyncClient(timeout=_SUBMIT_TIMEOUT) as client:
@@ -719,13 +689,9 @@ class NewApiVideoGenerator:
                     on_task_id(task_id)
                 except Exception:
                     logger.warning("[中转] 持久化上游 task_id 失败", exc_info=True)
-            _asset_refs = list(content_refs)
-            if not _asset_refs and image_url.startswith("asset://"):
-                _asset_refs = [image_url]
             self.last_usage = {
                 "provider": "newapi", "model": model_id, "duration": dur,
-                "ref_mode": "asset" if asset_mode else ref_mode,
-                "asset_refs": _asset_refs,
+                "ref_mode": ref_mode,
             }
             logger.info("[中转] task_id=%s 开始轮询（最长 %d 分钟）",
                         task_id, _POLL_TIMEOUT_SEC // 60)

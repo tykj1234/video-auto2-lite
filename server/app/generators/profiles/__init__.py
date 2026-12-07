@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Lite 版生成器注册中心。
 
-首版只接入中转与 Seedance2 Profile；后续新增渠道时在这里注册。
+首版只注册中转 Profile；Seedance2 仅作为 NewApiProfile 的提示词基类保留，
+不再对外暴露直连生成器。
 """
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ from .newapi_profile import NewApiProfile
 
 
 def _register_all() -> None:
-    VideoGeneratorRegistry.register(Seedance2Profile())
     VideoGeneratorRegistry.register(NewApiProfile())
     VideoGeneratorRegistry.lock()
 

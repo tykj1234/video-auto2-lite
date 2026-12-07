@@ -7,12 +7,10 @@ Profile 与 Generator 共用这一张表：新增/调整模型只改这里，前
 模型 id 以网关公开 ``GET /api/pricing`` 的 ``model_name`` 为准（2026-11-12 实拉）：
   - doubao-seedance-2-0 / -mini / -2-5：字节 Seedance 中转渠道；
   - wan3.0-video / -prime：阿里万相 3.0；
-  - ``-jy`` 后缀：剪映渠道（base64 与 asset:// 均被上游拒绝——参考图走图床公网 URL，generator 专用分支）。
+  - ``-jy`` 后缀：剪映渠道（参考图只接受 upload-url 返回的公网地址）。
 
-``asset_mode`` / ``ref_image_cap`` 是素材库对齐字段（2026-11-13 实测）：
-  - 非 ``-jy``：``asset_mode=True``，走 ``/v3/assets`` → ``asset://``；
-    Seedance 家族 9 张、万相先 1 张；
-  - ``-jy``：``asset_mode=False``（不走素材库）——参考图由 generator 专用分支转图床公网 URL。
+``ref_image_cap`` 是单个模型的参考图上限：Seedance 家族 9 张，万相/可灵按实测上限；
+所有模型统一走 ``/v1/files/upload-url``，不再使用素材库 ``asset://``。
 
 ``durations`` / ``resolutions`` 是按同家族官方档位给的保守值；真实出片后按网关
 报错/结果回改（见 docs/plans/2026-11-13_中转API切换与素材库决策.md）。
@@ -22,11 +20,9 @@ from __future__ import annotations
 import re
 from typing import Dict, List, Optional
 
-# 内联模式（v1 image 字段）只放 1 张——官方 DTO 的 image 是单值。
-# 素材库模式（asset:// + v1 content[]）实测请求体可带多张，Seedance 家族按
-# 官方上限 9 张放行；实际出片能力待余额恢复后回归。
+# 单图模式上限 1 张；多图模式按模型上限，Seedance 家族官方上限 9 张。
 REF_IMAGE_CAP = 1
-ASSET_REF_IMAGE_CAP = 9
+MULTI_REF_IMAGE_CAP = 9
 
 # 参数风格：2026-11-19 起全量切 ark_content（/v2 文档格式）。
 # 中转站《参考图不生效-根因与修复指引》实测：/v1 扁平 DTO（prompt+width/height/image）
@@ -37,8 +33,7 @@ DEFAULT_PARAM_STYLE = "ark_content"
 
 MODEL_SPECS: Dict[str, Dict] = {
     # 2026-11-13 用户采纳的 9 个模型（硬编码，不再动态拉取）。
-    # 素材库对齐：非 -jy 渠道走 /v3/assets + asset://；-jy 为内联渠道（参考图走图床公网 URL）。
-    # Seedance 家族 9 张；MiniMax / 可灵 / 万相先保守 1 张，实测后再放开。
+    # 参考图统一走 upload-url；Seedance 家族 9 张，其余按实测上限逐步放开。
     "MiniMax-H3_10": {
         # 用户已在中转启用；与 MiniMax-H3 同能力，只保留这一个 H3 条目。
         "label": "MiniMax H3（10 渠道）",
@@ -47,7 +42,6 @@ MODEL_SPECS: Dict[str, Dict] = {
         "durations": [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
         "resolutions": ["768p", "480p"],
         "family": "minimax",
-        "asset_mode": True,
         "ref_image_cap": 9,
     },
     "doubao-seedance-2-0-aicc": {
@@ -55,24 +49,21 @@ MODEL_SPECS: Dict[str, Dict] = {
         "durations": [5, 10, 15],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
-        "asset_mode": True,
-        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+        "ref_image_cap": MULTI_REF_IMAGE_CAP,
     },
     "doubao-seedance-2-0-fast": {
         "label": "Seedance 2.0 Fast",
         "durations": [5, 10, 15],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
-        "asset_mode": True,
-        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+        "ref_image_cap": MULTI_REF_IMAGE_CAP,
     },
     "doubao-seedance-2-0-mini": {
         "label": "Seedance 2.0 Mini",
         "durations": [5, 10, 15],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
-        "asset_mode": True,
-        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+        "ref_image_cap": MULTI_REF_IMAGE_CAP,
     },
     "doubao-seedance-2-5": {
         "label": "Seedance 2.5",
@@ -81,26 +72,22 @@ MODEL_SPECS: Dict[str, Dict] = {
         "durations": [5, 10, 15, 20, 25, 30],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
-        "asset_mode": True,
-        "ref_image_cap": ASSET_REF_IMAGE_CAP,
+        "ref_image_cap": MULTI_REF_IMAGE_CAP,
     },
     "doubao-seedance-2-0-mini-jy": {
-        # 剪映渠道（2026-11-16 两次实测）：base64 内联与 asset:// 均被上游拒绝，
-        # 参考图唯一可行 = 图床公网 http(s) URL（generator 专用分支，不走素材库）。
+        # 剪映渠道：参考图只接受 upload-url 返回的公网 URL，不走内联/素材库。
         "label": "Seedance 2.0 Mini（内联渠道）",
         "durations": [5, 10, 15],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
-        "asset_mode": False,
         "ref_image_cap": 9,
     },
     "doubao-seedance-2-5-jy": {
-        # 剪映渠道同 mini-jy：base64 与 asset:// 均拒，参考图走图床公网 URL。
+        # 剪映渠道同 mini-jy：参考图走 upload-url 公网 URL。
         "label": "Seedance 2.5（内联渠道）",
         "durations": [5, 10, 15, 20, 25, 30],
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
-        "asset_mode": False,
         "ref_image_cap": 9,
     },
     "kling-4.0": {
@@ -109,7 +96,6 @@ MODEL_SPECS: Dict[str, Dict] = {
         "durations": [5, 10, 15, 20, 25, 30],
         "resolutions": ["720p", "1080p"],
         "family": "kling",
-        "asset_mode": True,
         "ref_image_cap": 10,
     },
     "wan3.0-video": {
@@ -118,7 +104,6 @@ MODEL_SPECS: Dict[str, Dict] = {
         "durations": [5, 10],
         "resolutions": ["480p", "720p", "1080p"],
         "family": "wan",
-        "asset_mode": True,
         "ref_image_cap": 10,
     },
     "wan3.0-video-prime": {
@@ -127,7 +112,6 @@ MODEL_SPECS: Dict[str, Dict] = {
         "durations": [5, 10],
         "resolutions": ["480p", "720p", "1080p"],
         "family": "wan",
-        "asset_mode": True,
         "ref_image_cap": 10,
     },
 }
@@ -225,15 +209,14 @@ def spec_for(model_id: str) -> Dict:
     设置页允许用 ``model_ids`` 覆盖模型列表（换自己的中转站时 id 可能不同）。
     覆盖项没有内置能力表，靠这里做前缀启发式，保证下拉仍可联动时长/分辨率。
 
-    素材库对齐规则（2026-11-13 实测）：
-    - ``-jy`` 后缀 = 内联渠道：不接 ``asset://``，多图走内联 content[]；
-    - 其余 Seedance / 万相等渠道：走 ``/v3/assets``，Seedance 家族按 9 张上限。
+    参考图上限规则：
+    - ``-jy`` 后缀 = 剪映内联渠道，保守按 1 张；
+    - 其余 Seedance / 万相等渠道按各自 ``ref_image_cap``，Seedance 家族 9 张。
     """
     m = (model_id or "").strip()
     if m in MODEL_SPECS:
         spec = dict(MODEL_SPECS[m])
         spec.setdefault("param_style", DEFAULT_PARAM_STYLE)
-        spec.setdefault("asset_mode", True)
         spec.setdefault("ref_image_cap", REF_IMAGE_CAP)
         return spec
     low = m.lower()
@@ -264,17 +247,13 @@ def spec_for(model_id: str) -> Dict:
         # 上游渠道 / new-api 渠道只提供 /v1/video/generations 扁平接口。
         base["param_style"] = "newapi_flat"
         base["submit_path"] = "/v1/video/generations"
-        base["asset_mode"] = False
     if is_jy:
-        # 内联渠道：浏览器自动化/专用通道自己处理参考图，不走素材库。
-        base["asset_mode"] = False
+        # 剪映内联渠道：参考图只接受公网 URL，未知模型保守按 1 张。
         base["ref_image_cap"] = REF_IMAGE_CAP
         base["label"] = f"{m}（内联渠道）"
     else:
-        base.setdefault("asset_mode", True)
-        # 素材库渠道走 ASSET_REF_IMAGE_CAP（9），与内置 Seedance/万相/可灵一致；
-        # 旧代码用 REF_IMAGE_CAP（1）导致设置页自定义模型 ID 后参考图只剩 1 张。
-        base.setdefault("ref_image_cap", ASSET_REF_IMAGE_CAP)
+        # 与内置 Seedance/万相/可灵一致；避免自定义模型 ID 后参考图只剩 1 张。
+        base.setdefault("ref_image_cap", MULTI_REF_IMAGE_CAP)
     return base
 
 
@@ -315,8 +294,6 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             "durations": durations,
             "resolutions": resolutions,
             "ref_image_cap": int(spec.get("ref_image_cap") or REF_IMAGE_CAP),
-            # 前端可据此提示「素材库 / 内联」；不认识的字段会被忽略，不影响旧前端。
-            "asset_mode": bool(spec.get("asset_mode", True)),
             "supports_ref_video": supports_video,
             "ref_video_cap": 5 if supports_video else 0,
             "supports_ref_audio": supports_audio,

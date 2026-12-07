@@ -148,3 +148,22 @@ def test_megaai_v1_flat_with_reference_image(monkeypatch, tmp_path):
     assert "content" not in payload
     assert "width" not in payload
     assert output.data == b"mega-video"
+
+
+def test_local_image_uses_upload_url_not_base64(monkeypatch, tmp_path):
+    from generators import newapi_generator
+    from generators import relay_upload
+
+    uploaded = []
+
+    def fake_upload(path):
+        uploaded.append(path)
+        return "https://files.example/ref.png"
+
+    monkeypatch.setattr(relay_upload, "upload_image", fake_upload)
+    image = tmp_path / "ref.png"
+    image.write_bytes(b"fake-image")
+
+    assert newapi_generator._to_image_url(str(image)) == "https://files.example/ref.png"
+    assert uploaded == [str(image)]
+    assert newapi_generator._to_image_url("data:image/png;base64,AAAA") == ""
