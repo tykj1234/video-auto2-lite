@@ -20,9 +20,9 @@
 
 - 公开仓库：`https://gitee.com/xuanju-residence/video2`
 - 更新源：`https://gitee.com/xuanju-residence/video2/raw/master/`
-- 发行版：`v0.1.28`
-- 安装包：`VideoAuto2-0.1.28-x64-setup.exe`
-- 安装包 SHA-512：`sJIZKpi4h8B+7paJNmPX+qHTPGQdnIPSnpaAX8v2L31W89HDii2Fj9lQ0eJdffmSwHrB20wTUiClLiqiX52fhg==`
+- 发行版：`v0.1.29`
+- 安装包：`VideoAuto2-0.1.29-x64-setup.exe`
+- 安装包 SHA-512：`2Dm3zhTosY0Y0xSJIlEfldQGoccYPkpGhpQ+QW2QS3z+J4ysDWOKnNQxbR8wpXIbO6DE1sXueph3YQOm8PAxsw==`
 - 本地维护副本：`D:\自动化任务\video2\.tools\gitee-video2`
 - 访问令牌：`D:\自动化任务\video2\.tools\gitee-token.txt`（已被 `.tools/` 忽略，禁止提交）
 
@@ -32,13 +32,13 @@
 - 下载会跳转到 Gitee CDN，带临时 token；
 - 本机实测约 2.0 MB/s，98MB 安装包约 47 秒；
 - Gitee 没有 GitHub 的 `releases/latest/download/` 路由，不能直接把发行版目录当静态源；
-- 0.1.20 客户端实测：探测到 Gitee 源（699ms），识别 0.1.21，下载完成并通过 SHA-512 校验；0.1.22–0.1.28 已按同一流程发布。
+- 0.1.20 客户端实测：探测到 Gitee 源（699ms），识别 0.1.21，下载完成并通过 SHA-512 校验；0.1.22–0.1.29 已按同一流程发布。
 
 ## 发布结构
 
 由于没有 `latest/download`，采用“稳定 `latest.yml` + 版本化安装包”：
 
-1. 安装包上传到 Gitee 发行版附件，标签使用版本号，例如 `v0.1.28`；
+1. 安装包上传到 Gitee 发行版附件，标签使用版本号，例如 `v0.1.29`；
 2. 仓库根目录维护 `latest.yml`，安装包地址写 Gitee 发行版的完整 URL；
 3. 客户端更新源使用仓库 raw 目录：
 
@@ -51,14 +51,14 @@ https://gitee.com/xuanju-residence/video2/raw/master/
 当前 `latest.yml`：
 
 ```yaml
-version: 0.1.28
+version: 0.1.29
 files:
-  - url: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.28/VideoAuto2-0.1.28-x64-setup.exe
-    sha512: sJIZKpi4h8B+7paJNmPX+qHTPGQdnIPSnpaAX8v2L31W89HDii2Fj9lQ0eJdffmSwHrB20wTUiClLiqiX52fhg==
-    size: 98199159
-path: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.28/VideoAuto2-0.1.28-x64-setup.exe
-sha512: sJIZKpi4h8B+7paJNmPX+qHTPGQdnIPSnpaAX8v2L31W89HDii2Fj9lQ0eJdffmSwHrB20wTUiClLiqiX52fhg==
-releaseDate: '2026-12-07T12:36:14.767Z'
+  - url: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.29/VideoAuto2-0.1.29-x64-setup.exe
+    sha512: 2Dm3zhTosY0Y0xSJIlEfldQGoccYPkpGhpQ+QW2QS3z+J4ysDWOKnNQxbR8wpXIbO6DE1sXueph3YQOm8PAxsw==
+    size: 98199272
+path: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.29/VideoAuto2-0.1.29-x64-setup.exe
+sha512: 2Dm3zhTosY0Y0xSJIlEfldQGoccYPkpGhpQ+QW2QS3z+J4ysDWOKnNQxbR8wpXIbO6DE1sXueph3YQOm8PAxsw==
+releaseDate: '2026-12-07T14:50:28.279Z'
 ```
 
 客户端内置源：

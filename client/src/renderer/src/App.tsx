@@ -99,11 +99,22 @@ function modelStatsText(stats: ModelInfo['stats'] | undefined) {
   return `成功率 ${percent}%${suffix}${latency}`
 }
 
+function modelPriceLabel(pricing: ModelPricing | null | undefined, resolution: string) {
+  if (!pricing) return ''
+  if (pricing.mode === 'per_second') {
+    const unit = pricing.by_resolution?.[resolution] ?? pricing.amount ?? 0
+    return `${cny(unit)}/秒`
+  }
+  if (pricing.mode === 'per_request') return `${cny(pricing.amount || 0)}/次`
+  if (pricing.estimate_5s) return `约${cny(pricing.estimate_5s)}/5秒`
+  return `${cny(pricing.price_1k || 0)}/1K Token`
+}
+
 function priceDetail(pricing: ModelPricing | null | undefined, duration: number, resolution: string) {
   if (!pricing) return ''
   if (pricing.mode === 'per_second') {
     const unit = pricing.by_resolution?.[resolution] ?? pricing.amount ?? 0
-    return `按秒计价：${cny(unit)}/秒，当前 ${duration} 秒约 ${cny(unit * duration)}`
+    return `按秒计价（${resolution}）：${cny(unit)}/秒，当前 ${duration} 秒约 ${cny(unit * duration)}`
   }
   if (pricing.mode === 'per_request') {
     return `按次计价：${cny(pricing.amount || 0)}/次`
@@ -304,7 +315,7 @@ function CreatePage() {
             }}>
               {generator?.models.map((item) => (
                 <option key={item.value} value={item.value}>
-                  {item.label}{item.pricing ? ` · ${item.pricing.label}` : ' · 价格未收录'}
+                  {item.label}{item.pricing ? ` · ${modelPriceLabel(item.pricing, resolution)}` : ' · 价格未收录'}
                 </option>
               ))}
             </select>
