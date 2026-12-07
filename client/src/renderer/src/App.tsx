@@ -134,6 +134,13 @@ function CreatePage() {
   const modelInfo = generator?.models.find((item) => item.value === model)
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
+  const durationOptions = modelInfo?.durations?.length
+    ? modelInfo.durations
+    : generator?.duration_steps || generator?.durations || [5, 10, 15]
+  const durationIndex = durationOptions.reduce(
+    (best, value, index) => Math.abs(value - duration) < Math.abs(durationOptions[best] - duration) ? index : best,
+    0,
+  )
 
   async function loadGenerators() {
     try {
@@ -317,14 +324,22 @@ function CreatePage() {
           <div className="field-row">
             <label className="field">
               <span>时长</span>
-              <select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>
-                {(modelInfo?.durations?.length
-                  ? modelInfo.durations
-                  : generator?.duration_steps || generator?.durations || [5, 10, 15]
-                ).map((value) => (
-                  <option key={value} value={value}>{value} 秒</option>
-                ))}
-              </select>
+              <div className="duration-slider">
+                <div className="duration-value"><strong>{duration}</strong><span>秒</span></div>
+                <input
+                  type="range"
+                  min={0}
+                  max={Math.max(0, durationOptions.length - 1)}
+                  step={1}
+                  value={durationIndex}
+                  onChange={(event) => setDuration(durationOptions[Number(event.target.value)] || duration)}
+                  disabled={busy || durationOptions.length <= 1}
+                />
+                <div className="duration-range-labels">
+                  <span>{durationOptions[0]} 秒</span>
+                  <span>{durationOptions[durationOptions.length - 1]} 秒</span>
+                </div>
+              </div>
             </label>
             <label className="field">
               <span>画面比例</span>

@@ -263,3 +263,14 @@ textarea { resize: vertical; line-height: 1.7; }
 }
 .provider-actions { display: flex; gap: 8px; flex: 0 0 auto; }
 .provider-empty { padding: 24px; }
+
+.duration-slider { display: flex; flex-direction: column; gap: 7px; }
+.duration-value { display: flex; align-items: baseline; gap: 5px; }
+.duration-value strong { font-size: 26px; line-height: 1; color: #eef2ff; }
+.duration-value span { color: #8e9ab2; font-size: 12px; }
+.duration-slider input[type='range'] {
+  width: 100%; padding: 0; margin: 0; height: 22px; border: 0; background: transparent;
+  accent-color: #647dff; cursor: pointer;
+}
+.duration-slider input[type='range']:disabled { cursor: default; opacity: 0.55; }
+.duration-range-labels { display: flex; justify-content: space-between; color: #69758d; font-size: 11px; }
