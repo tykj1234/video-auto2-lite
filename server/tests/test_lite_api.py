@@ -381,6 +381,14 @@ def test_dynamic_catalog_pricing_is_preferred():
                     "estimated": False,
                 },
                 "capabilities": {"ref_video_cap": 0, "ref_audio_cap": 3},
+                "stats": {
+                    "success_rate": 0.951,
+                    "sample_count": None,
+                    "avg_latency_sec": 402.4,
+                    "window_hours": 12,
+                    "source": "upstream",
+                    "updated_at": "2026-12-07T15:41:23+08:00",
+                },
             }
         ],
         "catalog": {"schema_version": "1", "updated_at": "2026-12-07T00:00:00+08:00"},
@@ -388,6 +396,7 @@ def test_dynamic_catalog_pricing_is_preferred():
     models = _extract_models(payload)
     assert models[0]["display_name"] == "上游动态名称"
     assert models[0]["pricing"]["amount"] == 0.99
+    assert models[0]["stats"]["success_rate"] == 0.951
 
     ui = ui_models(
         ["doubao-seedance-2-0-mini"],
@@ -396,3 +405,4 @@ def test_dynamic_catalog_pricing_is_preferred():
     assert ui[0]["label"] == "上游动态名称"
     assert ui[0]["pricing"]["amount"] == 0.99
     assert ui[0]["pricing"]["label"] == "¥0.99/秒"
+    assert ui[0]["stats"]["avg_latency_sec"] == 402.4

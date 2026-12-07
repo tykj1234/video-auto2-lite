@@ -23,6 +23,19 @@ export interface ModelInfo {
   supports_ref_audio?: boolean
   ref_audio_cap?: number
   pricing?: ModelPricing | null
+  status?: string
+  stats?: {
+    success?: number
+    failure?: number
+    total?: number
+    sample_count?: number | null
+    success_rate?: number | null
+    window?: string
+    window_hours?: number
+    avg_latency_sec?: number | null
+    source?: string
+    updated_at?: string
+  } | null
 }
 
 export interface GeneratorInfo {
@@ -131,11 +144,16 @@ export interface RelayModel {
   is_video: boolean
   pricing?: ModelPricing | null
   stats?: {
-    success: number
-    failure: number
-    total: number
-    success_rate: number
-    window: string
+    success?: number
+    failure?: number
+    total?: number
+    sample_count?: number | null
+    success_rate?: number | null
+    window?: string
+    window_hours?: number
+    avg_latency_sec?: number | null
+    source?: string
+    updated_at?: string
   } | null
 }
 

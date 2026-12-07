@@ -70,7 +70,7 @@ def _extract_models(payload) -> list[dict]:
         if isinstance(row, str):
             model_id, owned_by = row.strip(), ""
             display_name, status = "", ""
-            pricing = capabilities = None
+            pricing = capabilities = stats = None
         elif isinstance(row, dict):
             model_id = str(
                 row.get("id") or row.get("model_name") or row.get("name") or ""
@@ -82,6 +82,7 @@ def _extract_models(payload) -> list[dict]:
             capabilities = (
                 row.get("capabilities") if isinstance(row.get("capabilities"), dict) else None
             )
+            stats = row.get("stats") if isinstance(row.get("stats"), dict) else None
         else:
             continue
         if not model_id:
@@ -97,6 +98,7 @@ def _extract_models(payload) -> list[dict]:
                 "status": status,
                 "pricing": pricing,
                 "capabilities": capabilities,
+                "stats": stats,
             }
         )
     # 同一模型可能来自多个渠道，仍按 id 去重。

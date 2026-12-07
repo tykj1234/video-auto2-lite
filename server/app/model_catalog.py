@@ -71,6 +71,7 @@ def save_catalog_result(base_url: str, api_key: str, result: dict) -> None:
             "status": item.get("status") or "",
             "pricing": item.get("pricing") if isinstance(item.get("pricing"), dict) else None,
             "capabilities": item.get("capabilities") if isinstance(item.get("capabilities"), dict) else None,
+            "stats": item.get("stats") if isinstance(item.get("stats"), dict) else None,
         }
     entry = {
         "base_url": str(base_url or "").rstrip("/"),

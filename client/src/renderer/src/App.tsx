@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type {
   ClientSettings,
   GeneratorInfo,
+  ModelInfo,
   ModelPricing,
   ProviderProfile,
   ReferenceImage,
@@ -86,6 +87,16 @@ async function createVideoThumbnail(bytes: ArrayBuffer): Promise<string> {
     video.load()
     URL.revokeObjectURL(url)
   }
+}
+
+function modelStatsText(stats: ModelInfo['stats'] | undefined) {
+  if (!stats || stats.success_rate == null) return '成功率暂无'
+  const percent = Math.round(stats.success_rate * 1000) / 10
+  const samples = stats.total ?? stats.sample_count
+  const suffix = samples ? `（${samples} 条）`
+    : stats.window_hours ? `（近 ${stats.window_hours} 小时）` : ''
+  const latency = stats.avg_latency_sec ? ` · 平均 ${Math.round(stats.avg_latency_sec)} 秒` : ''
+  return `成功率 ${percent}%${suffix}${latency}`
 }
 
 function priceDetail(pricing: ModelPricing | null | undefined, duration: number, resolution: string) {
@@ -298,6 +309,9 @@ function CreatePage() {
           )}
           {modelInfo?.pricing && (
             <div className="price-hint">{priceDetail(modelInfo.pricing, duration, resolution)}</div>
+          )}
+          {modelInfo?.stats?.success_rate != null && (
+            <div className="path-hint">{modelStatsText(modelInfo.stats)}</div>
           )}
 
           <div className="field-row">
@@ -1123,9 +1137,7 @@ function SettingsPage() {
                       <small>
                         {item.pricing?.label ? `参考价 ${item.pricing.label}` : '价格未知'}
                         {' · '}
-                        {item.stats
-                          ? `成功率 ${Math.round(item.stats.success_rate * 100)}%（${item.stats.total} 条）`
-                          : '成功率暂无'}
+                        {modelStatsText(item.stats)}
                       </small>
                     </div>
                   </label>

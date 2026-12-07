@@ -309,5 +309,6 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             "ref_audio_cap": REF_AUDIO_CAP if supports_audio else 0,
             "pricing": dynamic_pricing if isinstance(dynamic_pricing, dict) else pricing_for(mid, resolutions[0], durations[0]),
             "status": dynamic.get("status") or "",
+            "stats": dynamic.get("stats") if isinstance(dynamic.get("stats"), dict) else None,
         })
     return out

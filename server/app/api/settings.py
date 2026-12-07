@@ -100,7 +100,8 @@ async def _synced_models(base_url: str, api_key: str, capabilities: dict) -> dic
                 if capabilities.get("pricing") == "local"
                 else None
             )
-        item["stats"] = stats.get(item["id"])
+        if not item.get("stats"):
+            item["stats"] = stats.get(item["id"])
     return result
 
 
