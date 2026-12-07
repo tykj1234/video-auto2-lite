@@ -265,10 +265,10 @@ cd D:\自动化任务\video2\server\app
 - 应用自身在窗口创建前崩溃时无法自回滚，仍需手动重装旧版。
 - 创作页提交后不再自动跳转任务页，可以直接继续提交下一条任务。
 - 参考视频/音频已接入上传、任务和生成请求；Seedance 2.0/2.5 与 MiniMax H3 支持参考音频，音频要求 WAV/MP3、2–15 秒、合计 ≤15 秒且搭配参考图。
-- 模型下拉显示 `¥/秒`、`¥/次` 或 Token 估算价格；未知模型不显示价格。
+- 模型下拉显示 `¥/秒`、`¥/次` 或 Token 估算价格；上游 /v1/models 提供动态价格时优先使用，30 分钟缓存，未知模型显示“价格未收录”。
 - 真实中转 Key 已用于 5 秒生成：`doubao-seedance-2-0-mini-jy`，任务 `vt_e11d06921ed94faa90525acfebc87e4e`，输出约 4.8MB。
 - 多源更新已本机实测：镜像选择、更新发现、全量下载、SHA-512 校验、静默安装、内置后端启动均通过。
-- Windows NSIS 安装包构建通过，当前产物约 98MB，位于 `client/dist/VideoAuto2-0.1.24-x64-setup.exe`。
+- Windows NSIS 安装包构建通过，当前产物约 98MB，位于 `client/dist/VideoAuto2-0.1.25-x64-setup.exe`。
 - 当前本地构建使用 `win.signAndEditExecutable=false`，用于避开无管理员权限环境下的 winCodeSign 符号链接问题；正式发布必须配置代码签名并改回 `true`。
 
 ## 下一步

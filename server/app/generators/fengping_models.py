@@ -20,7 +20,7 @@ Profile 与 Generator 共用这一张表：新增/调整模型只改这里，前
 from __future__ import annotations
 
 import re
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 # 内联模式（v1 image 字段）只放 1 张——官方 DTO 的 image 是单值。
 # 素材库模式（asset:// + v1 content[]）实测请求体可带多张，Seedance 家族按
@@ -272,28 +272,32 @@ def spec_for(model_id: str) -> Dict:
     return base
 
 
-def ui_models(model_ids: List[str] = None) -> List[Dict]:
+def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = None) -> List[Dict]:
     """生成前端 ``models[]`` 项（与 VideoGeneratorProfile.describe() 同形）。
 
-    只使用用户同步并保存的模型；未同步时返回空列表，避免把开发期内置表
-    误当成当前中转真实可用的模型。``MODEL_SPECS`` 仅用于能力/价格兜底。
+    优先使用上游 /v1/models 返回的动态价格和显示名；没有动态数据时回退
+    本地 MODEL_SPECS / PRICES。动态 capabilities 暂不覆盖生成校验，
+    避免上游放行但生成器尚未适配时放出不支持的参考素材入口。
     """
     ids = [str(x).strip() for x in (model_ids or []) if str(x).strip()]
     ids = [x for x in ids if is_video_model(x)]
     if not ids:
         return []
     from generators.ref_video import FENGPING_REF_VIDEO_MODELS
+    catalog = catalog or {}
     out: List[Dict] = []
     for mid in ids:
         from model_pricing import pricing_for
         spec = spec_for(mid)
+        dynamic = catalog.get(mid) or {}
         resolutions = list(spec.get("resolutions") or ["720p"])
         durations = list(spec.get("durations") or [5, 10])
         supports_video = mid in FENGPING_REF_VIDEO_MODELS
         supports_audio = mid in REF_AUDIO_MODELS
+        dynamic_pricing = dynamic.get("pricing")
         out.append({
             "value": mid,
-            "label": spec.get("label") or mid,
+            "label": str(dynamic.get("display_name") or spec.get("label") or mid),
             "durations": durations,
             "resolutions": resolutions,
             "ref_image_cap": int(spec.get("ref_image_cap") or REF_IMAGE_CAP),
@@ -303,6 +307,7 @@ def ui_models(model_ids: List[str] = None) -> List[Dict]:
             "ref_video_cap": 5 if supports_video else 0,
             "supports_ref_audio": supports_audio,
             "ref_audio_cap": REF_AUDIO_CAP if supports_audio else 0,
-            "pricing": pricing_for(mid, resolutions[0], durations[0]),
+            "pricing": dynamic_pricing if isinstance(dynamic_pricing, dict) else pricing_for(mid, resolutions[0], durations[0]),
+            "status": dynamic.get("status") or "",
         })
     return out

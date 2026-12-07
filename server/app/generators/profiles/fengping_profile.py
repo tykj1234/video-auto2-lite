@@ -62,9 +62,10 @@ class FengpingProfile(Seedance2Profile):
 
     @property
     def models(self) -> List[Dict]:
-        """优先使用客户端同步/保存的模型；为空时回落到内置模型表。"""
+        """使用客户端保存的模型，并合并上游 /v1/models 的动态价格。"""
         from relay_config import get_model_ids
-        return ui_models(get_model_ids())
+        from model_catalog import models_for_active
+        return ui_models(get_model_ids(), models_for_active())
 
     def ref_cap_for(self, model: str = "") -> int:
         """按模型取参考图上限；模型不在当前下拉（model_ids 覆盖）时用内置表兜底。

@@ -2,6 +2,7 @@
 """video2 Lite API 入口。"""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import time
@@ -14,6 +15,7 @@ from fastapi.responses import JSONResponse
 from api import models, settings as settings_api, uploads, videos
 from config import settings
 from logging_setup import LOG_FILE, configure_logging
+from model_catalog import load_catalog_cache, refresh_active_catalog
 from relay_config import load_runtime_relay_config
 from storage.database import init_db, recover_stale_tasks
 from services.task_worker import start_worker, stop_worker
@@ -22,17 +24,31 @@ configure_logging()
 logger = logging.getLogger("video2.api")
 
 
+async def _catalog_refresh_loop():
+    while True:
+        try:
+            await refresh_active_catalog()
+        except Exception:
+            logger.exception("model catalog refresh failed")
+        await asyncio.sleep(30 * 60)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     load_runtime_relay_config()
+    load_catalog_cache()
     init_db()
     recovered = recover_stale_tasks()
     if recovered:
         logger.warning("recovered stale running tasks count=%s", recovered)
     start_worker()
+    refresh_task = asyncio.create_task(_catalog_refresh_loop())
     logger.info("service startup version=0.1.0 log_file=%s", LOG_FILE)
-    yield
-    stop_worker()
+    try:
+        yield
+    finally:
+        refresh_task.cancel()
+        stop_worker()
 
 
 app = FastAPI(title="VideoAuto2 Lite API", version="0.1.0", lifespan=lifespan)

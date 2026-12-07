@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.auth import require_access_token
 from generators.fengping_models import spec_for
+from model_catalog import save_catalog_result
 from model_pricing import pricing_for
 from relay_client import (
     RelayClientError,
@@ -93,11 +94,12 @@ async def _synced_models(base_url: str, api_key: str, capabilities: dict) -> dic
         spec = spec_for(item["id"])
         resolutions = list(spec.get("resolutions") or ["720p"])
         durations = list(spec.get("durations") or [5, 10])
-        item["pricing"] = (
-            pricing_for(item["id"], resolutions[0], durations[0])
-            if capabilities.get("pricing") == "local"
-            else None
-        )
+        if not item.get("pricing"):
+            item["pricing"] = (
+                pricing_for(item["id"], resolutions[0], durations[0])
+                if capabilities.get("pricing") == "local"
+                else None
+            )
         item["stats"] = stats.get(item["id"])
     return result
 
@@ -222,6 +224,7 @@ async def test_provider(provider_id: str, body: ProviderTestRequest):
             profile["api_key"],
         )
         result = await fetch_models(base, key)
+        save_catalog_result(base, key, result)
     except (RelayClientError, ValueError) as exc:
         logger.warning("provider test failed id=%s error=%s", provider_id, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -247,6 +250,7 @@ async def sync_provider_models(provider_id: str, body: ProviderModelsRequest):
     capabilities = capabilities_for_type(profile["provider_type"])
     try:
         result = await _synced_models(profile["base_url"], profile["api_key"], capabilities)
+        save_catalog_result(profile["base_url"], profile["api_key"], result)
     except RelayClientError as exc:
         logger.warning("provider model sync failed id=%s error=%s", provider_id, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -281,6 +285,7 @@ async def test_relay(body: RelayTestRequest):
             body.base_url or get_base_url(), body.api_key, get_api_key()
         )
         result = await fetch_models(base, key)
+        save_catalog_result(base, key, result)
     except RelayClientError as exc:
         logger.warning("relay test failed base=%s error=%s", body.base_url or get_base_url(), exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -302,6 +307,7 @@ async def sync_relay_models(body: RelayModelsRequest):
         raise HTTPException(status_code=400, detail="请先保存中转 API Key")
     try:
         result = await _synced_models(base, key, get_capabilities())
+        save_catalog_result(base, key, result)
     except RelayClientError as exc:
         logger.warning("relay model sync failed base=%s error=%s", base, exc)
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -357,3 +357,42 @@ def test_multi_provider_profiles():
         assert cleared.status_code == 200, cleared.text
         assert len(cleared.json()["providers"]) == initial_count
         assert cleared.json()["active_provider_id"] == initial_active
+
+
+def test_dynamic_catalog_pricing_is_preferred():
+    from generators.fengping_models import ui_models
+    from relay_client import _extract_models
+
+    payload = {
+        "data": [
+            {
+                "id": "doubao-seedance-2-0-mini",
+                "owned_by": "api-relay",
+                "display_name": "上游动态名称",
+                "status": "active",
+                "pricing": {
+                    "mode": "per_second",
+                    "currency": "CNY",
+                    "unit": "秒",
+                    "amount": 0.99,
+                    "by_resolution": {"720p": 0.99},
+                    "estimate": 4.95,
+                    "label": "¥0.99/秒",
+                    "estimated": False,
+                },
+                "capabilities": {"ref_video_cap": 0, "ref_audio_cap": 3},
+            }
+        ],
+        "catalog": {"schema_version": "1", "updated_at": "2026-12-07T00:00:00+08:00"},
+    }
+    models = _extract_models(payload)
+    assert models[0]["display_name"] == "上游动态名称"
+    assert models[0]["pricing"]["amount"] == 0.99
+
+    ui = ui_models(
+        ["doubao-seedance-2-0-mini"],
+        {"doubao-seedance-2-0-mini": models[0]},
+    )
+    assert ui[0]["label"] == "上游动态名称"
+    assert ui[0]["pricing"]["amount"] == 0.99
+    assert ui[0]["pricing"]["label"] == "¥0.99/秒"

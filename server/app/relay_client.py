@@ -69,11 +69,19 @@ def _extract_models(payload) -> list[dict]:
     for row in rows:
         if isinstance(row, str):
             model_id, owned_by = row.strip(), ""
+            display_name, status = "", ""
+            pricing = capabilities = None
         elif isinstance(row, dict):
             model_id = str(
                 row.get("id") or row.get("model_name") or row.get("name") or ""
             ).strip()
             owned_by = str(row.get("owned_by") or row.get("provider") or "").strip()
+            display_name = str(row.get("display_name") or "").strip()
+            status = str(row.get("status") or "").strip()
+            pricing = row.get("pricing") if isinstance(row.get("pricing"), dict) else None
+            capabilities = (
+                row.get("capabilities") if isinstance(row.get("capabilities"), dict) else None
+            )
         else:
             continue
         if not model_id:
@@ -85,6 +93,10 @@ def _extract_models(payload) -> list[dict]:
                 "is_video": is_gateway_video_model(
                     model_id, owned_by, include_channels=True
                 ),
+                "display_name": display_name,
+                "status": status,
+                "pricing": pricing,
+                "capabilities": capabilities,
             }
         )
     # 同一模型可能来自多个渠道，仍按 id 去重。
@@ -130,6 +142,7 @@ async def fetch_models(base_url: str, api_key: str) -> dict:
 
     models = _extract_models(payload)
     video_models = [item for item in models if item["is_video"]]
+    catalog = payload.get("catalog") if isinstance(payload, dict) else None
     return {
         "ok": True,
         "base_url": base,
@@ -138,6 +151,7 @@ async def fetch_models(base_url: str, api_key: str) -> dict:
         "video_model_count": len(video_models),
         "models": models,
         "video_models": video_models,
+        "catalog": catalog if isinstance(catalog, dict) else {},
     }
 
 
