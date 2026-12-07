@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
 from api.auth import require_access_token
+from image_compress import HARD_IMAGE_BYTES, ImageCompressError, compress_image_bytes
 from paths import UPLOADS_DIR
 from storage.database import (
     create_audio_reference,
@@ -33,6 +34,7 @@ _VIDEO_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime"}
 _AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav"}
 
 _IMAGE_MAX = 10 * 1024 * 1024
+_IMAGE_HARD_MAX = HARD_IMAGE_BYTES
 _VIDEO_MAX = 50 * 1024 * 1024
 _AUDIO_MAX = 15 * 1024 * 1024
 
@@ -86,18 +88,52 @@ async def _save(
     }
 
 
+async def _save_image(file: UploadFile) -> dict:
+    suffix = Path(file.filename or "").suffix.lower()
+    content_type = _IMAGE_TYPES.get(suffix)
+    if not content_type:
+        raise HTTPException(status_code=400, detail="仅支持 jpg/jpeg/png/webp/bmp/gif/tif/tiff")
+    data = await file.read(_IMAGE_HARD_MAX + 1)
+    if len(data) > _IMAGE_HARD_MAX:
+        raise HTTPException(status_code=400, detail="图片超过 100MB，请先缩小尺寸后再上传")
+    if not data:
+        raise HTTPException(status_code=400, detail="上传文件为空")
+
+    original_size = len(data)
+    compressed = False
+    final_data = data
+    final_suffix = suffix
+    final_type = content_type
+    if original_size > _IMAGE_MAX:
+        try:
+            final_data, final_suffix, final_type = compress_image_bytes(data, file.filename or "")
+        except ImageCompressError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        compressed = True
+
+    media_id = f"ref_{uuid.uuid4().hex}"
+    path = UPLOADS_DIR / f"{media_id}{final_suffix}"
+    path.write_bytes(final_data)
+    _create_image(
+        filename=file.filename or path.name,
+        path=str(path),
+        content_type=final_type,
+        size=len(final_data),
+        media_id=media_id,
+    )
+    result = {
+        "reference_id": media_id,
+        "filename": file.filename or path.name,
+        "size": len(final_data),
+    }
+    if compressed:
+        result.update({"compressed": True, "original_size": original_size})
+    return result
+
+
 @router.post("/reference-images", dependencies=[Depends(require_access_token)])
 async def upload_reference_image(file: UploadFile = File(...)):
-    return JSONResponse(
-        await _save(
-            file,
-            types=_IMAGE_TYPES,
-            max_bytes=_IMAGE_MAX,
-            prefix="ref",
-            error_text="仅支持 jpg/jpeg/png/webp/bmp/gif",
-            create=_create_image,
-        )
-    )
+    return JSONResponse(await _save_image(file))
 
 
 @router.post("/reference-videos", dependencies=[Depends(require_access_token)])

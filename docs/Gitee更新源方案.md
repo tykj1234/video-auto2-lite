@@ -20,9 +20,9 @@
 
 - 公开仓库：`https://gitee.com/xuanju-residence/video2`
 - 更新源：`https://gitee.com/xuanju-residence/video2/raw/master/`
-- 发行版：`v0.1.33`
-- 安装包：`VideoAuto2-0.1.33-x64-setup.exe`
-- 安装包 SHA-512：`SnLY91nrvVIJAF8SMitS6bevtmPST3m7Z/A3YMVBhFLorH15cizcKseJgouxI+hFBs/3MLYtkjpEm3KvhrEzhQ==`
+- 发行版：`v0.1.34`
+- 安装包：`VideoAuto2-0.1.34-x64-setup.exe`
+- 安装包 SHA-512：`gL13fulcc3rJeaVZjxtE2KRqFrGuLVIYO8QoVt01IYGe9qHg6SnILdjfGcSmE30i3ptFXTkOoJiJ8+qY8PaGtw==`
 - 本地维护副本：`D:\自动化任务\video2\.tools\gitee-video2`
 - 访问令牌：`D:\自动化任务\video2\.tools\gitee-token.txt`（已被 `.tools/` 忽略，禁止提交）
 
@@ -32,13 +32,13 @@
 - 下载会跳转到 Gitee CDN，带临时 token；
 - 本机实测约 2.0 MB/s，98MB 安装包约 47 秒；
 - Gitee 没有 GitHub 的 `releases/latest/download/` 路由，不能直接把发行版目录当静态源；
-- 0.1.20 客户端实测：探测到 Gitee 源（699ms），识别 0.1.21，下载完成并通过 SHA-512 校验；0.1.22–0.1.33 已按同一流程发布。Gitee 只保留最近 2 个版本。
+- 0.1.20 客户端实测：探测到 Gitee 源（699ms），识别 0.1.21，下载完成并通过 SHA-512 校验；0.1.22–0.1.34 已按同一流程发布。Gitee 只保留最近 2 个版本。
 
 ## 发布结构
 
 由于没有 `latest/download`，采用“稳定 `latest.yml` + 版本化安装包”：
 
-1. 安装包上传到 Gitee 发行版附件，标签使用版本号，例如 `v0.1.33`；
+1. 安装包上传到 Gitee 发行版附件，标签使用版本号，例如 `v0.1.34`；
 2. 仓库根目录维护 `latest.yml`，安装包地址写 Gitee 发行版的完整 URL；
 3. 客户端更新源使用仓库 raw 目录：
 
@@ -51,14 +51,14 @@ https://gitee.com/xuanju-residence/video2/raw/master/
 当前 `latest.yml`：
 
 ```yaml
-version: 0.1.33
+version: 0.1.34
 files:
-  - url: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.33/VideoAuto2-0.1.33-x64-setup.exe
-    sha512: SnLY91nrvVIJAF8SMitS6bevtmPST3m7Z/A3YMVBhFLorH15cizcKseJgouxI+hFBs/3MLYtkjpEm3KvhrEzhQ==
-    size: 98203146
-path: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.33/VideoAuto2-0.1.33-x64-setup.exe
-sha512: SnLY91nrvVIJAF8SMitS6bevtmPST3m7Z/A3YMVBhFLorH15cizcKseJgouxI+hFBs/3MLYtkjpEm3KvhrEzhQ==
-releaseDate: '2026-12-07T17:39:00.779Z'
+  - url: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.34/VideoAuto2-0.1.34-x64-setup.exe
+    sha512: gL13fulcc3rJeaVZjxtE2KRqFrGuLVIYO8QoVt01IYGe9qHg6SnILdjfGcSmE30i3ptFXTkOoJiJ8+qY8PaGtw==
+    size: 98207270
+path: https://gitee.com/xuanju-residence/video2/releases/download/v0.1.34/VideoAuto2-0.1.34-x64-setup.exe
+sha512: gL13fulcc3rJeaVZjxtE2KRqFrGuLVIYO8QoVt01IYGe9qHg6SnILdjfGcSmE30i3ptFXTkOoJiJ8+qY8PaGtw==
+releaseDate: '2026-12-07T18:01:41.323Z'
 ```
 
 客户端内置源：

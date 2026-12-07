@@ -31,7 +31,8 @@ function responseError(status: number, text: string): Error {
 const UPLOAD_RULES = {
   image: {
     extensions: new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff']),
-    maxBytes: 10 * 1024 * 1024,
+    // 10MB 以上由服务端自动压缩；这里只拦截极端大文件，避免内存占用。
+    maxBytes: 100 * 1024 * 1024,
     label: '参考图',
   },
   video: {

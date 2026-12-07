@@ -54,6 +54,8 @@ export interface ReferenceImage {
   filename: string
   size: number
   preview?: string
+  compressed?: boolean
+  original_size?: number
 }
 
 export interface VideoTask {

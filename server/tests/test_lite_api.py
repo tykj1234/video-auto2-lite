@@ -445,3 +445,30 @@ def test_megaai_v1_flat_and_video_url_in_fail_reason():
         {"code": "success", "data": {"status": "SUCCESS", "fail_reason": url}},
         "https://relay.example.com",
     ) == url
+
+
+def test_oversized_image_is_compressed_before_upload():
+    import io
+    import os
+
+    from PIL import Image
+
+    with TestClient(app) as client:
+        width = height = 2600
+        raw = os.urandom(width * height * 3)
+        image = Image.frombytes("RGB", (width, height), raw)
+        buf = io.BytesIO()
+        image.save(buf, format="PNG", compress_level=0)
+        payload = buf.getvalue()
+        assert len(payload) > 10 * 1024 * 1024
+
+        response = client.post(
+            "/api/v1/reference-images",
+            headers=HEADERS,
+            files={"file": ("large.png", payload, "image/png")},
+        )
+        assert response.status_code == 200, response.text
+        data = response.json()
+        assert data["compressed"] is True
+        assert data["original_size"] == len(payload)
+        assert data["size"] <= 10 * 1024 * 1024

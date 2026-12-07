@@ -201,8 +201,14 @@ function CreatePage() {
     try {
       const paths = await window.video2.api.selectReferences()
       const uploaded: ReferenceImage[] = []
-      for (const path of paths) uploaded.push(await window.video2.api.uploadReference(path))
+      let compressed = false
+      for (const path of paths) {
+        const item = await window.video2.api.uploadReference(path)
+        if (item.compressed) compressed = true
+        uploaded.push(item)
+      }
       setReferences((current) => [...current, ...uploaded])
+      if (compressed) setMessage('部分参考图超过 10MB，已自动压缩后上传')
     } catch (error) {
       setMessage(errorText(error))
     } finally {
