@@ -1,6 +1,6 @@
 import { nativeImage } from 'electron'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
 import { clientLog } from './logger'
 import type { SettingsStore } from './settings'
 import type {
@@ -26,6 +26,38 @@ function responseError(status: number, text: string): Error {
     // 非 JSON 错误体按原文返回。
   }
   return new Error(text || `HTTP ${status}`)
+}
+
+const UPLOAD_RULES = {
+  image: {
+    extensions: new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.gif', '.tif', '.tiff']),
+    maxBytes: 10 * 1024 * 1024,
+    label: '参考图',
+  },
+  video: {
+    extensions: new Set(['.mp4', '.mov']),
+    maxBytes: 50 * 1024 * 1024,
+    label: '参考视频',
+  },
+  audio: {
+    extensions: new Set(['.mp3', '.wav']),
+    maxBytes: 15 * 1024 * 1024,
+    label: '参考音频',
+  },
+} as const
+
+async function validateUpload(filePath: string, kind: keyof typeof UPLOAD_RULES) {
+  const rule = UPLOAD_RULES[kind]
+  const suffix = extname(filePath).toLowerCase()
+  if (!rule.extensions.has(suffix)) {
+    throw new Error(`${rule.label}格式不支持：${suffix || '无扩展名'}`)
+  }
+  const info = await stat(filePath)
+  if (!info.isFile()) throw new Error(`${rule.label}不是文件：${filePath}`)
+  if (info.size <= 0) throw new Error(`${rule.label}文件为空`)
+  if (info.size > rule.maxBytes) {
+    throw new Error(`${rule.label}超过 ${rule.maxBytes / 1024 / 1024}MB 上限，请压缩后重试`)
+  }
 }
 
 export class LiteApi {
@@ -169,6 +201,7 @@ export class LiteApi {
   }
 
   async uploadReference(filePath: string): Promise<ReferenceImage> {
+    await validateUpload(filePath, 'image')
     const uploaded = await this.uploadFile(filePath, '/api/v1/reference-images')
 
     let preview = ''
@@ -181,11 +214,13 @@ export class LiteApi {
     return { ...uploaded, preview }
   }
 
-  uploadReferenceVideo(filePath: string): Promise<ReferenceImage> {
+  async uploadReferenceVideo(filePath: string): Promise<ReferenceImage> {
+    await validateUpload(filePath, 'video')
     return this.uploadFile(filePath, '/api/v1/reference-videos')
   }
 
-  uploadReferenceAudio(filePath: string): Promise<ReferenceImage> {
+  async uploadReferenceAudio(filePath: string): Promise<ReferenceImage> {
+    await validateUpload(filePath, 'audio')
     return this.uploadFile(filePath, '/api/v1/reference-audios')
   }
 

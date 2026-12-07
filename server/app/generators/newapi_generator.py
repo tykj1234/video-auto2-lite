@@ -244,6 +244,12 @@ def _format_submit_error(resp, model_id: str) -> str:
     code, msg = _parse_error(resp)
     low_code = code.lower()
     low_msg = msg.lower()
+    if resp.status_code == 413:
+        if "upstream_rejected" in low_code or "upstream_rejected" in low_msg:
+            return ("上游拒绝请求体：超过上游接收上限。请压缩参考图片/音频/视频，"
+                    "或减少参考素材数量后重试")
+        return ("请求体超过中转 80MB 上限。参考素材请先走 upload-url，"
+                "不要把大文件 Base64 塞进 JSON")
     # 中转自己的额度/权限错误（与上游NEWAPI的额度错误分开提示）
     if "insufficient_quota" in low_code:
         return ("中转租户余额不足：请给当前租户充值，或先改用更低分辨率/更短时长；"
@@ -442,8 +448,10 @@ class NewApiVideoGenerator:
         refs = [p for p in (_as_path(x) for x in (reference_image_paths or [])) if p]
 
         _audio_items: List[dict] = []
+        _audio_urls: List[str] = []
+        is_mega = str(model_id or "").startswith("m-")
         if reference_audio_paths:
-            if model_id not in REF_AUDIO_MODELS:
+            if not is_mega and model_id not in REF_AUDIO_MODELS:
                 raise RuntimeError(
                     f"[中转] 模型 {model_id} 暂不支持参考音频，请换 MiniMax H3 / Seedance 2.5 系列"
                 )
@@ -461,8 +469,15 @@ class NewApiVideoGenerator:
             except RefAudioError as exc:
                 raise RuntimeError(f"[中转] 参考音频准备失败：{exc}") from exc
             if _audio_items:
-                logger.info("[中转] 参考音频 %d 段进 content[]（role=reference_audio）",
-                            len(_audio_items))
+                if is_mega:
+                    _audio_urls = [
+                        str(item.get("audio_url", {}).get("url") or "")
+                        for item in _audio_items
+                        if isinstance(item.get("audio_url"), dict)
+                    ]
+                    _audio_urls = [url for url in _audio_urls if url]
+                logger.info("[中转] 参考音频 %d 段%s", len(_audio_items),
+                            "走 m-* 数组" if is_mega else "进 content[]（role=reference_audio）")
 
         image_url = ""
         metadata = {}
@@ -481,7 +496,19 @@ class NewApiVideoGenerator:
                            len(refs), model_id, cap, cap)
             refs = refs[:cap]
 
-        if refs and _is_jy:
+        if refs and is_mega:
+            # m-* 走 /v1 扁平接口：参考图必须先转 file_url，再放 reference_images 数组。
+            from generators.relay_upload import RelayUploadError, upload_image
+            try:
+                urls = [upload_image(x) for x in refs]
+            except RelayUploadError as exc:
+                raise RuntimeError(f"[中转] m-* 参考图上传失败：{exc}") from exc
+            if not urls:
+                raise RuntimeError("[中转] m-* 参考图上传未返回 file_url，已终止提交")
+            image_url = urls[0]
+            content_refs = urls
+            logger.info("[中转] m-* %d 张参考图走 upload-url file_url 数组", len(urls))
+        elif refs and _is_jy:
             # 剪映渠道（2026-11-16 两次实测定稿）：base64 内联与 asset:// 均被上游拒绝
             # （seedance 10001：url 必须 http(s):// 或 asset://，且该渠道不认 asset:// 的 ID 格式）
             # 唯一可行 = 公网 http(s):// 图片地址 → 本地图先传图床再直出 URL。
@@ -521,23 +548,22 @@ class NewApiVideoGenerator:
             logger.info("[中转] 素材库模式 model=%s refs=%d assets=%s",
                         model_id, len(asset_refs), [a[:36] for a in asset_refs])
         elif refs:
-            # 内联模式（显式 single / 旧 multi 实验，非 -jy 渠道）：
-            # 单图走 v1 image；多图走 v1 content[]（data URI / 公网 URL），不走素材库。
-            urls = [u for u in (_to_image_url(x) for x in refs) if u]
+            # 标准模型参考图统一先走 upload-url，只把 file_url 放进请求，
+            # 不再把本地图片转 Base64（体积 +33%，容易触发 413）。
+            from generators.relay_upload import RelayUploadError, upload_image
+            try:
+                urls = [upload_image(x) for x in refs]
+            except RelayUploadError as exc:
+                raise RuntimeError(f"[中转] 参考图上传失败：{exc}") from exc
             if urls:
                 image_url = urls[0]
                 if len(urls) > 1:
                     content_refs = urls
                     if ref_mode == "multi":
                         metadata["reference_images"] = urls
-                    logger.info("[中转] 内联模式 %d 张参考图走 content[]", len(urls))
+                    logger.info("[中转] 标准模型 %d 张参考图走 file_url content[]", len(urls))
             if not urls:
-                # 全部参考图都不可用（典型：-jy 模型收到 asset://）。不能静默降级成
-                # 纯文生视频——用户会拿到一条没有人物/商品的片子且已付费。
-                raise RuntimeError(
-                    "[中转] 参考图全部无效或不被当前渠道支持（asset:// 认证池素材需改用 "
-                    "非 -jy 模型走素材库，或 Seedance2 直连）；已终止提交"
-                )
+                raise RuntimeError("[中转] 参考图上传未返回 file_url，已终止提交")
 
         dynamic_caps = {}
         try:
@@ -546,8 +572,8 @@ class NewApiVideoGenerator:
         except Exception:
             dynamic_caps = {}
         _allowed_res = dynamic_caps.get("resolutions") or spec.get("resolutions") or ["720p"]
-        w, h = _size_for(aspect_ratio, _clamp_resolution(resolution, _allowed_res),
-                         fallback_w=width, fallback_h=height)
+        res_value = _clamp_resolution(resolution, _allowed_res)
+        w, h = _size_for(aspect_ratio, res_value, fallback_w=width, fallback_h=height)
         # 时长优先按上游动态 min/max 逐秒；无缓存时回退模型规格。
         durations = [int(value) for value in (spec.get("durations") or [5, 10])]
         try:
@@ -593,6 +619,22 @@ class NewApiVideoGenerator:
                 "ratio": aspect_ratio or "9:16",
                 "resolution": (resolution or "720p").lower(),
             }
+        elif is_mega:
+            # m-* 走 /v1 扁平 DTO：参考图/音频只传 file_url 数组，禁止 content[]。
+            payload = {
+                "model": model_id,
+                "prompt": prompt or "",
+                "duration": dur,
+                "resolution": res_value,
+                "ratio": aspect_ratio or "9:16",
+            }
+            reference_images = list(dict.fromkeys(
+                ([image_url] if image_url else []) + list(content_refs)
+            ))
+            if reference_images:
+                payload["reference_images"] = reference_images
+            if _audio_urls:
+                payload["reference_audios"] = _audio_urls
         else:
             payload = {
                 "model": model_id,
@@ -619,9 +661,12 @@ class NewApiVideoGenerator:
             "Content-Type": "application/json",
         }
         ref_count = len(content_refs) or (1 if image_url else 0)
-        logger.info("[中转] submit model=%s duration=%ds %dx%d ref=%d mode=%s prompt=%r",
-                    model_id, dur, w, h, ref_count,
-                    "asset" if asset_mode else ref_mode, (prompt or "")[:60])
+        content_length = len(_json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+        logger.info(
+            "[中转] submit model=%s duration=%ds %dx%d ref=%d mode=%s bytes=%d prompt=%r",
+            model_id, dur, w, h, ref_count,
+            "asset" if asset_mode else ref_mode, content_length, (prompt or "")[:60],
+        )
 
         async with httpx.AsyncClient(timeout=_SUBMIT_TIMEOUT) as client:
             # 1) 提交（网络断连重试 2 次；任务型接口不会因断连产生第二个任务：
@@ -645,6 +690,18 @@ class NewApiVideoGenerator:
             if resp is None:
                 raise RuntimeError(f"[中转] 提交失败（网络异常，已重试 2 次）: {last_exc}")
             if resp.status_code >= 400:
+                request_id = (
+                    resp.headers.get("x-request-id")
+                    or resp.headers.get("x-oneapi-request-id")
+                    or resp.headers.get("x-request-id")
+                    or ""
+                )
+                logger.warning(
+                    "[中转] submit rejected model=%s path=%s status=%s request_id=%s "
+                    "content_length=%s body=%s",
+                    model_id, submit_path, resp.status_code, request_id or "-",
+                    content_length, resp.text[:500].replace("\n", " "),
+                )
                 detail = _format_submit_error(resp, model_id)
                 if _audio_items and _looks_like_audio_rejection(resp):
                     detail += (

@@ -50,6 +50,10 @@ class RelayUploadError(RuntimeError):
 
 def _map_error(status: int, body: str) -> str:
     low = (body or "").lower()
+    if status == 413 or "request_too_large" in low:
+        return "请求体超过中转 80MB 上限，请减少素材或压缩后重试"
+    if "upstream_rejected" in low:
+        return "上游拒绝接收：请求体超过上游大小限制，请压缩素材或减少参考文件"
     if "unsupported_file_type" in low:
         return "中转不接受当前图片格式"
     if "file_too_large" in low:
@@ -139,10 +143,22 @@ def _upload_bytes(path: Path, data: bytes, content_type: str) -> str:
             if not upload_url or not file_url:
                 raise RelayUploadError("中转未返回 upload_url/file_url")
 
+            raw_headers = payload.get("upload_headers")
+            put_headers = (
+                {str(k): str(v) for k, v in raw_headers.items()}
+                if isinstance(raw_headers, dict) else {}
+            )
+            declared = put_headers.get("Content-Length")
+            if declared is not None and str(declared) != str(len(data)):
+                raise RelayUploadError(
+                    f"中转签名 Content-Length 与文件大小不一致：{declared} != {len(data)}"
+                )
+            put_headers.setdefault("Content-Type", content_type)
+            put_headers.setdefault("Content-Length", str(len(data)))
             put = client.put(
                 upload_url,
                 content=data,
-                headers={"Content-Type": content_type},
+                headers=put_headers,
                 timeout=300,
             )
             if put.status_code not in (200, 201, 204):

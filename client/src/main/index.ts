@@ -64,7 +64,7 @@ function registerIpc() {
     const result = await dialog.showOpenDialog({
       title: '选择参考图',
       properties: ['openFile', 'multiSelections'],
-      filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }],
+      filters: [{ name: '图片', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif', 'tif', 'tiff'] }],
     })
     return result.canceled ? [] : result.filePaths
   })

@@ -26,6 +26,8 @@ _IMAGE_TYPES = {
     ".webp": "image/webp",
     ".bmp": "image/bmp",
     ".gif": "image/gif",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
 }
 _VIDEO_TYPES = {".mp4": "video/mp4", ".mov": "video/quicktime"}
 _AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav"}
