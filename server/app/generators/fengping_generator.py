@@ -101,7 +101,8 @@ _RATIO_WH = {
 }
 _SHORT_SIDE = {
     "480p": 480, "512p": 512, "720p": 720, "768p": 768,
-    "1080p": 1080, "2k": 1440, "4k": 2160,
+    "1080p": 1080, "1088p": 1088, "1440p": 1440,
+    "2k": 1440, "4k": 2160,
 }
 
 # 官转分辨率按模型白名单（MODEL_SPECS[model]["resolutions"]）校验，不再全局锁 720p。
@@ -316,7 +317,7 @@ def _extract_video_url(body: dict, base_url: str = "") -> str:
     """
     body = _unwrap(body)
     candidates = []
-    for key in ("url", "video_url", "output", "result_url", "resultUrl",
+    for key in ("url", "video_url", "output", "result_url", "resultUrl", "fail_reason",
                 "download_url", "downloadUrl", "file_url", "fileUrl", "video"):
         val = body.get(key)
         if isinstance(val, str):
@@ -351,7 +352,8 @@ def _extract_video_url(body: dict, base_url: str = "") -> str:
     data = body.get("data")
     if isinstance(data, dict):
         for key in ("url", "video_url", "result_url", "resultUrl",
-                    "download_url", "downloadUrl", "output_url", "file_url"):
+                    "download_url", "downloadUrl", "output_url", "file_url",
+                    "fail_reason"):
             val = data.get(key)
             if isinstance(val, str):
                 candidates.append(val)
@@ -537,11 +539,22 @@ class FengpingVideoGenerator:
                     "非 -jy 模型走素材库，或 Seedance2 直连）；已终止提交"
                 )
 
-        _allowed_res = spec.get("resolutions") or ["720p"]
+        dynamic_caps = {}
+        try:
+            from model_catalog import models_for_active
+            dynamic_caps = (models_for_active().get(model_id) or {}).get("capabilities") or {}
+        except Exception:
+            dynamic_caps = {}
+        _allowed_res = dynamic_caps.get("resolutions") or spec.get("resolutions") or ["720p"]
         w, h = _size_for(aspect_ratio, _clamp_resolution(resolution, _allowed_res),
                          fallback_w=width, fallback_h=height)
-        # 时长必须落在模型档位内；不再静默改成相邻档位。
+        # 时长优先按上游动态 min/max 逐秒；无缓存时回退模型规格。
         durations = [int(value) for value in (spec.get("durations") or [5, 10])]
+        try:
+            from model_catalog import duration_options_for_active
+            durations = duration_options_for_active(model_id) or durations
+        except Exception:
+            pass
         try:
             dur = int(round(float(duration_sec or 0)))
         except (TypeError, ValueError):
@@ -600,6 +613,7 @@ class FengpingVideoGenerator:
             if metadata:
                 payload["metadata"] = metadata
 
+        submit_path = str(spec.get("submit_path") or "/v2/video/generations")
         headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
@@ -617,7 +631,7 @@ class FengpingVideoGenerator:
             for attempt in range(3):
                 try:
                     resp = await client.post(
-                        f"{base}/v2/video/generations",
+                        f"{base}{submit_path}",
                         headers=headers, json=payload,
                     )
                     break
@@ -666,7 +680,7 @@ class FengpingVideoGenerator:
                 await asyncio.sleep(_POLL_INTERVAL)
                 try:
                     poll = await client.get(
-                        f"{base}/v2/video/generations/{task_id}", headers=headers,
+                        f"{base}{submit_path}/{task_id}", headers=headers,
                     )
                 except (httpx.TransportError, httpx.TimeoutException) as exc:
                     # 查询失败不重新提交，继续查同一个 task_id
@@ -719,10 +733,12 @@ class FengpingVideoGenerator:
         if not api_key:
             raise RuntimeError("[官转] 未配置 API Key，无法核对上游任务")
         base = _base_url()
+        spec = spec_for(model_id) if model_id else {}
+        submit_path = str(spec.get("submit_path") or "/v2/video/generations")
         headers = {"Authorization": f"Bearer {api_key}"}
         async with httpx.AsyncClient(timeout=_SUBMIT_TIMEOUT) as client:
             response = await client.get(
-                f"{base}/v2/video/generations/{provider_task_id}",
+                f"{base}{submit_path}/{provider_task_id}",
                 headers=headers,
             )
             if response.status_code >= 400:

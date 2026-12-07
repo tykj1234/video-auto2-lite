@@ -259,6 +259,12 @@ def spec_for(model_id: str) -> Dict:
         }
     base["label"] = m or DEFAULT_MODEL
     base.setdefault("param_style", DEFAULT_PARAM_STYLE)
+    base.setdefault("submit_path", "/v2/video/generations")
+    if low.startswith("m-"):
+        # MegaAi / new-api 渠道只提供 /v1/video/generations 扁平接口。
+        base["param_style"] = "newapi_flat"
+        base["submit_path"] = "/v1/video/generations"
+        base["asset_mode"] = False
     if is_jy:
         # 内联渠道：浏览器自动化/专用通道自己处理参考图，不走素材库。
         base["asset_mode"] = False

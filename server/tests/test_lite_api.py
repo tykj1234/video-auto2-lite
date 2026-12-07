@@ -429,3 +429,19 @@ def test_dynamic_catalog_pricing_is_preferred():
     assert ui[0]["stats"]["avg_latency_sec"] == 402.4
     assert ui[0]["durations"] == list(range(5, 16))
     assert ui[0]["resolutions"] == ["720p", "1080p"]
+
+
+def test_megaai_v1_flat_and_video_url_in_fail_reason():
+    from generators.fengping_generator import _extract_video_url
+    from generators.fengping_models import spec_for
+
+    spec = spec_for("m-minimax-h3-high")
+    assert spec["param_style"] == "newapi_flat"
+    assert spec["submit_path"] == "/v1/video/generations"
+    assert spec["durations"] == list(range(4, 16))
+
+    url = "https://cdn.example.com/video.mp4?token=1"
+    assert _extract_video_url(
+        {"code": "success", "data": {"status": "SUCCESS", "fail_reason": url}},
+        "https://relay.example.com",
+    ) == url
