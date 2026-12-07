@@ -127,7 +127,7 @@ function priceDetail(pricing: ModelPricing | null | undefined, duration: number,
 
 function CreatePage() {
   const [generators, setGenerators] = useState<GeneratorInfo[]>([])
-  const [generatorKind, setGeneratorKind] = useState('fengping')
+  const [generatorKind, setGeneratorKind] = useState('newapi')
   const [model, setModel] = useState('')
   const [prompt, setPrompt] = useState('')
   const [duration, setDuration] = useState(5)
@@ -158,7 +158,7 @@ function CreatePage() {
       const result = await window.video2.api.models()
       setGenerators(result.models)
       const first = result.models[0]
-      setGeneratorKind(first?.kind || 'fengping')
+      setGeneratorKind(first?.kind || 'newapi')
       setModel(first?.models[0]?.value || '')
       setDuration(first?.models[0]?.durations?.[0] || first?.duration_steps?.[0] || 5)
       setAspectRatio(first?.aspect_ratios?.[0] || '9:16')
@@ -761,7 +761,7 @@ function SettingsPage() {
   const [relayBaseUrl, setRelayBaseUrl] = useState('')
   const [relayApiKey, setRelayApiKey] = useState('')
   const [providerName, setProviderName] = useState('')
-  const [providerType, setProviderType] = useState<'fengping' | 'generic'>('fengping')
+  const [providerType, setProviderType] = useState<'newapi' | 'generic'>('newapi')
   const [relayModels, setRelayModels] = useState<string[]>([])
   const [modelCandidates, setModelCandidates] = useState<RelayModel[]>([])
   const [selectedModels, setSelectedModels] = useState<string[]>([])
@@ -777,7 +777,7 @@ function SettingsPage() {
     setRelayBaseUrl(provider?.base_url || '')
     setRelayApiKey('')
     setProviderName(provider?.provider_name || '')
-    setProviderType(provider?.provider_type || 'fengping')
+    setProviderType(provider?.provider_type || 'newapi')
     const models = provider?.model_ids || []
     setRelayModels(models)
     setSelectedModels(models)
@@ -1046,7 +1046,7 @@ function SettingsPage() {
                     {provider.active && <span className="provider-badge">当前启用</span>}
                   </strong>
                   <small>
-                    {provider.provider_type === 'fengping' ? 'NEWAPI 视频兼容' : '通用兼容'}
+                    {provider.provider_type === 'newapi' ? 'NEWAPI 视频兼容' : '通用兼容'}
                     {' · '}
                     {provider.base_url}
                   </small>
@@ -1092,8 +1092,8 @@ function SettingsPage() {
           </label>
           <label className="field">
             <span>供应商类型</span>
-            <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'fengping' | 'generic')}>
-              <option value="fengping">NEWAPI 视频兼容</option>
+            <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'newapi' | 'generic')}>
+              <option value="newapi">NEWAPI 视频兼容</option>
               <option value="generic">通用兼容（仅模型列表和视频提交）</option>
             </select>
           </label>

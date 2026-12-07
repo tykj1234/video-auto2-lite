@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """ref_video —— 参考视频策略模块（渠道 → 模型 → 策略 的唯一事实源）
 
-2026-11-22 从 seedance2_generator / fengping_generator 抽取模块化：
+2026-11-22 从 seedance2_generator / newapi_generator 抽取模块化：
 两个渠道的 content[] DTO 完全一致（``type:video_url`` + ``role:reference_video``），
 差异只在「来源→URL」的策略和限制：
 
 | 渠道      | URL 策略                                       | 白名单           | 限制                      |
 |-----------|------------------------------------------------|------------------|---------------------------|
 | seedance2 | 本地→base64 data URI；http(s)/asset:// 透传     | 无（全模型）     | ≤3 个、总时长 ≤15s（软）  |
-| fengping  | 本地→图床公网直链（base64/asset 视频上游拒收） | 首批仅 mini-jy   | 单条 ≤15s 硬、≥480P 硬    |
+| newapi  | 本地→图床公网直链（base64/asset 视频上游拒收） | 首批仅 mini-jy   | 单条 ≤15s 硬、≥480P 硬    |
 
 调用方（各生成器）只需要：
 
@@ -47,7 +47,7 @@ class RefVideoError(RuntimeError):
 class RefVideoPolicy:
     """一个渠道（或渠道内一批模型）的参考视频策略。"""
 
-    kind: str                     # 生成器 kind（fengping/seedance2/…）
+    kind: str                     # 生成器 kind（newapi/seedance2/…）
     label: str                    # 展示名
     url_mode: str                 # base64（本地→data URI）/ public_url（本地→图床直链）
     models: Optional[frozenset]   # 允许的模型 ID；None = 该渠道全部模型
@@ -97,7 +97,7 @@ def _to_data_uri(src: str) -> str:
 
 
 def _to_public_url(src: str, uploader: Callable) -> str:
-    """fengping 语义：本地文件 → 图床公网直链；http(s)/asset:// 透传。"""
+    """newapi 语义：本地文件 → 图床公网直链；http(s)/asset:// 透传。"""
     s = str(src or "").strip()
     if s.startswith(("http://", "https://", "asset://")):
         return s
@@ -122,7 +122,7 @@ SEEDANCE2_POLICY = RefVideoPolicy(
 #      doubao-seedance-2-0-jy / doubao-seedance-2-0-fast-jy
 #      日后若中转开放会更新契约文件（API中转/docs/参考视频开放状态.md）并通知；
 #      token 系等中转补完含视频预扣代码后另行通知。
-FENGPING_REF_VIDEO_MODELS = frozenset({
+NEWAPI_REF_VIDEO_MODELS = frozenset({
     "doubao-seedance-2-0-mini-jy",
     "doubao-seedance-2-5-jy",
     "wan3.0-video",
@@ -131,11 +131,11 @@ FENGPING_REF_VIDEO_MODELS = frozenset({
     "doubao-seedance-2-0-jy",
     "doubao-seedance-2-0-fast-jy",
 })
-FENGPING_POLICY = RefVideoPolicy(
-    kind="fengping", label="官转·剪映渠道（走中转）",
-    url_mode="public_url", models=FENGPING_REF_VIDEO_MODELS, max_videos=5,
+NEWAPI_POLICY = RefVideoPolicy(
+    kind="newapi", label="中转·剪映渠道（走中转）",
+    url_mode="public_url", models=NEWAPI_REF_VIDEO_MODELS, max_videos=5,
     max_total_sec=15, total_hard=True, per_video_max_sec=15,
-    min_pixels=407696, strict=True,   # 风平上游硬门槛实测：像素总数 ≥407,696（≈480P）
+    min_pixels=407696, strict=True,   # NEWAPI上游硬门槛实测：像素总数 ≥407,696（≈480P）
     min_pixels_text="≥480P（像素总数 ≥407,696）",
 )
 
@@ -151,9 +151,9 @@ def policy_for(kind: str, model: str = "") -> Optional[RefVideoPolicy]:
     model = str(model or "").strip()
     if kind == "seedance2":
         return SEEDANCE2_POLICY
-    if kind == "fengping":
-        return FENGPING_POLICY if (not FENGPING_POLICY.models
-                                   or model in FENGPING_POLICY.models) else None
+    if kind == "newapi":
+        return NEWAPI_POLICY if (not NEWAPI_POLICY.models
+                                   or model in NEWAPI_POLICY.models) else None
     return None
 
 
@@ -167,7 +167,7 @@ def build_items(policy: RefVideoPolicy, ref_videos,
                 uploader: Optional[Callable] = None) -> Tuple[List[dict], dict]:
     """参考视频来源 → content[] 项（role=reference_video）+ 探测元数据。
 
-    policy.strict=True（fengping）：来源无效/超限/上传失败 → RefVideoError 显式失败；
+    policy.strict=True（newapi）：来源无效/超限/上传失败 → RefVideoError 显式失败；
     policy.strict=False（seedance2）：无效来源跳过（与历史行为一致），
     总时长超限仅记日志（真正拒单在上游，这里提前给可定位的告警）。
     """

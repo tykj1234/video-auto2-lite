@@ -45,7 +45,7 @@ class RelayConfigRequest(BaseModel):
     model_ids: list[str] = Field(default_factory=list, max_length=200)
     ref_mode: str = Field(default="multi", max_length=16)
     provider_name: str = Field(default="", max_length=120)
-    provider_type: str = Field(default="fengping", max_length=20)
+    provider_type: str = Field(default="newapi", max_length=20)
 
 
 class RelayTestRequest(BaseModel):
@@ -63,7 +63,7 @@ class ProviderCreateRequest(BaseModel):
     model_ids: list[str] = Field(default_factory=list, max_length=200)
     ref_mode: str = Field(default="multi", max_length=16)
     provider_name: str = Field(default="", max_length=120)
-    provider_type: str = Field(default="fengping", max_length=20)
+    provider_type: str = Field(default="newapi", max_length=20)
     activate: bool = True
 
 

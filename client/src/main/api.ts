@@ -74,7 +74,7 @@ export class LiteApi {
     model_ids: string[]
     ref_mode: string
     provider_name: string
-    provider_type: 'fengping' | 'generic'
+    provider_type: 'newapi' | 'generic'
   }) {
     return this.request<{ ok: boolean; settings: RelaySettings }>('/api/v1/settings/relay', {
       method: 'PUT',

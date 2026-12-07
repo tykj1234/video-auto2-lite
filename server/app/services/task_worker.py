@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from generators.fengping_generator import FengpingVideoGenerator
+from generators.newapi_generator import NewApiVideoGenerator
 from model_pricing import cost_from_usage
 from relay_config import get_base_url
 from paths import OUTPUTS_DIR
@@ -56,7 +56,7 @@ def _run_task(task: dict) -> None:
                 raise RuntimeError(f"参考音频不存在：{audio_id}")
             audios.append(audio["path"])
 
-        generator = FengpingVideoGenerator()
+        generator = NewApiVideoGenerator()
 
         def remember_provider_task(provider_id: str) -> None:
             update_task(task_id, provider_task_id=provider_id)

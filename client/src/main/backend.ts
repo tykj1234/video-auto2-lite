@@ -76,7 +76,7 @@ export class BackendManager {
         VIDEO2_DATA_DIR: dataDir,
         VIDEO2_LOG_DIR: clientLogDirectory(),
         VIDEO2_APP_VERSION: app.getVersion(),
-        FENGPING_REF_MODE: 'multi',
+        NEWAPI_REF_MODE: 'multi',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })

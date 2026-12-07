@@ -7,7 +7,7 @@ from typing import Optional
 
 import httpx
 
-from generators.fengping_models import is_gateway_video_model
+from generators.newapi_models import is_gateway_video_model
 
 
 class RelayClientError(RuntimeError):

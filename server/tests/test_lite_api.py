@@ -10,15 +10,15 @@ import time
 os.environ["VIDEO2_ACCESS_TOKEN"] = "test-token"
 os.environ["RELAY_API_KEY"] = "test-relay-key"
 os.environ["VIDEO2_DATA_DIR"] = tempfile.mkdtemp(prefix="video2-test-")
-os.environ["FENGPING_REF_MODE"] = "multi"
+os.environ["NEWAPI_REF_MODE"] = "multi"
 
 from fastapi.testclient import TestClient
 
 from api import settings as settings_api
-from generators.fengping_generator import FengpingVideoGenerator
+from generators.newapi_generator import NewApiVideoGenerator
 from interfaces.video_output import VideoOutput
 from main import app
-from generators.fengping_models import spec_for
+from generators.newapi_models import spec_for
 from model_pricing import cost_from_pricing
 from relay_client import _auth_error_message
 from relay_config import get_api_key, get_base_url
@@ -46,7 +46,7 @@ def test_health_and_auth():
         assert client.get("/api/v1/models").status_code == 401
         response = client.get("/api/v1/models", headers=HEADERS)
         assert response.status_code == 200
-        assert response.json()["models"][0]["kind"] == "fengping"
+        assert response.json()["models"][0]["kind"] == "newapi"
 
 
 def test_upload_create_poll_download(monkeypatch):
@@ -71,7 +71,7 @@ def test_upload_create_poll_download(monkeypatch):
             "catalog": {"schema_version": "1"},
         },
     )
-    monkeypatch.setattr(FengpingVideoGenerator, "generate_single_video", _fake_generate)
+    monkeypatch.setattr(NewApiVideoGenerator, "generate_single_video", _fake_generate)
     with TestClient(app) as client:
         upload = client.post(
             "/api/v1/reference-images",
@@ -229,7 +229,7 @@ def test_retry_guard_blocks_upstream_submitted_task():
 
 
 def test_model_duration_and_audio_capabilities():
-    from generators.fengping_models import ui_models
+    from generators.newapi_models import ui_models
 
     assert 20 in spec_for("doubao-seedance-2-5")["durations"]
     assert 25 in spec_for("doubao-seedance-2-5")["durations"]
@@ -312,7 +312,7 @@ def test_multi_provider_profiles():
             headers=HEADERS,
             json={
                 "provider_name": "供应商 A",
-                "provider_type": "fengping",
+                "provider_type": "newapi",
                 "base_url": "https://a.example/v1",
                 "api_key": "key-a",
                 "model_ids": ["doubao-seedance-2-0-mini"],
@@ -375,7 +375,7 @@ def test_multi_provider_profiles():
 
 
 def test_dynamic_catalog_pricing_is_preferred():
-    from generators.fengping_models import ui_models
+    from generators.newapi_models import ui_models
     from relay_client import _extract_models
 
     payload = {
@@ -432,8 +432,8 @@ def test_dynamic_catalog_pricing_is_preferred():
 
 
 def test_megaai_v1_flat_and_video_url_in_fail_reason():
-    from generators.fengping_generator import _extract_video_url
-    from generators.fengping_models import spec_for
+    from generators.newapi_generator import _extract_video_url
+    from generators.newapi_models import spec_for
 
     spec = spec_for("m-minimax-h3-high")
     assert spec["param_style"] == "newapi_flat"

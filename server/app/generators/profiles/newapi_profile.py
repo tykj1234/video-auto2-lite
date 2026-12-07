@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""官转（New API 网关）视频生成器 Profile。
+"""中转（New API 网关）视频生成器 Profile。
 
 一个 kind 挂多个模型（Seedance 2.0 / 2.5、万相 3.0）——模型差异全在
-``generators/fengping_models.py`` 的数据表里，新增模型不改本文件：
+``generators/newapi_models.py`` 的数据表里，新增模型不改本文件：
 
 * 提示词：沿用 Seedance 分镜体系（``to_seedance_prompt``，图片N 编号）；
 * 参考图：``ref_mode=asset``（默认）走素材库——本地图→公网图床→
@@ -23,28 +23,28 @@ from typing import Dict, List, Optional
 
 from .base import VideoGeneratorProfile
 from .seedance2_profile import Seedance2Profile
-from generators.fengping_models import (
+from generators.newapi_models import (
     DEFAULT_MODEL, REF_IMAGE_CAP, spec_for, ui_models,
 )
 
-logger = logging.getLogger("fengping_profile")
+logger = logging.getLogger("newapi_profile")
 
 
-class FengpingProfile(Seedance2Profile):
-    """官转渠道（多模型）。
+class NewApiProfile(Seedance2Profile):
+    """中转渠道（多模型）。
 
     继承 Seedance2Profile 只为复用 ``to_prompt`` 的分镜格式；请求构造、
     参考图解析、生成调用全部按本网关协议覆盖。
     """
 
-    kind = "fengping"
-    label = "官转生成"
+    kind = "newapi"
+    label = "中转生成"
 
     supports_ref_images = True
     # 参考视频（2026-11-22 中转白名单放开，2026-11-23 扩至 6 模型）：生成器按模型二次校验
-    # （fengping_generator 经 generators/ref_video.py 策略模块），非白名单模型提交会显式报错
+    # （newapi_generator 经 generators/ref_video.py 策略模块），非白名单模型提交会显式报错
     supports_ref_videos = True
-    ref_video_cap = 5             # 风平官方：参考视频 ≤5 个（2026-11-23 校准/调研确认）
+    ref_video_cap = 5             # NEWAPI官方：参考视频 ≤5 个（2026-11-23 校准/调研确认）
     min_duration = 5
     max_duration = 30             # Seedance 2.5 文档上限 30s；其它模型按 models[].durations 收窄
     aspect_ratios = ["9:16", "16:9", "1:1"]
@@ -79,7 +79,7 @@ class FengpingProfile(Seedance2Profile):
                 cap = item.get("ref_image_cap")
                 if cap:
                     return int(cap)
-        from generators.fengping_models import REF_IMAGE_CAP, spec_for
+        from generators.newapi_models import REF_IMAGE_CAP, spec_for
         spec = spec_for(m)
         return int(spec.get("ref_image_cap") or REF_IMAGE_CAP)
 
@@ -89,11 +89,11 @@ class FengpingProfile(Seedance2Profile):
         其他模型（含 doubao-seedance-2-0-mini / 2-5 / fast 等 token 系）提交参考
         视频会 503/400；前端据此禁用入口，不让用户白等。
         """
-        from generators.ref_video import FENGPING_REF_VIDEO_MODELS
+        from generators.ref_video import NEWAPI_REF_VIDEO_MODELS
         m = str(model or "").strip()
         if not m and self.models:
             m = str(self.models[0].get("value") or "").strip()
-        return bool(m and m in FENGPING_REF_VIDEO_MODELS)
+        return bool(m and m in NEWAPI_REF_VIDEO_MODELS)
 
     # ── 提示词 ────────────────────────────────────────────────────────
     def to_prompt(
@@ -116,7 +116,7 @@ class FengpingProfile(Seedance2Profile):
         """
         cap = self.ref_cap_for(model) or REF_IMAGE_CAP
         try:
-            from generators.fengping_generator import _ref_mode
+            from generators.newapi_generator import _ref_mode
             if _ref_mode() == "single":
                 cap = min(cap, REF_IMAGE_CAP)
         except Exception:
@@ -124,7 +124,7 @@ class FengpingProfile(Seedance2Profile):
         refs = self.order_ref_images(ref_images or [])
         if len(refs) > cap:
             logger.warning(
-                "[官转] 参考图 %d 张超过模型 %s 上限 %d，提示词/请求只保留前 %d 张",
+                "[中转] 参考图 %d 张超过模型 %s 上限 %d，提示词/请求只保留前 %d 张",
                 len(refs), model or "?", cap, cap,
             )
             refs = refs[:cap]
@@ -153,7 +153,7 @@ class FengpingProfile(Seedance2Profile):
         ref_videos: Optional[Dict[str, List]] = None,
         model: str = "",
     ) -> Dict:
-        from generators.fengping_generator import (
+        from generators.newapi_generator import (
             _clamp_resolution, _size_for, _to_image_url,
         )
         model_id = (model or "").strip() or DEFAULT_MODEL
@@ -168,13 +168,13 @@ class FengpingProfile(Seedance2Profile):
             "width": w,
             "height": h,
             "n": 1,
-            # 供 FengpingProfile.generate 还原分辨率（否则它会硬编码 720p，
+            # 供 NewApiProfile.generate 还原分辨率（否则它会硬编码 720p，
             # Kling 1080p 会被降级）。
             "resolution": _res,
         }
         cap = int(_spec.get("ref_image_cap") or REF_IMAGE_CAP)
         try:
-            from generators.fengping_generator import _ref_mode
+            from generators.newapi_generator import _ref_mode
             if _ref_mode() == "single":
                 cap = min(cap, REF_IMAGE_CAP)
         except Exception:
@@ -192,13 +192,13 @@ class FengpingProfile(Seedance2Profile):
 
     # ── 参考图 URL ────────────────────────────────────────────────────
     def resolve_ref_url(self, local_path: str) -> Optional[str]:
-        from generators.fengping_generator import _to_image_url
+        from generators.newapi_generator import _to_image_url
         return _to_image_url(local_path) or None
 
     # ── 生成（供 pipeline 直接调用；SimpleAdapter 走 generate_single_video）──
     async def generate(self, request: Dict):
-        from generators.fengping_generator import FengpingVideoGenerator
-        gen = FengpingVideoGenerator()
+        from generators.newapi_generator import NewApiVideoGenerator
+        gen = NewApiVideoGenerator()
         refs = []
         if request.get("image"):
             refs.append(request["image"])

@@ -41,7 +41,7 @@ const video2 = {
       model_ids: string[]
       ref_mode: string
       provider_name: string
-      provider_type: 'fengping' | 'generic'
+      provider_type: 'newapi' | 'generic'
     }) => ipcRenderer.invoke('api:saveRelaySettings', payload) as Promise<{
       ok: boolean
       settings: RelaySettings

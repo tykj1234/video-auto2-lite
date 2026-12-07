@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/v1", tags=["models"])
 
 @router.get("/models", dependencies=[Depends(require_access_token)])
 def list_models():
-    profile = get_profile("fengping")
+    profile = get_profile("newapi")
     if not profile:
         return {"models": []}
     return {"models": [{**profile.describe(), "kind": profile.kind}]}

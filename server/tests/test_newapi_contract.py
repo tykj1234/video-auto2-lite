@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""验证迁移后的官转生成器确实使用 /v2 + reference_image 契约。"""
+"""验证迁移后的中转生成器确实使用 /v2 + reference_image 契约。"""
 from __future__ import annotations
 
 import asyncio
@@ -10,11 +10,11 @@ from pathlib import Path
 
 os.environ["RELAY_BASE_URL"] = "https://relay.example"
 os.environ["RELAY_API_KEY"] = "test-key"
-os.environ["FENGPING_REF_MODE"] = "multi"
+os.environ["NEWAPI_REF_MODE"] = "multi"
 
 import httpx
 
-from generators.fengping_generator import FengpingVideoGenerator
+from generators.newapi_generator import NewApiVideoGenerator
 
 
 def test_v2_payload_and_download(monkeypatch):
@@ -44,7 +44,7 @@ def test_v2_payload_and_download(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         image = Path(tmp) / "ref.png"
         image.write_bytes(b"fake-image")
-        generator = FengpingVideoGenerator()
+        generator = NewApiVideoGenerator()
         output = asyncio.run(
             generator.generate_single_video(
                 prompt="图片1中的人物缓慢转头",

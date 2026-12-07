@@ -26,7 +26,7 @@ video2/
 │  │  ├─ api/              # models / uploads / video-tasks
 │  │  ├─ services/         # 单 Worker 任务执行
 │  │  ├─ storage/          # SQLite 任务与参考图元数据
-│  │  ├─ generators/       # 从旧项目迁移的官转生成内核
+│  │  ├─ generators/       # 从旧项目迁移的中转生成内核
 │  │  ├─ interfaces/       # VideoOutput
 │  │  ├─ config.py
 │  │  ├─ paths.py
@@ -37,9 +37,9 @@ video2/
 
 ## 已迁移资产
 
-- `generators/fengping_models.py`
-- `generators/fengping_generator.py`
-- `generators/profiles/{base,registry,seedance2_profile,fengping_profile}.py`
+- `generators/newapi_models.py`
+- `generators/newapi_generator.py`
+- `generators/profiles/{base,registry,seedance2_profile,newapi_profile}.py`
 - `generators/{seedance_prompt,ref_video,image_orientation}.py`
 - `ref_meta.py`
 
@@ -97,7 +97,7 @@ npm run dev
 
 - 服务地址：`http://127.0.0.1:8765`
 - 访问令牌：服务端 `.env` 中的 `VIDEO2_ACCESS_TOKEN`
-- 中转地址、中转 Key：在“设置 → 中转 API”中配置，保存到服务端，不回传明文
+- 中转地址、中转 Key：在“设置 → 供应商”中配置，保存到服务端，不回传明文
 - 输出目录：开发运行默认是 `video2\output`；安装版默认是 `<安装目录>\output`。实际视频保存到 `<输出目录>\日期\任务ID\任务ID.mp4`，用户可在设置中修改
 
 中转 Key 配置后先点“测试中转”，再点“拉取模型列表”。拉取结果会在配置页中显示为可勾选列表，只保存勾选的模型；生成页下拉随后只显示这些模型。Key 为空时保留已保存的 Key。
@@ -268,7 +268,7 @@ cd D:\自动化任务\video2\server\app
 - 模型下拉显示 `¥/秒`、`¥/次` 或 Token 估算价格；上游 /v1/models 提供动态价格时优先使用，30 分钟缓存，未知模型显示“价格未收录”。
 - 真实中转 Key 已用于 5 秒生成：`doubao-seedance-2-0-mini-jy`，任务 `vt_e11d06921ed94faa90525acfebc87e4e`，输出约 4.8MB。
 - 多源更新已本机实测：镜像选择、更新发现、全量下载、SHA-512 校验、静默安装、内置后端启动均通过。
-- Windows NSIS 安装包构建通过，当前产物约 98MB，位于 `client/dist/VideoAuto2-0.1.31-x64-setup.exe`。
+- Windows NSIS 安装包构建通过，当前产物约 98MB，位于 `client/dist/VideoAuto2-0.1.32-x64-setup.exe`。
 - 当前本地构建使用 `win.signAndEditExecutable=false`，用于避开无管理员权限环境下的 winCodeSign 符号链接问题；正式发布必须配置代码签名并改回 `true`。
 
 ## 下一步

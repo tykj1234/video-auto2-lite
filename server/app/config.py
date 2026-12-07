@@ -20,14 +20,14 @@ class Settings:
     port: int = int(os.getenv("VIDEO2_PORT", "8765"))
     data_dir: Path = Path(os.getenv("VIDEO2_DATA_DIR", str(Path(__file__).resolve().parents[1] / "data")))
     log_dir: str = os.getenv("VIDEO2_LOG_DIR", "").strip()
-    fengping_ref_mode: str = os.getenv("FENGPING_REF_MODE", "multi")
+    newapi_ref_mode: str = os.getenv("NEWAPI_REF_MODE", "multi")
     poll_interval: float = float(os.getenv("VIDEO2_POLL_INTERVAL", "6"))
     task_timeout: int = int(os.getenv("VIDEO2_TASK_TIMEOUT", "1380"))
 
 
 settings = Settings()
 
-# 复用迁移过来的官转生成器：统一从 video2 配置注入，避免读取旧 wb_settings。
-os.environ.setdefault("FENGPING_BASE_URL", settings.relay_base_url)
-os.environ.setdefault("FENGPING_API_KEY", settings.relay_api_key)
-os.environ.setdefault("FENGPING_REF_MODE", settings.fengping_ref_mode)
+# 复用迁移过来的中转生成器：统一从 video2 配置注入，避免读取旧 wb_settings。
+os.environ.setdefault("NEWAPI_BASE_URL", settings.relay_base_url)
+os.environ.setdefault("NEWAPI_API_KEY", settings.relay_api_key)
+os.environ.setdefault("NEWAPI_REF_MODE", settings.newapi_ref_mode)

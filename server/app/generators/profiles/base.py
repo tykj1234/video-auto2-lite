@@ -32,7 +32,7 @@ class VideoGeneratorProfile(abc.ABC):
     label: str = ""                     # 前端下拉显示名
     supports_ref_images: bool = False   # 是否支持参考图
     supports_ref_videos: bool = False   # 是否支持参考视频
-    ref_video_cap: int = 3              # 参考视频个数上限（渠道口径：官方 Seedance ≤3；风平 ≤5）
+    ref_video_cap: int = 3              # 参考视频个数上限（渠道口径：官方 Seedance ≤3；NEWAPI ≤5）
     min_duration: int = 1               # 时长下限（秒）
     max_duration: int = 15              # 时长上限（秒）
     aspect_ratios: List[str] = ["9:16", "16:9", "1:1", "3:4", "4:3"]
@@ -72,7 +72,7 @@ class VideoGeneratorProfile(abc.ABC):
         """该模型是否支持参考视频——前端按模型禁用选择器的唯一事实源。
 
         默认跟 Profile 级；渠道内分模型时子类覆盖：
-          - fengping：仅中转已放开的 4 个模型（见 ref_video.FENGPING_REF_VIDEO_MODELS）
+          - newapi：仅中转已放开的 4 个模型（见 ref_video.NEWAPI_REF_VIDEO_MODELS）
           - shijie：仅 seedance2.5-stable
         不覆盖的（seedance2/minimax）沿用 Profile 级 supports_ref_videos。
         """
@@ -294,7 +294,7 @@ class VideoGeneratorProfile(abc.ABC):
             "resolutions": self.resolutions,
             "default_voice": self.default_voice,
             # 前端下拉/提示数据源：新模型只需在 Profile 里声明，前端零改动。
-            # supports_ref_video 按模型算（风平白名单/释界 stable），前端据此禁用参考视频入口。
+            # supports_ref_video 按模型算（NEWAPI白名单/释界 stable），前端据此禁用参考视频入口。
             "models": [
                 {**dict(m),
                  "supports_ref_video": self.model_supports_ref_video(str(m.get("value") or ""))}

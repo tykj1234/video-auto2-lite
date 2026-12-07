@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""官转（New API 视频网关）模型表 —— 纯数据，不依赖运行时模块。
+"""中转（New API 视频网关）模型表 —— 纯数据，不依赖运行时模块。
 
 Profile 与 Generator 共用这一张表：新增/调整模型只改这里，前端下拉、
 参考图上限、请求参数都会跟着变。
 
 模型 id 以网关公开 ``GET /api/pricing`` 的 ``model_name`` 为准（2026-11-12 实拉）：
-  - doubao-seedance-2-0 / -mini / -2-5：字节 Seedance 官转渠道；
+  - doubao-seedance-2-0 / -mini / -2-5：字节 Seedance 中转渠道；
   - wan3.0-video / -prime：阿里万相 3.0；
   - ``-jy`` 后缀：剪映渠道（base64 与 asset:// 均被上游拒绝——参考图走图床公网 URL，generator 专用分支）。
 
@@ -32,7 +32,7 @@ ASSET_REF_IMAGE_CAP = 9
 # 中转站《参考图不生效-根因与修复指引》实测：/v1 扁平 DTO（prompt+width/height/image）
 # 是未文档化旧路径——受理/计费/prompt 正常但**参考图被静默丢弃**；/v2 原生 content[]
 # （text @图片N + image_url role="reference_image" + ratio/resolution）参考图实测生效。
-# 旧 flat 形态代码保留在 fengping_generator（param_style="newapi_flat" 可回退）。
+# 旧 flat 形态代码保留在 newapi_generator（param_style="newapi_flat" 可回退）。
 DEFAULT_PARAM_STYLE = "ark_content"
 
 MODEL_SPECS: Dict[str, Dict] = {
@@ -164,7 +164,7 @@ def is_video_model(model_id: str) -> bool:
 
 
 # 上游服务商家族（设置页「获取模型列表」按它分组/筛选）。
-# 官转网关 ``/v1/models`` 的 owned_by 统一是 api-relay，无法据此区分上游，
+# 中转网关 ``/v1/models`` 的 owned_by 统一是 api-relay，无法据此区分上游，
 # 只能按模型 id 归类；未知视频模型落到 other，仍可在「全部视频模型」里选。
 FAMILY_LABELS: Dict[str, str] = {
     "seedance": "Seedance（豆包）",
@@ -197,7 +197,7 @@ def model_family(model_id: str) -> str:
 def is_gateway_video_model(
     model_id: str, owned_by: str = "", *, include_channels: bool = False,
 ) -> bool:
-    """官转 ``/v1/models`` 全量目录里筛视频模型（设置页「获取模型列表」用）。
+    """中转 ``/v1/models`` 全量目录里筛视频模型（设置页「获取模型列表」用）。
 
     与 :func:`is_video_model` 的区别：网关目录混着 LLM / 生图，不能只看
     “不是图片就放行”，必须 id 命中已知视频家族，或 owned_by 明确是视频渠道。
@@ -261,7 +261,7 @@ def spec_for(model_id: str) -> Dict:
     base.setdefault("param_style", DEFAULT_PARAM_STYLE)
     base.setdefault("submit_path", "/v2/video/generations")
     if low.startswith("m-"):
-        # MegaAi / new-api 渠道只提供 /v1/video/generations 扁平接口。
+        # 上游渠道 / new-api 渠道只提供 /v1/video/generations 扁平接口。
         base["param_style"] = "newapi_flat"
         base["submit_path"] = "/v1/video/generations"
         base["asset_mode"] = False
@@ -289,7 +289,7 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
     ids = [x for x in ids if is_video_model(x)]
     if not ids:
         return []
-    from generators.ref_video import FENGPING_REF_VIDEO_MODELS
+    from generators.ref_video import NEWAPI_REF_VIDEO_MODELS
     catalog = catalog or {}
     out: List[Dict] = []
     for mid in ids:
@@ -306,7 +306,7 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             durations = list(range(duration_min, duration_max + 1))
         else:
             durations = list(dynamic_caps.get("durations") or spec.get("durations") or [5, 10])
-        supports_video = mid in FENGPING_REF_VIDEO_MODELS
+        supports_video = mid in NEWAPI_REF_VIDEO_MODELS
         supports_audio = mid in REF_AUDIO_MODELS
         dynamic_pricing = dynamic.get("pricing")
         out.append({

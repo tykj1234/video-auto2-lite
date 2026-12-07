@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 
-from generators.fengping_generator import FengpingVideoGenerator
+from generators.newapi_generator import NewApiVideoGenerator
 from model_pricing import cost_from_usage
 from paths import OUTPUTS_DIR
 from relay_config import get_base_url
@@ -33,7 +33,7 @@ async def recover_task(task_id: str) -> dict:
             f"任务创建时的供应商是 {snapshot}，当前是 {current}；请切回原供应商再核对"
         )
 
-    generator = FengpingVideoGenerator()
+    generator = NewApiVideoGenerator()
     result = await generator.query_existing_task(provider_id, task["model"])
     status = result["status"]
     if status in ("queued", "running"):

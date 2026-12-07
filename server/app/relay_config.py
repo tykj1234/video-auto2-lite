@@ -33,7 +33,7 @@ def normalize_base_url(value: str) -> str:
 
 
 _PROVIDER_CAPABILITIES = {
-    "fengping": {
+    "newapi": {
         "model_list": True,
         "video_submit": True,
         "file_upload": True,
@@ -70,8 +70,8 @@ def _clean_model_ids(value) -> list[str]:
 
 
 def _clean_provider_type(value) -> str:
-    provider_type = str(value or "fengping").strip().lower()
-    return provider_type if provider_type in _PROVIDER_CAPABILITIES else "fengping"
+    provider_type = str(value or "newapi").strip().lower()
+    return provider_type if provider_type in _PROVIDER_CAPABILITIES else "newapi"
 
 
 def _clean_ref_mode(value) -> str:
@@ -152,11 +152,11 @@ def _seed_environment_provider() -> None:
     provider = {
         "id": "p_default",
         "provider_name": "当前中转",
-        "provider_type": "fengping",
+        "provider_type": "newapi",
         "base_url": base_url,
         "api_key": api_key,
         "model_ids": [],
-        "ref_mode": _clean_ref_mode(settings.fengping_ref_mode),
+        "ref_mode": _clean_ref_mode(settings.newapi_ref_mode),
         "updated_at": "",
     }
     _state["providers"] = [provider]
@@ -188,7 +188,7 @@ def _apply_payload(data: dict) -> None:
             {
                 "id": "p_legacy",
                 "provider_name": data.get("provider_name") or "当前中转",
-                "provider_type": data.get("provider_type") or "fengping",
+                "provider_type": data.get("provider_type") or "newapi",
                 "base_url": data.get("base_url") or "",
                 "api_key": data.get("api_key") or "",
                 "model_ids": data.get("model_ids") or [],
@@ -274,7 +274,7 @@ def get_model_ids() -> list[str]:
 def get_ref_mode() -> str:
     with _LOCK:
         provider = _active_provider()
-        return _clean_ref_mode((provider or {}).get("ref_mode") or settings.fengping_ref_mode)
+        return _clean_ref_mode((provider or {}).get("ref_mode") or settings.newapi_ref_mode)
 
 
 def get_provider_name() -> str:
@@ -308,10 +308,10 @@ def get_public_config() -> dict:
                 "has_api_key": bool(settings.relay_api_key),
                 "api_key_masked": mask_secret(settings.relay_api_key),
                 "model_ids": [],
-                "ref_mode": _clean_ref_mode(settings.fengping_ref_mode),
+                "ref_mode": _clean_ref_mode(settings.newapi_ref_mode),
                 "provider_name": "未配置",
-                "provider_type": "fengping",
-                "capabilities": dict(_PROVIDER_CAPABILITIES["fengping"]),
+                "provider_type": "newapi",
+                "capabilities": dict(_PROVIDER_CAPABILITIES["newapi"]),
                 "updated_at": "",
                 "source": str(_state.get("source") or "environment"),
             }
@@ -391,7 +391,7 @@ def create_provider_profile(
     model_ids: Optional[list[str]] = None,
     ref_mode: str = "multi",
     provider_name: str = "",
-    provider_type: str = "fengping",
+    provider_type: str = "newapi",
     activate: bool = True,
 ) -> dict:
     clean_base = _clean_base_url(base_url, required=True)
@@ -486,7 +486,7 @@ def save_runtime_relay_config(
                 model_ids=model_ids or [],
                 ref_mode=ref_mode or "multi",
                 provider_name=provider_name or "当前中转",
-                provider_type=provider_type or "fengping",
+                provider_type=provider_type or "newapi",
                 activate=True,
             )
             return get_public_config()

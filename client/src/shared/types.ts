@@ -98,7 +98,7 @@ export interface RelaySettings {
   model_ids: string[]
   ref_mode: string
   provider_name: string
-  provider_type: 'fengping' | 'generic'
+  provider_type: 'newapi' | 'generic'
   capabilities: Record<string, boolean | string>
   updated_at: string
   source: string
@@ -107,7 +107,7 @@ export interface RelaySettings {
 export interface ProviderProfile {
   id: string
   provider_name: string
-  provider_type: 'fengping' | 'generic'
+  provider_type: 'newapi' | 'generic'
   base_url: string
   has_api_key: boolean
   api_key_masked: string
@@ -135,7 +135,7 @@ export interface ProviderPayload {
   model_ids: string[]
   ref_mode: string
   provider_name: string
-  provider_type: 'fengping' | 'generic'
+  provider_type: 'newapi' | 'generic'
 }
 
 export interface RelayModel {
