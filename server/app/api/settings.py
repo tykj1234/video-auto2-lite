@@ -9,9 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from api.auth import require_access_token
-from generators.fengping_models import spec_for
 from model_catalog import save_catalog_result
-from model_pricing import pricing_for
 from relay_client import (
     RelayClientError,
     account_summary,
@@ -91,15 +89,6 @@ async def _synced_models(base_url: str, api_key: str, capabilities: dict) -> dic
     result = await fetch_models(base_url, api_key)
     stats = await fetch_model_stats(base_url, api_key) if capabilities.get("task_stats") else {}
     for item in result["video_models"]:
-        spec = spec_for(item["id"])
-        resolutions = list(spec.get("resolutions") or ["720p"])
-        durations = list(spec.get("durations") or [5, 10])
-        if not item.get("pricing"):
-            item["pricing"] = (
-                pricing_for(item["id"], resolutions[0], durations[0])
-                if capabilities.get("pricing") == "local"
-                else None
-            )
         if not item.get("stats"):
             item["stats"] = stats.get(item["id"])
     return result

@@ -108,6 +108,24 @@ def models_for_active() -> dict:
     return models_for(get_base_url(), get_api_key())
 
 
+def models_for_base(base_url: str) -> dict:
+    normalized = str(base_url or "").rstrip("/")
+    with _LOCK:
+        for entry in _cache.values():
+            if str(entry.get("base_url") or "").rstrip("/") == normalized:
+                models = entry.get("models")
+                return models if isinstance(models, dict) else {}
+    return {}
+
+
+def pricing_for_model(model_id: str, *, base_url: str = "") -> dict | None:
+    """只返回上游缓存的租户价；没有动态价格就是 None。"""
+    models = models_for_base(base_url) if base_url else models_for_active()
+    entry = models.get(str(model_id or "").strip()) or {}
+    pricing = entry.get("pricing")
+    return pricing if isinstance(pricing, dict) else None
+
+
 def duration_options_for_active(model_id: str) -> list[int]:
     """按上游动态能力返回可提交的逐秒时长；无缓存时返回空。"""
     entry = models_for_active().get(str(model_id or "").strip()) or {}

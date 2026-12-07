@@ -89,6 +89,7 @@ def _run_task(task: dict) -> None:
             task["duration"],
             total_tokens=total_tokens,
             total_seconds=total_seconds,
+            base_url=task.get("provider_base_url") or "",
         )
         update_task(
             task_id,

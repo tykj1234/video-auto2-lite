@@ -287,7 +287,6 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
     catalog = catalog or {}
     out: List[Dict] = []
     for mid in ids:
-        from model_pricing import pricing_for
         spec = spec_for(mid)
         dynamic = catalog.get(mid) or {}
         dynamic_caps = dynamic.get("capabilities") if isinstance(dynamic.get("capabilities"), dict) else {}
@@ -316,7 +315,7 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             "ref_video_cap": 5 if supports_video else 0,
             "supports_ref_audio": supports_audio,
             "ref_audio_cap": REF_AUDIO_CAP if supports_audio else 0,
-            "pricing": dynamic_pricing if isinstance(dynamic_pricing, dict) else pricing_for(mid, resolutions[0], durations[0]),
+            "pricing": dynamic_pricing if isinstance(dynamic_pricing, dict) else None,
             "status": dynamic.get("status") or "",
             "stats": dynamic.get("stats") if isinstance(dynamic.get("stats"), dict) else None,
         })

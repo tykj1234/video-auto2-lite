@@ -163,22 +163,49 @@ def pricing_for(
     }
 
 
+def cost_from_pricing(
+    pricing: dict,
+    resolution: str,
+    submitted_duration: int,
+    total_tokens: int = 0,
+    total_seconds: float = 0,
+) -> float | None:
+    mode = str(pricing.get("mode") or "")
+    if mode == "per_second":
+        amount = float(
+            (pricing.get("by_resolution") or {}).get((resolution or "").lower())
+            or pricing.get("amount")
+            or 0
+        )
+        seconds = float(total_seconds or submitted_duration or 0)
+        return round(amount * seconds, 4)
+    if mode == "per_request":
+        return round(float(pricing.get("amount") or 0), 4)
+    if mode == "token":
+        tokens = int(total_tokens or 0)
+        if tokens:
+            return round(tokens / 1000 * float(pricing.get("price_1k") or 0), 4)
+        return pricing.get("estimate_5s")
+    return None
+
+
 def cost_from_usage(
     model_id: str,
     resolution: str,
     submitted_duration: int,
     total_tokens: int = 0,
     total_seconds: float = 0,
+    base_url: str = "",
 ) -> float | None:
-    pricing = pricing_for(model_id, resolution, submitted_duration)
+    """费用估算只使用上游缓存的租户价；没有动态价格就不估算。"""
+    from model_catalog import pricing_for_model
+    pricing = pricing_for_model(model_id, base_url=base_url)
     if not pricing:
         return None
-    if pricing["mode"] == "per_second":
-        seconds = float(total_seconds or submitted_duration or 0)
-        return round(float(pricing["amount"]) * seconds, 4)
-    if pricing["mode"] == "per_request":
-        return round(float(pricing["amount"]), 4)
-    tokens = int(total_tokens or 0)
-    if tokens:
-        return round(tokens / 1000 * float(pricing.get("price_1k") or 0), 4)
-    return pricing.get("estimate")
+    return cost_from_pricing(
+        pricing,
+        resolution,
+        submitted_duration,
+        total_tokens=total_tokens,
+        total_seconds=total_seconds,
+    )

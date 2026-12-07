@@ -19,7 +19,7 @@ from generators.fengping_generator import FengpingVideoGenerator
 from interfaces.video_output import VideoOutput
 from main import app
 from generators.fengping_models import spec_for
-from model_pricing import pricing_for
+from model_pricing import cost_from_pricing
 from relay_client import _auth_error_message
 from relay_config import get_api_key, get_base_url
 
@@ -50,6 +50,27 @@ def test_health_and_auth():
 
 
 def test_upload_create_poll_download(monkeypatch):
+    from model_catalog import save_catalog_result
+    from relay_config import get_api_key, get_base_url
+
+    save_catalog_result(
+        get_base_url(),
+        get_api_key(),
+        {
+            "models": [
+                {
+                    "id": "doubao-seedance-2-0-mini",
+                    "pricing": {
+                        "mode": "token",
+                        "currency": "CNY",
+                        "price_1k": 0.01,
+                        "label": "¥0.01/1K Token",
+                    },
+                }
+            ],
+            "catalog": {"schema_version": "1"},
+        },
+    )
     monkeypatch.setattr(FengpingVideoGenerator, "generate_single_video", _fake_generate)
     with TestClient(app) as client:
         upload = client.post(
@@ -215,9 +236,6 @@ def test_model_duration_and_audio_capabilities():
     assert 30 not in spec_for("doubao-seedance-2-0-mini")["durations"]
     assert spec_for("MiniMax-H3_10")["durations"] == list(range(4, 16))
 
-    assert pricing_for("m-T1-seedance-2.5-720")["amount"] == 3.0
-    assert pricing_for("m-T3-seedance-2.5")["label"] == "¥3.8/次"
-    assert pricing_for("m-minimax-h3-high", "1088p")["amount"] == 0.08
     assert spec_for("m-minimax-h3-high")["durations"] == list(range(4, 16))
 
     models = {item["value"]: item for item in ui_models([
@@ -230,8 +248,8 @@ def test_model_duration_and_audio_capabilities():
     assert models["doubao-seedance-2-0-mini"]["ref_audio_cap"] == 3
     assert models["doubao-seedance-2-0-mini-jy"]["ref_audio_cap"] == 3
     assert models["doubao-seedance-2-5"]["ref_audio_cap"] == 3
-    assert models["m-T1-seedance-2.5-720"]["pricing"]["mode"] == "per_request"
-    assert models["m-minimax-h3-high"]["pricing"]["mode"] == "per_second"
+    assert models["m-T1-seedance-2.5-720"]["pricing"] is None
+    assert models["m-minimax-h3-high"]["pricing"] is None
 
     with TestClient(app) as client:
         response = client.post(
@@ -272,16 +290,13 @@ def test_provider_snapshot_and_recover_requires_upstream_id():
     assert "没有上游 task_id" in response.json()["detail"]
 
 
-def test_model_pricing_modes():
-    seconds = pricing_for("doubao-seedance-2-0-mini-jy", "720p", 5)
-    assert seconds and seconds["mode"] == "per_second"
-    assert seconds["label"] == "¥0.13/秒"
-
-    token = pricing_for("doubao-seedance-2-0-mini", "720p", 5)
-    assert token and token["mode"] == "token"
-    assert token["estimate"] == 0.8
-
-    assert pricing_for("unknown-model") is None
+def test_dynamic_pricing_cost_math():
+    seconds = {"mode": "per_second", "by_resolution": {"720p": 0.16}, "amount": 0.2}
+    assert cost_from_pricing(seconds, "720p", 5) == 0.8
+    request = {"mode": "per_request", "amount": 3.6}
+    assert cost_from_pricing(request, "720p", 10) == 3.6
+    token = {"mode": "token", "price_1k": 0.01}
+    assert cost_from_pricing(token, "720p", 5, total_tokens=1234) == 0.0123
 
 
 def test_multi_provider_profiles():
