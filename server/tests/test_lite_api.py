@@ -215,14 +215,23 @@ def test_model_duration_and_audio_capabilities():
     assert 30 not in spec_for("doubao-seedance-2-0-mini")["durations"]
     assert spec_for("MiniMax-H3_10")["durations"] == list(range(4, 16))
 
+    assert pricing_for("m-T1-seedance-2.5-720")["amount"] == 3.0
+    assert pricing_for("m-T3-seedance-2.5")["label"] == "¥3.8/次"
+    assert pricing_for("m-minimax-h3-high", "1088p")["amount"] == 0.08
+    assert spec_for("m-minimax-h3-high")["durations"] == list(range(4, 16))
+
     models = {item["value"]: item for item in ui_models([
         "doubao-seedance-2-0-mini",
         "doubao-seedance-2-0-mini-jy",
         "doubao-seedance-2-5",
+        "m-T1-seedance-2.5-720",
+        "m-minimax-h3-high",
     ])}
     assert models["doubao-seedance-2-0-mini"]["ref_audio_cap"] == 3
     assert models["doubao-seedance-2-0-mini-jy"]["ref_audio_cap"] == 3
     assert models["doubao-seedance-2-5"]["ref_audio_cap"] == 3
+    assert models["m-T1-seedance-2.5-720"]["pricing"]["mode"] == "per_request"
+    assert models["m-minimax-h3-high"]["pricing"]["mode"] == "per_second"
 
     with TestClient(app) as client:
         response = client.post(

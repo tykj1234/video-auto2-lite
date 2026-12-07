@@ -286,7 +286,7 @@ function CreatePage() {
             }}>
               {generator?.models.map((item) => (
                 <option key={item.value} value={item.value}>
-                  {item.label}{item.pricing ? ` · ${item.pricing.label}` : ''}
+                  {item.label}{item.pricing ? ` · ${item.pricing.label}` : ' · 价格未收录'}
                 </option>
               ))}
             </select>

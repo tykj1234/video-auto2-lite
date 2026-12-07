@@ -243,7 +243,8 @@ def spec_for(model_id: str) -> Dict:
     elif "seedance" in low:
         # 2.0 家族的通用兜底（mini/fast/aicc/ark 能力一致）
         base = dict(MODEL_SPECS["doubao-seedance-2-0-mini"])
-    elif low.startswith("minimax") or low == "h3" or low.startswith("h3-"):
+    elif (low.startswith("minimax") or "minimax-h3" in low
+          or low == "h3" or low.startswith("h3-")):
         # H3 / H3_10 / 未来 H3-xxx：能力同源，避免未知变体掉进 generic 档
         base = dict(MODEL_SPECS["MiniMax-H3_10"])
     elif low.startswith("kling") or "-kling" in low or "_kling" in low:

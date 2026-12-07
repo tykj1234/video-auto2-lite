@@ -18,6 +18,27 @@ PRICES = {
         "base": 0.45,
         "by_resolution": {"480p": 0.45, "768p": 0.45},
     },
+    "MiniMax-H3": {
+        "mode": "per_second",
+        "base": 0.45,
+        "by_resolution": {"480p": 0.45, "768p": 0.45},
+    },
+    "m-minimax-h3-high": {
+        "mode": "per_second",
+        "base": 0.07,
+        "by_resolution": {
+            "480p": 0.06, "768p": 0.07, "1088p": 0.08, "1440p": 0.09,
+        },
+    },
+    "m-seedance-2.0-m3": {
+        "mode": "per_second",
+        "base": 0.28,
+        "by_resolution": {"480p": 0.25, "720p": 0.28, "1080p": 0.89},
+    },
+    "m-T1-seedance-2.5-720": {"mode": "per_request", "amount": 3.00},
+    "m-T3-seedance-2.5": {"mode": "per_request", "amount": 3.80},
+    "m-T3-seedance-2.5-flash": {"mode": "per_request", "amount": 3.80},
+    "m-T5-seedance-2.5": {"mode": "per_request", "amount": 5.50},
     "kling-4.0": {
         "mode": "per_second",
         "base": 0.85,
