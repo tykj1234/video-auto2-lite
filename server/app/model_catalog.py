@@ -108,6 +108,23 @@ def models_for_active() -> dict:
     return models_for(get_base_url(), get_api_key())
 
 
+def duration_options_for_active(model_id: str) -> list[int]:
+    """按上游动态能力返回可提交的逐秒时长；无缓存时返回空。"""
+    entry = models_for_active().get(str(model_id or "").strip()) or {}
+    caps = entry.get("capabilities") if isinstance(entry.get("capabilities"), dict) else {}
+    try:
+        minimum = int(caps.get("duration_min") or 0)
+        maximum = int(caps.get("duration_max") or 0)
+    except (TypeError, ValueError):
+        minimum = maximum = 0
+    if minimum and maximum and maximum >= minimum:
+        return list(range(minimum, maximum + 1))
+    values = caps.get("durations")
+    if isinstance(values, list):
+        return [int(value) for value in values if str(value).strip().isdigit()]
+    return []
+
+
 def catalog_for_active() -> dict:
     from relay_config import get_api_key, get_base_url
     entry = _entry(get_base_url(), get_api_key())

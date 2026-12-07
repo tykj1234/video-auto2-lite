@@ -62,7 +62,10 @@ def _validate_references(reference_ids: list[str], cap: int) -> None:
 @router.post("/video-tasks", status_code=202, dependencies=[Depends(require_access_token)])
 def submit_video_task(body: CreateVideoTaskRequest):
     spec = spec_for(body.model)
-    allowed_durations = [int(value) for value in (spec.get("durations") or [])]
+    from model_catalog import duration_options_for_active
+    allowed_durations = duration_options_for_active(body.model) or [
+        int(value) for value in (spec.get("durations") or [])
+    ]
     if allowed_durations and body.duration not in allowed_durations:
         supported = "、".join(str(value) for value in allowed_durations)
         raise HTTPException(

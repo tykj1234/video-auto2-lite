@@ -380,7 +380,13 @@ def test_dynamic_catalog_pricing_is_preferred():
                     "label": "¥0.99/秒",
                     "estimated": False,
                 },
-                "capabilities": {"ref_video_cap": 0, "ref_audio_cap": 3},
+                "capabilities": {
+                    "ref_video_cap": 0,
+                    "ref_audio_cap": 3,
+                    "duration_min": 5,
+                    "duration_max": 15,
+                    "resolutions": ["720p", "1080p"],
+                },
                 "stats": {
                     "success_rate": 0.951,
                     "sample_count": None,
@@ -406,3 +412,5 @@ def test_dynamic_catalog_pricing_is_preferred():
     assert ui[0]["pricing"]["amount"] == 0.99
     assert ui[0]["pricing"]["label"] == "¥0.99/秒"
     assert ui[0]["stats"]["avg_latency_sec"] == 402.4
+    assert ui[0]["durations"] == list(range(5, 16))
+    assert ui[0]["resolutions"] == ["720p", "1080p"]

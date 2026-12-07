@@ -290,8 +290,17 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
         from model_pricing import pricing_for
         spec = spec_for(mid)
         dynamic = catalog.get(mid) or {}
-        resolutions = list(spec.get("resolutions") or ["720p"])
-        durations = list(spec.get("durations") or [5, 10])
+        dynamic_caps = dynamic.get("capabilities") if isinstance(dynamic.get("capabilities"), dict) else {}
+        resolutions = list(dynamic_caps.get("resolutions") or spec.get("resolutions") or ["720p"])
+        try:
+            duration_min = int(dynamic_caps.get("duration_min") or 0)
+            duration_max = int(dynamic_caps.get("duration_max") or 0)
+        except (TypeError, ValueError):
+            duration_min = duration_max = 0
+        if duration_min and duration_max and duration_max >= duration_min:
+            durations = list(range(duration_min, duration_max + 1))
+        else:
+            durations = list(dynamic_caps.get("durations") or spec.get("durations") or [5, 10])
         supports_video = mid in FENGPING_REF_VIDEO_MODELS
         supports_audio = mid in REF_AUDIO_MODELS
         dynamic_pricing = dynamic.get("pricing")
