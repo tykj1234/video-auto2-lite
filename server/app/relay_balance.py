@@ -16,7 +16,7 @@ import httpx
 from default_relay import is_default_relay
 from relay_config import get_api_key, get_base_url, get_provider_type
 
-CACHE_TTL_SECONDS = 45
+CACHE_TTL_SECONDS = 5 * 60
 _LOCK = threading.RLock()
 _CACHE: dict[str, dict] = {}
 

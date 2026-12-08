@@ -131,9 +131,9 @@ def retry_video_task(task_id: str):
 
 
 @router.post("/video-tasks/{task_id}/recover", dependencies=[Depends(require_access_token)])
-async def recover_video_task(task_id: str):
+async def recover_video_task(task_id: str, refresh_url: bool = False):
     try:
-        return await recover_task(task_id)
+        return await recover_task(task_id, refresh_url=refresh_url)
     except TaskRecoveryError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:

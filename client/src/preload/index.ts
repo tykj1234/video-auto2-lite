@@ -77,7 +77,8 @@ const video2 = {
     tasks: () => ipcRenderer.invoke('api:tasks'),
     task: (taskId: string) => ipcRenderer.invoke('api:task', taskId),
     retryTask: (taskId: string) => ipcRenderer.invoke('api:retryTask', taskId),
-    recoverTask: (taskId: string) => ipcRenderer.invoke('api:recoverTask', taskId),
+    recoverTask: (taskId: string, refreshUrl = false) =>
+      ipcRenderer.invoke('api:recoverTask', taskId, refreshUrl),
     previewTask: (taskId: string) => ipcRenderer.invoke('api:previewTask', taskId) as Promise<ArrayBuffer>,
     downloadTask: (taskId: string) => ipcRenderer.invoke('api:downloadTask', taskId) as Promise<string>,
   },

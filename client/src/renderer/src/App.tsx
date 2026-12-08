@@ -124,42 +124,40 @@ function useRelayBalance(enabled: boolean, providerId: string, baseUrl: string) 
   const [result, setResult] = useState<RelayBalanceResult | null>(null)
   const [loading, setLoading] = useState(false)
 
+  async function load(force = false) {
+    setLoading(true)
+    try {
+      setResult(await window.video2.api.relayBalance(force))
+    } catch (error) {
+      setResult({
+        supported: true,
+        ok: false,
+        balance: null,
+        cached: false,
+        stale: false,
+        error: { code: 'client_error', message: errorText(error) },
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
   useEffect(() => {
     if (!enabled) {
       setResult(null)
       setLoading(false)
       return
     }
-    let alive = true
-    async function load() {
-      setLoading(true)
-      try {
-        const next = await window.video2.api.relayBalance()
-        if (alive) setResult(next)
-      } catch (error) {
-        if (alive) {
-          setResult({
-            supported: true,
-            ok: false,
-            balance: null,
-            cached: false,
-            stale: false,
-            error: { code: 'client_error', message: errorText(error) },
-          })
-        }
-      } finally {
-        if (alive) setLoading(false)
-      }
-    }
     void load()
-    const timer = window.setInterval(() => void load(), 60_000)
-    return () => {
-      alive = false
-      window.clearInterval(timer)
-    }
   }, [enabled, providerId, baseUrl])
 
-  return { result, loading }
+  return {
+    result,
+    loading,
+    refresh: () => {
+      if (enabled) void load(true)
+    },
+  }
 }
 
 function balanceAmount(result: RelayBalanceResult | null) {
@@ -178,6 +176,29 @@ function balanceText(result: RelayBalanceResult | null, loading: boolean) {
     return result.warning ? `${amount}（${result.warning}）` : amount
   }
   return result.error?.message || '余额暂不可用'
+}
+
+function videoUrlExpired(url?: string | null): boolean {
+  if (!url) return false
+  try {
+    const params = new URL(url).searchParams
+    const rawDate = params.get('X-Tos-Date') || ''
+    const expires = Number(params.get('X-Tos-Expires') || 0)
+    if (!rawDate || !expires) return false
+    const match = rawDate.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/)
+    if (!match) return false
+    const signedAt = Date.UTC(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      Number(match[4]),
+      Number(match[5]),
+      Number(match[6]),
+    )
+    return signedAt + expires * 1000 <= Date.now()
+  } catch {
+    return false
+  }
 }
 
 function formatBytes(value: number) {
@@ -300,7 +321,11 @@ function CreatePage() {
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
   const activeProvider = providers.find((item) => item.active)
-  const { result: relayBalance, loading: balanceLoading } = useRelayBalance(
+  const {
+    result: relayBalance,
+    loading: balanceLoading,
+    refresh: refreshBalance,
+  } = useRelayBalance(
     Boolean(activeProvider?.default_relay),
     activeProvider?.id || '',
     activeProvider?.base_url || '',
@@ -308,6 +333,9 @@ function CreatePage() {
   const durationOptions = modelInfo?.durations?.length
     ? modelInfo.durations
     : generator?.duration_steps || generator?.durations || [5, 10, 15]
+  const resolutionOptions = modelInfo?.resolutions?.length
+    ? modelInfo.resolutions
+    : generator?.resolutions || ['720p']
   const durationIndex = durationOptions.reduce(
     (best, value, index) => Math.abs(value - duration) < Math.abs(durationOptions[best] - duration) ? index : best,
     0,
@@ -322,7 +350,7 @@ function CreatePage() {
       setModel(first?.models[0]?.value || '')
       setDuration(first?.models[0]?.durations?.[0] || first?.duration_steps?.[0] || 5)
       setAspectRatio(first?.aspect_ratios?.[0] || '9:16')
-      setResolution(first?.resolutions?.[0] || '720p')
+      setResolution(first?.models[0]?.resolutions?.[0] || first?.resolutions?.[0] || '720p')
     } catch (error) {
       setMessage(errorText(error))
     }
@@ -472,6 +500,9 @@ function CreatePage() {
             <div className={`balance-line${relayBalance?.ok ? '' : ' balance-line-muted'}`}>
               <span>余额</span>
               <strong>{balanceText(relayBalance, balanceLoading)}</strong>
+              <button className="link-button" onClick={refreshBalance} disabled={balanceLoading}>
+                {balanceLoading ? '刷新中…' : '刷新'}
+              </button>
             </div>
           )}
 
@@ -483,6 +514,9 @@ function CreatePage() {
               setModel(nextModel)
               if (!nextInfo?.durations?.includes(duration)) {
                 setDuration(nextInfo?.durations?.[0] || 5)
+              }
+              if (nextInfo?.resolutions?.length && !nextInfo.resolutions.includes(resolution)) {
+                setResolution(nextInfo.resolutions[0])
               }
             }}>
               {generator?.models.map((item) => (
@@ -535,7 +569,7 @@ function CreatePage() {
             <label className="field">
               <span>清晰度</span>
               <select value={resolution} onChange={(event) => setResolution(event.target.value)}>
-                {(generator?.resolutions || ['720p']).map((value) => (
+                {resolutionOptions.map((value) => (
                   <option key={value} value={value}>{value}</option>
                 ))}
               </select>
@@ -722,15 +756,19 @@ function TasksPage() {
     }
   }
 
-  async function recover(taskId: string) {
+  async function recover(taskId: string, refreshUrl = false) {
     setRecovering(taskId)
     setMessage('')
     try {
-      const result = await window.video2.api.recoverTask(taskId)
+      const result = await window.video2.api.recoverTask(taskId, refreshUrl)
       setDetailTask(result.task)
       await load()
       if (result.status === 'succeeded') {
-        setMessage(result.recovered ? '上游任务已完成，成片已捞回' : '视频地址已获取')
+        setMessage(
+          result.recovered
+            ? '上游任务已完成，成片已捞回'
+            : refreshUrl ? '视频地址已刷新' : '视频地址已获取',
+        )
       }
       else if (result.status === 'failed') setMessage('上游任务确认失败')
       else setMessage(`上游任务仍在 ${result.status}，请稍后再核对`)
@@ -881,8 +919,12 @@ function TasksPage() {
                     {previewing === task.id ? '加载中…' : '预览'}
                   </button>
                   <button className="primary" onClick={() => download(task.id)}>下载视频</button>
-                  {task.video_url && (
-                    <button className="secondary" onClick={() => openVideoUrl(task.video_url!)}>
+                  {task.video_url && !videoUrlExpired(task.video_url) && (
+                    <button
+                      className="secondary"
+                      onClick={() => openVideoUrl(task.video_url!)}
+                      title="上游临时签名地址，通常 24 小时有效"
+                    >
                       视频地址
                     </button>
                   )}
@@ -948,7 +990,9 @@ function TasksPage() {
                 {detailTask.video_url && (
                   <>
                     <button className="link-button" onClick={() => copyText(detailTask.video_url!, '视频地址')}>复制</button>
-                    <button className="link-button" onClick={() => openVideoUrl(detailTask.video_url!)}>打开</button>
+                    {videoUrlExpired(detailTask.video_url)
+                      ? <span className="expired-label">已过期</span>
+                      : <button className="link-button" onClick={() => openVideoUrl(detailTask.video_url!)}>打开</button>}
                   </>
                 )}
               </div>
@@ -956,6 +1000,11 @@ function TasksPage() {
             <div className="path-hint" style={{ marginTop: 0 }}>
               服务端缓存用于预览和下载；点击“下载视频”后保存到设置中的输出目录。
             </div>
+            {detailTask.video_url && (
+              <div className="path-hint" style={{ marginTop: 0 }}>
+                视频地址是上游临时签名地址，通常 24 小时有效；过期后请使用本地预览或下载，缓存不受影响。
+              </div>
+            )}
             {detailTask.status === 'failed' && !detailTask.provider_task_id && (
               <div className="path-hint" style={{ marginTop: 0 }}>
                 该任务没有上游任务 ID，无法手动捞回；可以直接重试。
@@ -1004,7 +1053,11 @@ function SettingsPage() {
 
   const editingProvider = editingId ? providers.find((item) => item.id === editingId) || null : null
   const activeProvider = providers.find((item) => item.active)
-  const { result: relayBalance, loading: balanceLoading } = useRelayBalance(
+  const {
+    result: relayBalance,
+    loading: balanceLoading,
+    refresh: refreshBalance,
+  } = useRelayBalance(
     Boolean(activeProvider?.default_relay),
     activeProvider?.id || '',
     activeProvider?.base_url || '',
@@ -1298,6 +1351,9 @@ function SettingsPage() {
                   {provider.active && provider.default_relay && (
                     <small className={`balance-text${relayBalance?.ok ? '' : ' balance-text-muted'}`}>
                       余额：{balanceText(relayBalance, balanceLoading)}
+                      <button className="link-button" onClick={refreshBalance} disabled={balanceLoading}>
+                        {balanceLoading ? '刷新中…' : '刷新'}
+                      </button>
                     </small>
                   )}
                 </div>

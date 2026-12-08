@@ -275,7 +275,23 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
         spec = spec_for(mid)
         dynamic = catalog.get(mid) or {}
         dynamic_caps = dynamic.get("capabilities") if isinstance(dynamic.get("capabilities"), dict) else {}
-        resolutions = list(dynamic_caps.get("resolutions") or spec.get("resolutions") or ["720p"])
+        dynamic_pricing = dynamic.get("pricing")
+        pricing_resolutions = (
+            list(dynamic_pricing.get("by_resolution") or {})
+            if isinstance(dynamic_pricing, dict)
+            else []
+        )
+        raw_resolutions = (
+            dynamic_caps.get("resolutions")
+            or pricing_resolutions
+            or spec.get("resolutions")
+            or ["720p"]
+        )
+        resolutions = [
+            str(value).strip().lower()
+            for value in raw_resolutions
+            if str(value).strip()
+        ]
         try:
             duration_min = int(dynamic_caps.get("duration_min") or 0)
             duration_max = int(dynamic_caps.get("duration_max") or 0)
@@ -287,7 +303,6 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             durations = list(dynamic_caps.get("durations") or spec.get("durations") or [5, 10])
         supports_video = mid in NEWAPI_REF_VIDEO_MODELS
         supports_audio = mid in REF_AUDIO_MODELS
-        dynamic_pricing = dynamic.get("pricing")
         out.append({
             "value": mid,
             "label": str(dynamic.get("display_name") or spec.get("label") or mid),

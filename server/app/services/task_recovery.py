@@ -29,14 +29,14 @@ def _provider_task_id(task: dict) -> str:
     return provider_id
 
 
-async def recover_task(task_id: str) -> dict:
+async def recover_task(task_id: str, *, refresh_url: bool = False) -> dict:
     task = get_task(task_id)
     if not task:
         raise TaskRecoveryError("任务不存在")
 
-    # 已有本地成片但缺上游地址（0.1.36 之前的老任务）：只补地址，不重复下载。
+    # 已有本地成片：缺地址时补地址；refresh_url=True 时强制向上游换一个新签名地址。
     if task.get("status") == "succeeded" and task.get("output_path"):
-        if task.get("video_url"):
+        if task.get("video_url") and not refresh_url:
             return {"status": "succeeded", "recovered": False, "task": task}
         provider_id = _provider_task_id(task)
         generator = NewApiVideoGenerator()

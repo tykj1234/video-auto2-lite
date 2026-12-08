@@ -92,7 +92,9 @@ function registerIpc() {
   ipcMain.handle('api:tasks', () => api.tasks())
   ipcMain.handle('api:task', (_event, taskId: string) => api.task(taskId))
   ipcMain.handle('api:retryTask', (_event, taskId: string) => api.retryTask(taskId))
-  ipcMain.handle('api:recoverTask', (_event, taskId: string) => api.recoverTask(taskId))
+  ipcMain.handle('api:recoverTask', (_event, taskId: string, refreshUrl: boolean) =>
+    api.recoverTask(taskId, Boolean(refreshUrl)),
+  )
   ipcMain.handle('api:previewTask', (_event, taskId: string) => api.previewTask(taskId))
   ipcMain.handle('api:downloadTask', (_event, taskId: string) => api.downloadTask(taskId))
 

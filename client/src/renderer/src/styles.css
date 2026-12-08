@@ -306,3 +306,12 @@ textarea { resize: vertical; line-height: 1.7; }
 }
 .legal-section { display: flex; flex-direction: column; gap: 8px; }
 .legal-section h2 { margin: 6px 0 0; font-size: 14px; color: #dfe6f5; }
+
+.expired-label {
+  display: inline-block; margin-left: 10px; padding: 1px 7px;
+  border-radius: 999px; background: #3a2024; color: #f08a8a;
+  font-size: 11px; vertical-align: middle;
+}
+
+.balance-line .link-button { margin-left: auto; }
+.balance-text .link-button { margin-left: 8px; }

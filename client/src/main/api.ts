@@ -264,9 +264,9 @@ export class LiteApi {
     )
   }
 
-  recoverTask(taskId: string) {
+  recoverTask(taskId: string, refreshUrl = false) {
     return this.request<{ status: string; recovered: boolean; task: VideoTask }>(
-      `/api/v1/video-tasks/${encodeURIComponent(taskId)}/recover`,
+      `/api/v1/video-tasks/${encodeURIComponent(taskId)}/recover${refreshUrl ? '?refresh_url=true' : ''}`,
       { method: 'POST' },
     )
   }

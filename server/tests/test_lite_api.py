@@ -467,6 +467,17 @@ def test_dynamic_catalog_pricing_is_preferred():
     assert ui[0]["durations"] == list(range(5, 16))
     assert ui[0]["resolutions"] == ["720p", "1080p"]
 
+    pricing_only = ui_models(
+        ["doubao-seedance-2-0-mini"],
+        {
+            "doubao-seedance-2-0-mini": {
+                "pricing": {"by_resolution": {"720P": 1.0, "1080P": 2.0}},
+                "capabilities": {},
+            }
+        },
+    )
+    assert pricing_only[0]["resolutions"] == ["720p", "1080p"]
+
 
 def test_megaai_v1_flat_and_video_url_in_fail_reason():
     from generators.newapi_generator import _extract_video_url
