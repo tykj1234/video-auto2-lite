@@ -46,21 +46,33 @@ export async function prepareRollbackBeforeInstall(currentVersion: string): Prom
   mkdirSync(dir, { recursive: true })
 
   if (!existsSync(installer)) {
-    const url =
+    const sources = [
+      `https://gitee.com/xuanju-residence/video2/releases/download/` +
+        `v${currentVersion}/${filename}`,
       `https://github.com/tykj1234/video-auto2-lite/releases/download/` +
-      `v${currentVersion}/${filename}`
-    clientLog.info('rollback', `downloading backup installer ${url}`)
-    try {
-      const response = await fetch(url, { redirect: 'follow' })
-      if (!response.ok) {
-        clientLog.warn('rollback', `backup download failed HTTP ${response.status}`)
-        return false
+        `v${currentVersion}/${filename}`,
+    ]
+    let downloaded = false
+    for (const url of sources) {
+      clientLog.info('rollback', `downloading backup installer ${url}`)
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 90_000)
+      try {
+        const response = await fetch(url, { redirect: 'follow', signal: controller.signal })
+        if (!response.ok) {
+          clientLog.warn('rollback', `backup download failed HTTP ${response.status}`)
+          continue
+        }
+        writeFileSync(installer, Buffer.from(await response.arrayBuffer()))
+        downloaded = true
+        break
+      } catch (error) {
+        clientLog.warn('rollback', error, `backup download failed ${url}`)
+      } finally {
+        clearTimeout(timer)
       }
-      writeFileSync(installer, Buffer.from(await response.arrayBuffer()))
-    } catch (error) {
-      clientLog.error('rollback', error, 'backup download failed')
-      return false
     }
+    if (!downloaded) return false
   }
 
   writeState({

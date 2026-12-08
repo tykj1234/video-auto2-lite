@@ -12,6 +12,8 @@ export class UpdaterManager extends EventEmitter {
     available: false,
     downloading: false,
     downloaded: false,
+    installing: false,
+    installStage: null,
     error: null,
     progress: null,
     version: null,
@@ -100,6 +102,8 @@ export class UpdaterManager extends EventEmitter {
       this.patch({
         checking: false,
         downloading: false,
+        installing: false,
+        installStage: null,
         progress: null,
         error: error.message,
       })
@@ -127,7 +131,7 @@ export class UpdaterManager extends EventEmitter {
       this.patch({ checking: false, error: '开发模式不支持自动更新，请使用打包安装版测试' })
       return
     }
-    if (this.status.checking || this.status.downloading) return
+    if (this.status.checking || this.status.downloading || this.status.installing) return
     this.patch({
       checking: true,
       available: false,
@@ -195,7 +199,7 @@ export class UpdaterManager extends EventEmitter {
   }
 
   async downloadUpdate() {
-    if (!this.status.available || this.status.checking || this.status.downloading || this.status.downloaded) return
+    if (!this.status.available || this.status.checking || this.status.downloading || this.status.downloaded || this.status.installing) return
     this.patch({ downloading: true, downloaded: false, progress: null, error: null })
     try {
       await autoUpdater.downloadUpdate()
@@ -210,14 +214,35 @@ export class UpdaterManager extends EventEmitter {
   }
 
   async installUpdate() {
-    if (!this.status.downloaded) return
-    const ready = await prepareRollbackBeforeInstall(app.getVersion())
-    if (!ready) {
-      clientLog.warn('updater', 'no rollback backup; installing without rollback')
+    if (!this.status.downloaded || this.status.installing) return
+    this.patch({ installing: true, installStage: 'preparing', error: null })
+    clientLog.info('updater', 'preparing rollback backup before install')
+    try {
+      const ready = await prepareRollbackBeforeInstall(app.getVersion())
+      if (!ready) {
+        clientLog.warn('updater', 'no rollback backup; installing without rollback')
+      }
+      this.patch({ installStage: 'installing' })
+      // 用户点击“安装并重启”后不再弹安装向导：静默安装并重新拉起应用。
+      clientLog.info('updater', 'installing silently and restarting')
+      autoUpdater.quitAndInstall(true, true)
+      // quitAndInstall 正常情况下会结束进程；若 2 分钟后仍未退出，恢复按钮便于重试。
+      setTimeout(() => {
+        if (!this.status.installing) return
+        this.patch({
+          installing: false,
+          installStage: null,
+          error: '安装程序未启动，请重试或使用下载源手动安装',
+        })
+      }, 120_000)
+    } catch (error) {
+      clientLog.error('updater', error, 'install failed')
+      this.patch({
+        installing: false,
+        installStage: null,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
-    // 用户点击“安装并重启”后不再弹安装向导：静默安装并重新拉起应用。
-    clientLog.info('updater', 'installing silently and restarting')
-    autoUpdater.quitAndInstall(true, true)
   }
 
   getStatus() {

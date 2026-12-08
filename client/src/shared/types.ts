@@ -189,6 +189,8 @@ export interface UpdateStatus {
   available: boolean
   downloading: boolean
   downloaded: boolean
+  installing?: boolean
+  installStage?: 'preparing' | 'installing' | null
   error: string | null
   progress: { percent: number; bytesPerSecond: number; transferred: number; total: number } | null
   version: string | null

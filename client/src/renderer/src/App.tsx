@@ -1324,7 +1324,11 @@ function AboutPage() {
         <div className="about-row"><span>最新版本</span><strong>{status?.version || '—'}</strong></div>
         {status?.enabled !== false && !status?.error && (
           <div className="path-hint" style={{ marginTop: 8 }}>
-            {status?.downloaded
+            {status?.installing
+              ? status.installStage === 'installing'
+                ? '正在静默安装，客户端即将重启…'
+                : '正在准备安装：备份当前版本，可能需要约 1 分钟…'
+              : status?.downloaded
               ? `v${status.version} 已下载，可以安装并重启`
               : status?.downloading
                 ? `正在下载 v${status.version || ''}${
@@ -1355,12 +1359,22 @@ function AboutPage() {
             </div>
           </div>
         )}
+        {status?.installing && (
+          <>
+            <div className="notice">
+              {status.installStage === 'installing'
+                ? '正在静默安装，客户端会短暂关闭并自动重启，请不要重复点击。'
+                : '正在准备回滚备份（可能需要约 1 分钟），完成后会自动静默安装并重启。'}
+            </div>
+            <div className="progress installing"><div /></div>
+          </>
+        )}
         {status?.error && <div className="error">{updateErrorText(status.error)}</div>}
         <div className="actions">
           <button
             className="secondary"
             onClick={() => window.video2.updater.check()}
-            disabled={status?.enabled === false || status?.checking || status?.downloading}
+            disabled={status?.enabled === false || status?.checking || status?.downloading || status?.installing}
           >
             {status?.checking ? '检查中…' : '检查更新'}
           </button>
@@ -1374,7 +1388,13 @@ function AboutPage() {
             </button>
           )}
           {status?.downloaded && (
-            <button className="primary" onClick={() => window.video2.updater.install()}>安装并重启</button>
+            <button
+              className="primary"
+              onClick={() => window.video2.updater.install()}
+              disabled={status.installing}
+            >
+              {status.installing ? '正在安装…' : '安装并重启'}
+            </button>
           )}
           <button className="secondary" onClick={() => window.video2.app.openReleases()}>历史版本 / 手动回退</button>
         </div>

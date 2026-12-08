@@ -229,6 +229,11 @@ textarea { resize: vertical; line-height: 1.7; }
 }
 .progress { height: 10px; background: #1b2230; border-radius: 999px; overflow: hidden; }
 .progress div { height: 100%; background: linear-gradient(90deg, #6759f7, #4b7cff); }
+.progress.installing div { width: 35%; animation: update-indeterminate 1.2s ease-in-out infinite; }
+@keyframes update-indeterminate {
+  from { margin-left: -35%; }
+  to { margin-left: 100%; }
+}
 
 .source-list { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
 .source-row {
