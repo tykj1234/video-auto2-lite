@@ -52,12 +52,15 @@ export class UpdaterManager extends EventEmitter {
       this.patch({ checking: true, error: null })
     })
     autoUpdater.on('update-available', (info: UpdateInfo) => {
+      // 新版本必须清掉旧版本“已下载”状态，否则会一直只显示安装旧包。
+      const sameVersion = this.status.version === info.version
       this.patch({
         checking: false,
         available: true,
         version: info.version,
         releaseDate: info.releaseDate,
         releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : null,
+        ...(sameVersion ? {} : { downloaded: false, progress: null }),
       })
       setTimeout(() => void this.downloadUpdate(), 200)
     })
@@ -67,6 +70,9 @@ export class UpdaterManager extends EventEmitter {
       this.patch({
         checking: false,
         available: false,
+        downloading: false,
+        downloaded: false,
+        progress: null,
         version: info.version,
         error: fallbackMessage,
       })
@@ -91,7 +97,12 @@ export class UpdaterManager extends EventEmitter {
     autoUpdater.on('error', (error: Error) => {
       clientLog.error('updater', error)
       if (this.tryFallback(error)) return
-      this.patch({ checking: false, downloading: false, error: error.message })
+      this.patch({
+        checking: false,
+        downloading: false,
+        progress: null,
+        error: error.message,
+      })
     })
   }
 
@@ -117,7 +128,13 @@ export class UpdaterManager extends EventEmitter {
       return
     }
     if (this.status.checking || this.status.downloading) return
-    this.patch({ checking: true, error: null })
+    this.patch({
+      checking: true,
+      available: false,
+      downloading: false,
+      progress: null,
+      error: null,
+    })
     this.primaryFailed = false
     this.switchingSource = false
     try {
@@ -178,13 +195,17 @@ export class UpdaterManager extends EventEmitter {
   }
 
   async downloadUpdate() {
-    if (!this.status.available || this.status.downloading || this.status.downloaded) return
-    this.patch({ downloading: true, error: null })
+    if (!this.status.available || this.status.checking || this.status.downloading || this.status.downloaded) return
+    this.patch({ downloading: true, downloaded: false, progress: null, error: null })
     try {
       await autoUpdater.downloadUpdate()
     } catch (error) {
       if (this.tryFallback(error)) return
-      this.patch({ downloading: false, error: error instanceof Error ? error.message : String(error) })
+      this.patch({
+        downloading: false,
+        progress: null,
+        error: error instanceof Error ? error.message : String(error),
+      })
     }
   }
 
@@ -194,8 +215,9 @@ export class UpdaterManager extends EventEmitter {
     if (!ready) {
       clientLog.warn('updater', 'no rollback backup; installing without rollback')
     }
-    const silent = process.env.VIDEO2_UPDATE_AUTO_INSTALL === '1'
-    autoUpdater.quitAndInstall(silent, true)
+    // 用户点击“安装并重启”后不再弹安装向导：静默安装并重新拉起应用。
+    clientLog.info('updater', 'installing silently and restarting')
+    autoUpdater.quitAndInstall(true, true)
   }
 
   getStatus() {

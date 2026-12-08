@@ -39,6 +39,19 @@ function cny(value: number) {
   return `¥${value.toFixed(2).replace(/\.?0+$/, '')}`
 }
 
+function formatBytes(value: number) {
+  const bytes = Number(value) || 0
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB']
+  let size = bytes / 1024
+  let index = 0
+  while (size >= 1024 && index < units.length - 1) {
+    size /= 1024
+    index += 1
+  }
+  return `${size.toFixed(size >= 100 ? 0 : 1)} ${units[index]}`
+}
+
 function waitMediaEvent(target: HTMLMediaElement, event: string, timeoutMs = 12000) {
   return new Promise<void>((resolve, reject) => {
     const timer = window.setTimeout(() => {
@@ -1263,17 +1276,44 @@ function AboutPage() {
       <div className="page-head">
         <div>
           <h1>关于与更新</h1>
-          <p>启动后自动检查并后台下载更新，确认后安装重启。</p>
+          <p>启动后自动检查并下载更新，下载完成后确认安装重启。</p>
         </div>
       </div>
       <div className="card form-card">
         <div className="about-row"><span>当前版本</span><strong>v{version || '…'}</strong></div>
         <div className="about-row"><span>最新版本</span><strong>{status?.version || '—'}</strong></div>
+        {status?.enabled !== false && !status?.error && (
+          <div className="path-hint" style={{ marginTop: 8 }}>
+            {status?.downloaded
+              ? `v${status.version} 已下载，可以安装并重启`
+              : status?.downloading
+                ? `正在下载 v${status.version || ''}${
+                    status.progress ? ` ${status.progress.percent.toFixed(0)}%` : ''
+                  }…`
+                : status?.checking
+                  ? '正在检查更新…'
+                  : status?.available
+                    ? `发现新版本 v${status.version}，准备下载…`
+                    : status?.version
+                      ? `当前已是最新版本 v${status.version}`
+                      : '尚未检查更新'}
+          </div>
+        )}
         {status?.enabled === false && (
           <div className="notice">开发模式不执行更新检查。自动更新只对打包安装版生效。</div>
         )}
         {status?.progress && (
-          <div className="progress"><div style={{ width: `${status.progress.percent}%` }} /></div>
+          <div className="progress-block">
+            <div className="progress-meta">
+              <span>
+                {formatBytes(status.progress.transferred)} / {formatBytes(status.progress.total)}
+              </span>
+              <span>{formatBytes(status.progress.bytesPerSecond)}/s</span>
+            </div>
+            <div className="progress">
+              <div style={{ width: `${status.progress.percent}%` }} />
+            </div>
+          </div>
         )}
         {status?.error && <div className="error">{updateErrorText(status.error)}</div>}
         <div className="actions">
@@ -1285,7 +1325,11 @@ function AboutPage() {
             {status?.checking ? '检查中…' : '检查更新'}
           </button>
           {status?.available && !status.downloaded && (
-            <button className="primary" onClick={() => window.video2.updater.download()} disabled={status.downloading}>
+            <button
+              className="primary"
+              onClick={() => window.video2.updater.download()}
+              disabled={status.downloading || status.checking}
+            >
               {status.downloading ? '下载中…' : '下载更新'}
             </button>
           )}

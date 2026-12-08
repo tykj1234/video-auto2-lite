@@ -222,7 +222,12 @@ textarea { resize: vertical; line-height: 1.7; }
 
 .about-row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #252c3b; }
 .about-row span { color: #8e9ab2; }
-.progress { height: 8px; background: #1b2230; border-radius: 999px; overflow: hidden; }
+.progress-block { margin-top: 10px; }
+.progress-meta {
+  display: flex; justify-content: space-between; margin-bottom: 6px;
+  color: #8e9ab2; font-size: 11px;
+}
+.progress { height: 10px; background: #1b2230; border-radius: 999px; overflow: hidden; }
 .progress div { height: 100%; background: linear-gradient(90deg, #6759f7, #4b7cff); }
 
 .source-list { display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
