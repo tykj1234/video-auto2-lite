@@ -5,6 +5,7 @@ import type {
   ProviderPayload,
   ProviderProfilesResult,
   ReferenceImage,
+  RelayBalanceResult,
   RelayModelsResult,
   RelaySettings,
   RelayTestResult,
@@ -62,6 +63,8 @@ const video2 = {
       ipcRenderer.invoke('api:testProvider', providerId, payload) as Promise<RelayTestResult & { provider_id: string }>,
     syncProviderModels: (providerId: string) =>
       ipcRenderer.invoke('api:syncProviderModels', providerId) as Promise<RelayModelsResult & { provider_id: string }>,
+    relayBalance: (force = false) =>
+      ipcRenderer.invoke('api:relayBalance', force) as Promise<RelayBalanceResult>,
     selectReferences: () => ipcRenderer.invoke('api:selectReferences') as Promise<string[]>,
     selectVideos: () => ipcRenderer.invoke('api:selectVideos') as Promise<string[]>,
     selectAudios: () => ipcRenderer.invoke('api:selectAudios') as Promise<string[]>,

@@ -6,13 +6,14 @@ import type {
   ModelPricing,
   ProviderProfile,
   ReferenceImage,
+  RelayBalanceResult,
   RelayModel,
   UpdateDownloadLink,
   UpdateStatus,
   VideoTask,
 } from '../../shared/types'
 
-type Tab = 'create' | 'tasks' | 'settings' | 'about'
+type Tab = 'create' | 'tasks' | 'settings' | 'about' | 'rights'
 
 const STATUS_TEXT: Record<VideoTask['status'], string> = {
   queued: '排队中',
@@ -21,6 +22,86 @@ const STATUS_TEXT: Record<VideoTask['status'], string> = {
   failed: '失败',
   cancelled: '已取消',
 }
+
+const RIGHTS_SECTIONS: Array<{
+  title: string
+  paragraphs?: string[]
+  bullets?: string[]
+}> = [
+  {
+    title: '一、软件与平台权利归属',
+    paragraphs: [
+      'VideoAuto2 Lite 的客户端、服务端、界面设计、页面框架、程序代码、文档、图标、预设模板及“VideoAuto2 Lite”名称、标识等，其知识产权归本项目运营者或合法授权方所有。',
+      '未经书面许可，任何人不得对上述软件和材料进行复制、反向工程、反编译、篡改、出租、出售或用于与本软件无关的商业用途。',
+      '第三方模型、算法、SDK、中转服务及其相关素材的权利归各自权利人所有，不属于本项目授予的范围。',
+    ],
+  },
+  {
+    title: '二、用户输入内容与生成内容权属',
+    paragraphs: [
+      '用户通过 VideoAuto2 Lite 上传或输入的文字、图片、视频、音频样本（包括声音克隆样本）、提示词等内容（以下简称“输入内容”），其知识产权仍归用户或原权利人所有。',
+      '对于通过 VideoAuto2默认（我方自营中转）生成的内容，其视频、图像、音频、字幕、翻译文本等（以下简称“生成内容”），本项目及该中转服务均不主张版权或其他财产权利，不限制用户依法对生成内容进行使用、修改、商业使用、销售、授权、展示或其他处置，也不因权属向用户额外收费。',
+      '用户选择其他第三方供应商时，生成内容的权属和商用范围以该供应商的条款为准。',
+      '以下情况需要用户特别注意：',
+    ],
+    bullets: [
+      '生成内容是否构成著作权法意义上的作品、能否登记、能否排他维权，存在法律上的不确定性，本项目不作保证。',
+      '生成内容可能包含与第三方作品、人物形象、商标、声音等相似的元素，用户应自行核查并承担相应风险。',
+      '如底层模型服务对其生成内容另有明确限制，以该限制为准；本项目会在已知范围内向用户提示。',
+      '用户选择第三方供应商时，生成内容的权属和商用范围以该供应商的条款为准；本项目无权替第三方作出额外承诺。',
+    ],
+  },
+  {
+    title: '三、用户责任声明',
+    paragraphs: [
+      '用户承诺输入内容和生成内容不违反法律法规，不侵犯他人的著作权、肖像权、姓名权、声音权、隐私权、名誉权、商标权等合法权益，不违反公序良俗。',
+      '用户不得利用本软件制作、上传、传播违法、暴力、恐怖、淫秽、赌博、诈骗、侵犯他人权利、冒充真实人物或伪造身份的内容，以及其他违反法律法规或上游服务条款的内容。',
+      '因用户输入内容或使用生成内容引发的纠纷、投诉、处罚或损失，由用户自行承担；给本项目或第三方造成损失的，用户应依法赔偿。',
+    ],
+  },
+  {
+    title: '四、基础服务授权',
+    paragraphs: [
+      '为向用户提供生成、预览、下载、存储和故障排查等服务，用户授予本项目全球范围内、免费、非独占的许可，允许本项目在提供服务所必需的范围内对输入内容和生成内容进行复制、传输、格式转换、生成处理、上传至用户选择的供应商及必要处理。',
+      '该许可不包含将用户的私有内容用于公开展示，或用于与本软件服务无关的商业用途。',
+    ],
+  },
+  {
+    title: '五、第三方服务与数据流转',
+    paragraphs: [
+      'VideoAuto2默认 中转服务由本项目提供；用户选择其他供应商时，对应中转或模型服务由该供应商提供。VideoAuto2 Lite 不自行训练视频生成模型。用户选择的供应商、中转服务或模型服务可能会接收并处理用户上传的素材、提示词和生成请求，其数据处理方式、存储地点、保留期限和权属规则以对应服务商的隐私政策和服务条款为准。',
+      '用户应自行保管 API Key，并对使用该 Key 产生的请求和费用负责。因 Key 泄露、转借或配置错误产生的损失，由用户自行承担。',
+      '本项目不会将用户素材用于与所选供应商无关的用途；法律法规另有规定或用户另行同意的除外。',
+    ],
+  },
+  {
+    title: '六、权利处理与维权',
+    paragraphs: [
+      '如权利人认为用户上传或生成的内容侵犯其合法权益，可向本项目提供有效通知。本项目有权根据法律法规和平台规则采取删除、屏蔽、断开链接、限制功能等必要措施。',
+      '用户可授权本项目协助处理侵权投诉或维权事宜，但本项目没有强制代理诉讼的义务；是否采取法律行动由本项目根据具体情况决定。',
+    ],
+  },
+  {
+    title: '七、品牌与标识',
+    paragraphs: [
+      '“VideoAuto2 Lite”名称、Logo、界面标识等归本项目所有。未经书面许可，用户不得将上述标识用于冒充官方、暗示合作关系、误导宣传或申请注册。',
+      '生成内容中可能带有上游模型或中转服务添加的水印、标识或元数据，用户应遵守对应服务商的使用要求。',
+    ],
+  },
+  {
+    title: '八、数据与日志',
+    paragraphs: [
+      'VideoAuto2 Lite 的任务记录、素材缓存、生成结果和配置默认存储在用户本机。为保障软件运行、故障排查、计费和安全的必要范围，本项目可能记录运行日志、错误信息和任务状态。',
+      '本项目不会将用户的输入内容或生成内容用于训练模型，但用户所选第三方供应商是否使用相关数据进行训练，需以该供应商的条款为准。',
+    ],
+  },
+  {
+    title: '九、协议更新',
+    paragraphs: [
+      '本项目可根据产品功能、上游服务或法律要求更新本协议，并通过软件页面公示。更新后的协议自公示之日起生效。',
+    ],
+  },
+]
 
 function errorText(error: unknown) {
   const text = error instanceof Error ? error.message : String(error)
@@ -37,6 +118,66 @@ function updateErrorText(message: string) {
 
 function cny(value: number) {
   return `¥${value.toFixed(2).replace(/\.?0+$/, '')}`
+}
+
+function useRelayBalance(enabled: boolean, providerId: string, baseUrl: string) {
+  const [result, setResult] = useState<RelayBalanceResult | null>(null)
+  const [loading, setLoading] = useState(false)
+
+  useEffect(() => {
+    if (!enabled) {
+      setResult(null)
+      setLoading(false)
+      return
+    }
+    let alive = true
+    async function load() {
+      setLoading(true)
+      try {
+        const next = await window.video2.api.relayBalance()
+        if (alive) setResult(next)
+      } catch (error) {
+        if (alive) {
+          setResult({
+            supported: true,
+            ok: false,
+            balance: null,
+            cached: false,
+            stale: false,
+            error: { code: 'client_error', message: errorText(error) },
+          })
+        }
+      } finally {
+        if (alive) setLoading(false)
+      }
+    }
+    void load()
+    const timer = window.setInterval(() => void load(), 60_000)
+    return () => {
+      alive = false
+      window.clearInterval(timer)
+    }
+  }, [enabled, providerId, baseUrl])
+
+  return { result, loading }
+}
+
+function balanceAmount(result: RelayBalanceResult | null) {
+  if (!result?.ok || !result.balance) return ''
+  const value = result.balance.key_available ?? result.balance.available
+  if (typeof value !== 'number') return ''
+  return `${result.balance.currency === 'CNY' ? '¥' : `${result.balance.currency || ''} `}${value.toFixed(2)}`
+}
+
+function balanceText(result: RelayBalanceResult | null, loading: boolean) {
+  if (loading && !result) return '查询中…'
+  if (!result) return '未查询'
+  if (result.ok) {
+    const amount = balanceAmount(result)
+    if (!amount) return '余额暂不可用'
+    return result.warning ? `${amount}（${result.warning}）` : amount
+  }
+  return result.error?.message || '余额暂不可用'
 }
 
 function formatBytes(value: number) {
@@ -158,6 +299,12 @@ function CreatePage() {
   const modelInfo = generator?.models.find((item) => item.value === model)
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
+  const activeProvider = providers.find((item) => item.active)
+  const { result: relayBalance, loading: balanceLoading } = useRelayBalance(
+    Boolean(activeProvider?.default_relay),
+    activeProvider?.id || '',
+    activeProvider?.base_url || '',
+  )
   const durationOptions = modelInfo?.durations?.length
     ? modelInfo.durations
     : generator?.duration_steps || generator?.durations || [5, 10, 15]
@@ -321,6 +468,12 @@ function CreatePage() {
               ? '切换供应商会同时切换中转地址、Key 和模型列表。'
               : '供应商和 Key 在“设置 → 供应商”中管理。'}
           </div>
+          {activeProvider?.default_relay && (
+            <div className={`balance-line${relayBalance?.ok ? '' : ' balance-line-muted'}`}>
+              <span>余额</span>
+              <strong>{balanceText(relayBalance, balanceLoading)}</strong>
+            </div>
+          )}
 
           <label className="field">
             <span>模型</span>
@@ -716,7 +869,7 @@ function TasksPage() {
               {task.status === 'failed' && (
                 task.provider_task_id ? (
                   <button className="secondary" onClick={() => recover(task.id)} disabled={recovering === task.id}>
-                    {recovering === task.id ? '捞回中…' : '捞回成片'}
+                    {recovering === task.id ? '捞回中…' : '手动捞回'}
                   </button>
                 ) : (
                   <button className="secondary" onClick={() => retry(task.id)}>重试</button>
@@ -803,12 +956,17 @@ function TasksPage() {
             <div className="path-hint" style={{ marginTop: 0 }}>
               服务端缓存用于预览和下载；点击“下载视频”后保存到设置中的输出目录。
             </div>
+            {detailTask.status === 'failed' && !detailTask.provider_task_id && (
+              <div className="path-hint" style={{ marginTop: 0 }}>
+                该任务没有上游任务 ID，无法手动捞回；可以直接重试。
+              </div>
+            )}
             {detailTask.provider_task_id && (detailTask.status === 'failed' || !detailTask.video_url) && (
               <div className="actions">
                 <button className="secondary" onClick={() => recover(detailTask.id)} disabled={recovering === detailTask.id}>
                   {recovering === detailTask.id
                     ? '捞回中…'
-                    : detailTask.status === 'failed' ? '捞回成片' : '获取视频地址'}
+                    : detailTask.status === 'failed' ? '手动捞回' : '获取视频地址'}
                 </button>
               </div>
             )}
@@ -845,6 +1003,12 @@ function SettingsPage() {
   const [busy, setBusy] = useState(false)
 
   const editingProvider = editingId ? providers.find((item) => item.id === editingId) || null : null
+  const activeProvider = providers.find((item) => item.active)
+  const { result: relayBalance, loading: balanceLoading } = useRelayBalance(
+    Boolean(activeProvider?.default_relay),
+    activeProvider?.id || '',
+    activeProvider?.base_url || '',
+  )
 
   function applyProvider(provider: ProviderProfile | null) {
     setEditingId(provider?.id || null)
@@ -1120,7 +1284,9 @@ function SettingsPage() {
                     {provider.active && <span className="provider-badge">当前启用</span>}
                   </strong>
                   <small>
-                    {provider.provider_type === 'newapi' ? 'NEWAPI 视频兼容' : '通用兼容'}
+                    {provider.provider_type === 'newapi'
+                      ? provider.default_relay ? 'VideoAuto2默认' : '自定义中转'
+                      : '通用兼容'}
                     {' · '}
                     {provider.base_url}
                   </small>
@@ -1129,6 +1295,11 @@ function SettingsPage() {
                     {' · '}
                     {provider.model_ids.length} 个视频模型
                   </small>
+                  {provider.active && provider.default_relay && (
+                    <small className={`balance-text${relayBalance?.ok ? '' : ' balance-text-muted'}`}>
+                      余额：{balanceText(relayBalance, balanceLoading)}
+                    </small>
+                  )}
                 </div>
                 <div className="provider-actions">
                   {!provider.active && (
@@ -1167,7 +1338,7 @@ function SettingsPage() {
           <label className="field">
             <span>供应商类型</span>
             <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'newapi' | 'generic')}>
-              <option value="newapi">NEWAPI 视频兼容</option>
+              <option value="newapi">VideoAuto2默认</option>
               <option value="generic">通用兼容（仅模型列表和视频提交）</option>
             </select>
           </label>
@@ -1269,6 +1440,47 @@ function SettingsPage() {
           </div>
         </div>
 
+      </div>
+    </section>
+  )
+}
+
+function RightsPage() {
+  return (
+    <section className="page narrow">
+      <div className="page-head">
+        <div>
+          <h1>生成作品权属协议</h1>
+          <p>更新日期：2026-12-08</p>
+        </div>
+      </div>
+      <div className="card form-card legal-doc">
+        <div className="legal-meta">
+          <span>发布方：VideoAuto2 Lite 项目</span>
+          <span>更新日期：2026-12-08</span>
+        </div>
+        <p>
+          本协议用于公示 VideoAuto2 Lite 在内容输入、视频生成和成片使用方面的权属边界与使用规则。
+          VideoAuto2 Lite 是本地客户端软件，视频生成由用户选择的中转/模型服务完成；涉及第三方服务的
+          权利与义务，以对应服务商的条款为准。
+        </p>
+        {RIGHTS_SECTIONS.map((section) => (
+          <div className="legal-section" key={section.title}>
+            <h2>{section.title}</h2>
+            {section.paragraphs?.map((paragraph) => (
+              <p key={paragraph}>{paragraph}</p>
+            ))}
+            {section.bullets && (
+              <ul>
+                {section.bullets.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            )}
+          </div>
+        ))}
+        <div className="notice">
+          本协议是产品层面的权属与使用公示，不构成对第三方模型、上游服务或任何素材权利的额外授权，
+          也不替代正式的用户服务协议、隐私政策或律师意见。
+        </div>
       </div>
     </section>
   )
@@ -1467,6 +1679,7 @@ export default function App() {
           <button className={tab === 'create' ? 'active' : ''} onClick={() => setTab('create')}>视频创作</button>
           <button className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>任务记录</button>
           <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>设置</button>
+          <button className={tab === 'rights' ? 'active' : ''} onClick={() => setTab('rights')}>作品权属</button>
           <button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}>关于与更新</button>
         </nav>
       </aside>
@@ -1474,6 +1687,7 @@ export default function App() {
         {tab === 'create' && <CreatePage />}
         {tab === 'tasks' && <TasksPage />}
         {tab === 'settings' && <SettingsPage />}
+        {tab === 'rights' && <RightsPage />}
         {tab === 'about' && <AboutPage />}
       </main>
     </div>

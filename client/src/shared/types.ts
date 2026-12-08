@@ -111,6 +111,7 @@ export interface ProviderProfile {
   provider_name: string
   provider_type: 'newapi' | 'generic'
   base_url: string
+  default_relay?: boolean
   has_api_key: boolean
   api_key_masked: string
   model_ids: string[]
@@ -118,6 +119,36 @@ export interface ProviderProfile {
   capabilities: Record<string, boolean | string>
   updated_at: string
   active: boolean
+}
+
+export interface RelayBalancePayload {
+  object?: string
+  service?: string
+  currency?: string
+  tenant?: { id?: string; name?: string }
+  key?: { id?: string; name?: string }
+  balance?: number
+  held?: number
+  credit_limit?: number
+  cash_available?: number
+  available?: number
+  key_spend_limit?: number
+  key_spent?: number
+  key_available?: number
+  includes_holds?: boolean
+  includes_credit_limit?: boolean
+  updated_at?: string
+  generated_at?: string
+}
+
+export interface RelayBalanceResult {
+  supported: boolean
+  ok: boolean
+  balance: RelayBalancePayload | null
+  cached: boolean
+  stale: boolean
+  warning?: string | null
+  error?: { code: string; message: string; retry_after?: number | null } | null
 }
 
 export interface ProviderProfilesResult {

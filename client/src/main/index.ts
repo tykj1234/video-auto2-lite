@@ -60,6 +60,7 @@ function registerIpc() {
   ipcMain.handle('api:syncProviderModels', (_event, providerId: string) =>
     api.syncProviderModels(providerId),
   )
+  ipcMain.handle('api:relayBalance', (_event, force: boolean) => api.relayBalance(Boolean(force)))
   ipcMain.handle('api:selectReferences', async () => {
     const result = await dialog.showOpenDialog({
       title: '选择参考图',

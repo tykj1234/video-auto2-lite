@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api import models, settings as settings_api, uploads, videos
+from api import balance, models, settings as settings_api, uploads, videos
 from config import settings
 from logging_setup import LOG_FILE, configure_logging
 from model_catalog import load_catalog_cache, refresh_active_catalog
@@ -99,6 +99,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(balance.router)
 app.include_router(models.router)
 app.include_router(settings_api.router)
 app.include_router(uploads.router)

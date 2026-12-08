@@ -14,6 +14,7 @@ import uuid
 from typing import Optional
 
 from config import settings
+from default_relay import is_default_relay
 
 _STATE_FILE = settings.data_dir / "relay_settings.json"
 _LOCK = threading.RLock()
@@ -109,11 +110,13 @@ def _find_provider(provider_id: str) -> Optional[dict]:
 def _public_provider(provider: dict) -> dict:
     key = str(provider.get("api_key") or "")
     provider_type = _clean_provider_type(provider.get("provider_type"))
+    base_url = str(provider.get("base_url") or "")
     return {
         "id": str(provider.get("id") or ""),
         "provider_name": str(provider.get("provider_name") or "未命名供应商"),
         "provider_type": provider_type,
-        "base_url": str(provider.get("base_url") or ""),
+        "base_url": base_url,
+        "default_relay": is_default_relay(provider_type, base_url),
         "has_api_key": bool(key),
         "api_key_masked": mask_secret(key),
         "model_ids": list(provider.get("model_ids") or []),

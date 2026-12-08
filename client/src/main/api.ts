@@ -9,6 +9,7 @@ import type {
   ProviderPayload,
   ProviderProfilesResult,
   ReferenceImage,
+  RelayBalanceResult,
   RelayModelsResult,
   RelaySettings,
   RelayTestResult,
@@ -188,6 +189,12 @@ export class LiteApi {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ save: false }),
       },
+    )
+  }
+
+  relayBalance(force = false) {
+    return this.request<RelayBalanceResult>(
+      `/api/v1/relay/balance${force ? '?force=true' : ''}`,
     )
   }
 

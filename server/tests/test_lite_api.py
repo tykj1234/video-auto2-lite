@@ -290,6 +290,28 @@ def test_provider_snapshot_and_recover_requires_upstream_id():
     assert "没有上游 task_id" in response.json()["detail"]
 
 
+def test_balance_endpoint_envelope(monkeypatch):
+    from api import balance as balance_api
+
+    async def fake_balance(force: bool = False):
+        return {
+            "supported": True,
+            "ok": True,
+            "balance": {"currency": "CNY", "key_available": 12.34},
+            "cached": False,
+            "stale": False,
+            "warning": None,
+            "error": None,
+        }
+
+    monkeypatch.setattr(balance_api, "fetch_balance", fake_balance)
+    with TestClient(app) as client:
+        response = client.get("/api/v1/relay/balance", headers=HEADERS)
+    assert response.status_code == 200
+    assert response.json()["balance"]["key_available"] == 12.34
+    assert response.headers["cache-control"] == "no-store"
+
+
 def test_task_video_url_roundtrip():
     from storage.database import create_task, get_task, update_task
 
