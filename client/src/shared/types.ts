@@ -72,6 +72,7 @@ export interface VideoTask {
   provider_name?: string | null
   provider_base_url?: string | null
   output_path?: string | null
+  video_url?: string | null
   error?: string | null
   usage?: Record<string, unknown>
   total_tokens?: number

@@ -576,7 +576,9 @@ function TasksPage() {
       const result = await window.video2.api.recoverTask(taskId)
       setDetailTask(result.task)
       await load()
-      if (result.status === 'succeeded') setMessage('上游任务已完成，成片已捞回')
+      if (result.status === 'succeeded') {
+        setMessage(result.recovered ? '上游任务已完成，成片已捞回' : '视频地址已获取')
+      }
       else if (result.status === 'failed') setMessage('上游任务确认失败')
       else setMessage(`上游任务仍在 ${result.status}，请稍后再核对`)
     } catch (error) {
@@ -590,6 +592,14 @@ function TasksPage() {
     try {
       await navigator.clipboard.writeText(text)
       setMessage(`${label}已复制`)
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+  }
+
+  async function openVideoUrl(url: string) {
+    try {
+      await window.video2.app.openExternal(url)
     } catch (error) {
       setMessage(errorText(error))
     }
@@ -706,7 +716,7 @@ function TasksPage() {
               {task.status === 'failed' && (
                 task.provider_task_id ? (
                   <button className="secondary" onClick={() => recover(task.id)} disabled={recovering === task.id}>
-                    {recovering === task.id ? '核对中…' : '核对上游'}
+                    {recovering === task.id ? '捞回中…' : '捞回成片'}
                   </button>
                 ) : (
                   <button className="secondary" onClick={() => retry(task.id)}>重试</button>
@@ -718,8 +728,16 @@ function TasksPage() {
                     {previewing === task.id ? '加载中…' : '预览'}
                   </button>
                   <button className="primary" onClick={() => download(task.id)}>下载视频</button>
+                  {task.video_url && (
+                    <button className="secondary" onClick={() => openVideoUrl(task.video_url!)}>
+                      视频地址
+                    </button>
+                  )}
                   {downloaded[task.id] && (
-                    <button className="secondary" onClick={() => window.video2.app.showInFolder(downloaded[task.id])}>
+                    <button
+                      className="secondary"
+                      onClick={() => window.video2.app.showInFolder(downloaded[task.id])}
+                    >
                       打开文件夹
                     </button>
                   )}
@@ -766,12 +784,34 @@ function TasksPage() {
                 <code>{detailTask.provider_task_id || '—'}</code>
                 {detailTask.provider_task_id && <button className="link-button" onClick={() => copyText(detailTask.provider_task_id!, '上游任务 ID')}>复制</button>}
               </div>
-              <span>服务端路径</span>
+              <span>服务端缓存</span>
               <div>
                 <code>{detailTask.output_path || '—'}</code>
-                {detailTask.output_path && <button className="link-button" onClick={() => copyText(detailTask.output_path!, '路径')}>复制</button>}
+                {detailTask.output_path && <button className="link-button" onClick={() => copyText(detailTask.output_path!, '缓存路径')}>复制</button>}
+              </div>
+              <span>视频地址</span>
+              <div>
+                <code>{detailTask.video_url || '—'}</code>
+                {detailTask.video_url && (
+                  <>
+                    <button className="link-button" onClick={() => copyText(detailTask.video_url!, '视频地址')}>复制</button>
+                    <button className="link-button" onClick={() => openVideoUrl(detailTask.video_url!)}>打开</button>
+                  </>
+                )}
               </div>
             </div>
+            <div className="path-hint" style={{ marginTop: 0 }}>
+              服务端缓存用于预览和下载；点击“下载视频”后保存到设置中的输出目录。
+            </div>
+            {detailTask.provider_task_id && (detailTask.status === 'failed' || !detailTask.video_url) && (
+              <div className="actions">
+                <button className="secondary" onClick={() => recover(detailTask.id)} disabled={recovering === detailTask.id}>
+                  {recovering === detailTask.id
+                    ? '捞回中…'
+                    : detailTask.status === 'failed' ? '捞回成片' : '获取视频地址'}
+                </button>
+              </div>
+            )}
             <label className="field">
               <span>提示词</span>
               <textarea value={detailTask.prompt} readOnly rows={4} />

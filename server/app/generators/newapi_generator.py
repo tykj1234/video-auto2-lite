@@ -385,6 +385,7 @@ class NewApiVideoGenerator:
     def __init__(self):
         self.last_usage: Optional[dict] = None
         self.last_task_id: str = ""
+        self.last_video_url: str = ""
 
     async def generate_single_video(
         self,
@@ -738,6 +739,7 @@ class NewApiVideoGenerator:
                     url = _extract_video_url(data, base)
                     if not url:
                         raise RuntimeError(f"[中转] 任务完成但无视频地址: {json_safe(data)}")
+                    self.last_video_url = url
                     await asyncio.sleep(1.0)  # 给 CDN 一点落盘时间
                     out = await self._download(client, url, base, headers)
                     logger.info("[中转] 成功 model=%s duration=%ds bytes=%d",
@@ -750,8 +752,10 @@ class NewApiVideoGenerator:
                 "任务可能仍在上游运行，请勿直接重试以免重复扣费"
             )
 
-    async def query_existing_task(self, provider_task_id: str, model_id: str = "") -> dict:
-        """核对已提交上游的任务；成功时返回下载好的 VideoOutput。"""
+    async def query_existing_task(
+        self, provider_task_id: str, model_id: str = "", *, download: bool = True,
+    ) -> dict:
+        """核对已提交上游的任务；成功时返回视频地址，download=True 时同时下载。"""
         api_key = _api_key()
         if not api_key:
             raise RuntimeError("[中转] 未配置 API Key，无法核对上游任务")
@@ -782,8 +786,21 @@ class NewApiVideoGenerator:
                 url = _extract_video_url(data, base)
                 if not url:
                     raise RuntimeError("[中转] 上游任务已完成，但没有视频地址")
+                self.last_video_url = url
+                if not download:
+                    return {
+                        "status": "succeeded",
+                        "output": None,
+                        "video_url": url,
+                        "usage": self.last_usage,
+                    }
                 output = await self._download(client, url, base, headers)
-                return {"status": "succeeded", "output": output, "usage": self.last_usage}
+                return {
+                    "status": "succeeded",
+                    "output": output,
+                    "video_url": url,
+                    "usage": self.last_usage,
+                }
             if status in _FAILED_MARKERS:
                 return {
                     "status": "failed",

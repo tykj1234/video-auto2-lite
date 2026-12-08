@@ -68,6 +68,7 @@ def init_db() -> None:
                 reference_audio_ids TEXT NOT NULL DEFAULT '[]',
                 provider_task_id TEXT,
                 output_path TEXT,
+                video_url TEXT,
                 error TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -91,6 +92,7 @@ def init_db() -> None:
             "finished_at": "TEXT",
             "provider_base_url": "TEXT",
             "provider_name": "TEXT",
+            "video_url": "TEXT",
         }
         for name, column_type in additions.items():
             if name not in columns:
@@ -239,6 +241,7 @@ def update_task(task_id: str, **fields: Any) -> None:
         "status",
         "provider_task_id",
         "output_path",
+        "video_url",
         "error",
         "usage_json",
         "total_tokens",
@@ -293,8 +296,8 @@ def requeue_failed_task(task_id: str) -> bool:
     with get_db() as conn:
         cursor = conn.execute(
             "UPDATE video_tasks SET status = 'queued', error = NULL, output_path = NULL, "
-            "usage_json = NULL, total_tokens = 0, total_seconds = 0, cost_estimate = NULL, "
-            "started_at = NULL, finished_at = NULL, updated_at = ? "
+            "video_url = NULL, usage_json = NULL, total_tokens = 0, total_seconds = 0, "
+            "cost_estimate = NULL, started_at = NULL, finished_at = NULL, updated_at = ? "
             "WHERE id = ? AND status = 'failed' AND provider_task_id IS NULL",
             (_now(), task_id),
         )

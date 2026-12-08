@@ -290,6 +290,21 @@ def test_provider_snapshot_and_recover_requires_upstream_id():
     assert "没有上游 task_id" in response.json()["detail"]
 
 
+def test_task_video_url_roundtrip():
+    from storage.database import create_task, get_task, update_task
+
+    task_id = create_task(
+        model="doubao-seedance-2-0-mini",
+        prompt="video url",
+        duration=5,
+        aspect_ratio="9:16",
+        resolution="720p",
+        reference_ids=[],
+    )
+    update_task(task_id, video_url="https://cdn.example/task.mp4")
+    assert get_task(task_id)["video_url"] == "https://cdn.example/task.mp4"
+
+
 def test_dynamic_pricing_cost_math():
     seconds = {"mode": "per_second", "by_resolution": {"720p": 0.16}, "amount": 0.2}
     assert cost_from_pricing(seconds, "720p", 5) == 0.8

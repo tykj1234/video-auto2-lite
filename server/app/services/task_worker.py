@@ -96,6 +96,7 @@ def _run_task(task: dict) -> None:
             status="succeeded",
             provider_task_id=generator.last_task_id or None,
             output_path=str(output_path),
+            video_url=generator.last_video_url or None,
             error=None,
             usage_json=json.dumps(usage, ensure_ascii=False) if usage else None,
             total_tokens=total_tokens,

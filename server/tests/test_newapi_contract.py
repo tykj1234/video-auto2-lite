@@ -167,3 +167,32 @@ def test_local_image_uses_upload_url_not_base64(monkeypatch, tmp_path):
     assert newapi_generator._to_image_url(str(image)) == "https://files.example/ref.png"
     assert uploaded == [str(image)]
     assert newapi_generator._to_image_url("data:image/png;base64,AAAA") == ""
+
+
+def test_query_existing_task_can_return_url_only(monkeypatch):
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and request.url.path == "/v2/video/generations/task-url":
+            return httpx.Response(
+                200,
+                json={
+                    "status": "succeeded",
+                    "content": {"video_url": "https://cdn.example/only-url.mp4"},
+                },
+            )
+        return httpx.Response(404)
+
+    real_async_client = httpx.AsyncClient
+
+    def async_client_factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_async_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", async_client_factory)
+    result = asyncio.run(
+        NewApiVideoGenerator().query_existing_task(
+            "task-url", "doubao-seedance-2-0-mini", download=False,
+        )
+    )
+    assert result["status"] == "succeeded"
+    assert result["video_url"] == "https://cdn.example/only-url.mp4"
+    assert result["output"] is None
