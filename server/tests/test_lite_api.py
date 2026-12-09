@@ -312,6 +312,13 @@ def test_balance_endpoint_envelope(monkeypatch):
     assert response.headers["cache-control"] == "no-store"
 
 
+def test_gateway_video_model_includes_muse():
+    from generators.newapi_models import is_gateway_video_model
+
+    assert is_gateway_video_model("m-muse-video", "api-relay", include_channels=True)
+    assert not is_gateway_video_model("deepseek-v4.1-flash", "api-relay", include_channels=True)
+
+
 def test_task_video_url_roundtrip():
     from storage.database import create_task, get_task, update_task
 

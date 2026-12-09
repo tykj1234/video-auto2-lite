@@ -264,14 +264,31 @@ async function createVideoThumbnail(bytes: ArrayBuffer): Promise<string> {
   }
 }
 
+function modelLatencyText(stats: ModelInfo['stats'] | undefined) {
+  const seconds = Number(stats?.avg_latency_sec || 0)
+  if (seconds <= 0) return ''
+  if (seconds >= 60) return `约${Math.max(1, Math.round(seconds / 60))}分钟`
+  return `约${Math.round(seconds)}秒`
+}
+
+function modelLatencyShort(stats: ModelInfo['stats'] | undefined) {
+  const text = modelLatencyText(stats)
+  return text ? ` · ${text}` : ' · 耗时暂无'
+}
+
 function modelStatsText(stats: ModelInfo['stats'] | undefined) {
   if (!stats || stats.success_rate == null) return '成功率暂无'
   const percent = Math.round(stats.success_rate * 1000) / 10
   const samples = stats.total ?? stats.sample_count
   const suffix = samples ? `（${samples} 条）`
     : stats.window_hours ? `（近 ${stats.window_hours} 小时）` : ''
-  const latency = stats.avg_latency_sec ? ` · 平均 ${Math.round(stats.avg_latency_sec)} 秒` : ''
-  return `成功率 ${percent}%${suffix}${latency}`
+  const latency = modelLatencyText(stats)
+  return `成功率 ${percent}%${suffix}${latency ? ` · ${latency}` : ''}`
+}
+
+function modelStatsShort(stats: ModelInfo['stats'] | undefined) {
+  if (!stats || stats.success_rate == null) return ' · 成功率暂无'
+  return ` · 成功率 ${Math.round(stats.success_rate * 1000) / 10}%`
 }
 
 function modelPriceLabel(pricing: ModelPricing | null | undefined, resolution: string) {
@@ -521,7 +538,10 @@ function CreatePage() {
             }}>
               {generator?.models.map((item) => (
                 <option key={item.value} value={item.value}>
-                  {item.label}{item.pricing ? ` · ${modelPriceLabel(item.pricing, resolution)}` : ' · 价格未收录'}
+                  {item.label}
+                  {item.pricing ? ` · ${modelPriceLabel(item.pricing, resolution)}` : ' · 价格未收录'}
+                  {modelStatsShort(item.stats)}
+                  {modelLatencyShort(item.stats)}
                 </option>
               ))}
             </select>
@@ -1718,6 +1738,7 @@ function AboutPage() {
         </div>
         {sourceMessage && <div className="message">{sourceMessage}</div>}
       </div>
+
     </section>
   )
 }

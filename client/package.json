@@ -1,6 +1,6 @@
 {
   "name": "video-auto2-lite",
-  "version": "0.1.41",
+  "version": "0.1.42",
   "description": "VideoAuto2 Lite - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",
@@ -9,7 +9,8 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "build:win": "npm run build && electron-builder --win --x64 --publish=never",
+    "build:win": "npm run build && electron-builder --win --x64 --publish=never && node scripts/archive-release.mjs",
+    "archive:release": "node scripts/archive-release.mjs",
     "release": "npm run build && electron-builder --win --x64 --publish=always"
   },
   "dependencies": {

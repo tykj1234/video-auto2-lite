@@ -200,6 +200,8 @@ def is_gateway_video_model(
         return False
     if model_family(oid) in ("seedance", "minimax", "kling", "wan"):
         return True
+    if "video" in oid:
+        return True
     return "video" in owner or owner in ("ali", "minimax-h3", "tencentvideo")
 
 
