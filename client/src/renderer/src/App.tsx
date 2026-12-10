@@ -274,7 +274,7 @@ function modelTagsText(item: {
   if (item.official) tags.add('official')
   if (item.recommended) tags.add('recommended')
   const labels: string[] = []
-  if (tags.has('official')) labels.push('官方')
+  if (tags.has('official')) labels.push('官转')
   if (tags.has('recommended')) labels.push('推荐')
   return labels.length ? ` · ${labels.join(' · ')}` : ''
 }

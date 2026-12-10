@@ -1,8 +1,12 @@
 # 卧龙AI 更新记录
 
+## 0.1.48 · 2026-12-11
+
+- 模型标签文案从“官方”改为上游口径“官转”。
+
 ## 0.1.47 · 2026-12-11
 
-- 模型下拉和设置页显示“官方 / 推荐”标签。
+- 模型下拉和设置页显示“官转 / 推荐”标签。
 - 接入中转 `official_model / official_tier / recommended / recommend_rank / category / price_source / tags` 字段。
 - 路由支持 `video_api_style / submit_path` 动态选择，新家族可复用现有协议。
 
