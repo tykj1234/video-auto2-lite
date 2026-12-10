@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import dragonIcon from './assets/dragon-icon.png'
 import type {
   ClientSettings,
   GeneratorInfo,
@@ -1749,7 +1750,7 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="logo">卧</div>
+          <div className="logo"><img src={dragonIcon} alt="" /></div>
           <div><strong>卧龙AI</strong><span>AI Video</span></div>
         </div>
         <nav>
