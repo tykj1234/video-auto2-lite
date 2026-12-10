@@ -110,7 +110,7 @@ function createWindow() {
     height: 860,
     minWidth: 1080,
     minHeight: 720,
-    title: 'VideoAuto2',
+    title: '卧龙AI',
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),

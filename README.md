@@ -269,7 +269,7 @@ cd D:\自动化任务\video2\server\app
 - 模型下拉显示 `¥/秒`、`¥/次` 或 Token 估算价格；上游 /v1/models 提供动态价格时优先使用，30 分钟缓存，未知模型显示“价格未收录”。
 - 真实中转 Key 已用于 5 秒生成：`doubao-seedance-2-0-mini-jy`，任务 `vt_e11d06921ed94faa90525acfebc87e4e`，输出约 4.8MB。
 - 多源更新已本机实测：镜像选择、更新发现、全量下载、SHA-512 校验、静默安装、内置后端启动均通过。
-- Windows NSIS 安装包构建通过，当前产物约 98MB，位于 `client/dist/VideoAuto2-0.1.42-x64-setup.exe`。
+- Windows NSIS 安装包构建通过，当前产物约 98MB，位于 `client/dist/VideoAuto2-0.1.43-x64-setup.exe`。
 - 当前本地构建使用 `win.signAndEditExecutable=false`，用于避开无管理员权限环境下的 winCodeSign 符号链接问题；正式发布必须配置代码签名并改回 `true`。
 
 ## 下一步

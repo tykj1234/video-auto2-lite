@@ -31,7 +31,7 @@ const RIGHTS_SECTIONS: Array<{
   {
     title: '一、软件与平台权利归属',
     paragraphs: [
-      'VideoAuto2 Lite 的客户端、服务端、界面设计、页面框架、程序代码、文档、图标、预设模板及“VideoAuto2 Lite”名称、标识等，其知识产权归本项目运营者或合法授权方所有。',
+      '卧龙AI 的客户端、服务端、界面设计、页面框架、程序代码、文档、图标、预设模板及“卧龙AI”名称、标识等，其知识产权归本项目运营者或合法授权方所有。',
       '未经书面许可，任何人不得对上述软件和材料进行复制、反向工程、反编译、篡改、出租、出售或用于与本软件无关的商业用途。',
       '第三方模型、算法、SDK、中转服务及其相关素材的权利归各自权利人所有，不属于本项目授予的范围。',
     ],
@@ -39,8 +39,8 @@ const RIGHTS_SECTIONS: Array<{
   {
     title: '二、用户输入内容与生成内容权属',
     paragraphs: [
-      '用户通过 VideoAuto2 Lite 上传或输入的文字、图片、视频、音频样本（包括声音克隆样本）、提示词等内容（以下简称“输入内容”），其知识产权仍归用户或原权利人所有。',
-      '对于通过 VideoAuto2默认（我方自营中转）生成的内容，其视频、图像、音频、字幕、翻译文本等（以下简称“生成内容”），本项目及该中转服务均不主张版权或其他财产权利，不限制用户依法对生成内容进行使用、修改、商业使用、销售、授权、展示或其他处置，也不因权属向用户额外收费。',
+      '用户通过 卧龙AI 上传或输入的文字、图片、视频、音频样本（包括声音克隆样本）、提示词等内容（以下简称“输入内容”），其知识产权仍归用户或原权利人所有。',
+      '对于通过 卧龙AI默认（我方自营中转）生成的内容，其视频、图像、音频、字幕、翻译文本等（以下简称“生成内容”），本项目及该中转服务均不主张版权或其他财产权利，不限制用户依法对生成内容进行使用、修改、商业使用、销售、授权、展示或其他处置，也不因权属向用户额外收费。',
       '用户选择其他第三方供应商时，生成内容的权属和商用范围以该供应商的条款为准。',
       '以下情况需要用户特别注意：',
     ],
@@ -69,7 +69,7 @@ const RIGHTS_SECTIONS: Array<{
   {
     title: '五、第三方服务与数据流转',
     paragraphs: [
-      'VideoAuto2默认 中转服务由本项目提供；用户选择其他供应商时，对应中转或模型服务由该供应商提供。VideoAuto2 Lite 不自行训练视频生成模型。用户选择的供应商、中转服务或模型服务可能会接收并处理用户上传的素材、提示词和生成请求，其数据处理方式、存储地点、保留期限和权属规则以对应服务商的隐私政策和服务条款为准。',
+      '卧龙AI默认 中转服务由本项目提供；用户选择其他供应商时，对应中转或模型服务由该供应商提供。卧龙AI 不自行训练视频生成模型。用户选择的供应商、中转服务或模型服务可能会接收并处理用户上传的素材、提示词和生成请求，其数据处理方式、存储地点、保留期限和权属规则以对应服务商的隐私政策和服务条款为准。',
       '用户应自行保管 API Key，并对使用该 Key 产生的请求和费用负责。因 Key 泄露、转借或配置错误产生的损失，由用户自行承担。',
       '本项目不会将用户素材用于与所选供应商无关的用途；法律法规另有规定或用户另行同意的除外。',
     ],
@@ -84,14 +84,14 @@ const RIGHTS_SECTIONS: Array<{
   {
     title: '七、品牌与标识',
     paragraphs: [
-      '“VideoAuto2 Lite”名称、Logo、界面标识等归本项目所有。未经书面许可，用户不得将上述标识用于冒充官方、暗示合作关系、误导宣传或申请注册。',
+      '“卧龙AI”名称、Logo、界面标识等归本项目所有。未经书面许可，用户不得将上述标识用于冒充官方、暗示合作关系、误导宣传或申请注册。',
       '生成内容中可能带有上游模型或中转服务添加的水印、标识或元数据，用户应遵守对应服务商的使用要求。',
     ],
   },
   {
     title: '八、数据与日志',
     paragraphs: [
-      'VideoAuto2 Lite 的任务记录、素材缓存、生成结果和配置默认存储在用户本机。为保障软件运行、故障排查、计费和安全的必要范围，本项目可能记录运行日志、错误信息和任务状态。',
+      '卧龙AI 的任务记录、素材缓存、生成结果和配置默认存储在用户本机。为保障软件运行、故障排查、计费和安全的必要范围，本项目可能记录运行日志、错误信息和任务状态。',
       '本项目不会将用户的输入内容或生成内容用于训练模型，但用户所选第三方供应商是否使用相关数据进行训练，需以该供应商的条款为准。',
     ],
   },
@@ -1358,7 +1358,7 @@ function SettingsPage() {
                   </strong>
                   <small>
                     {provider.provider_type === 'newapi'
-                      ? provider.default_relay ? 'VideoAuto2默认' : '自定义中转'
+                      ? provider.default_relay ? '卧龙AI默认' : '自定义中转'
                       : '通用兼容'}
                     {' · '}
                     {provider.base_url}
@@ -1414,7 +1414,7 @@ function SettingsPage() {
           <label className="field">
             <span>供应商类型</span>
             <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'newapi' | 'generic')}>
-              <option value="newapi">VideoAuto2默认</option>
+              <option value="newapi">卧龙AI默认</option>
               <option value="generic">通用兼容（仅模型列表和视频提交）</option>
             </select>
           </label>
@@ -1532,12 +1532,12 @@ function RightsPage() {
       </div>
       <div className="card form-card legal-doc">
         <div className="legal-meta">
-          <span>发布方：VideoAuto2 Lite 项目</span>
+          <span>发布方：卧龙AI 项目</span>
           <span>更新日期：2026-12-08</span>
         </div>
         <p>
-          本协议用于公示 VideoAuto2 Lite 在内容输入、视频生成和成片使用方面的权属边界与使用规则。
-          VideoAuto2 Lite 是本地客户端软件，视频生成由用户选择的中转/模型服务完成；涉及第三方服务的
+          本协议用于公示 卧龙AI 在内容输入、视频生成和成片使用方面的权属边界与使用规则。
+          卧龙AI 是本地客户端软件，视频生成由用户选择的中转/模型服务完成；涉及第三方服务的
           权利与义务，以对应服务商的条款为准。
         </p>
         {RIGHTS_SECTIONS.map((section) => (
@@ -1749,8 +1749,8 @@ export default function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <div className="logo">V2</div>
-          <div><strong>VideoAuto2</strong><span>Lite Client</span></div>
+          <div className="logo">卧</div>
+          <div><strong>卧龙AI</strong><span>AI Video</span></div>
         </div>
         <nav>
           <button className={tab === 'create' ? 'active' : ''} onClick={() => setTab('create')}>视频创作</button>

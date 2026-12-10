@@ -48,7 +48,7 @@ button { cursor: pointer; }
   width: 42px; height: 42px; border-radius: 12px;
   display: grid; place-items: center;
   background: linear-gradient(135deg, #6d5dfc, #3ba7ff);
-  font-weight: 800; letter-spacing: -1px;
+  font-size: 20px; font-weight: 800; letter-spacing: -1px;
 }
 .brand strong { display: block; font-size: 15px; }
 .brand span { display: block; color: #7f8aa3; font-size: 12px; margin-top: 3px; }

@@ -1,7 +1,7 @@
 {
   "name": "video-auto2-lite",
-  "version": "0.1.42",
-  "description": "VideoAuto2 Lite - reference image to video client",
+  "version": "0.1.43",
+  "description": "卧龙AI - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",
   "license": "MIT",
@@ -71,7 +71,7 @@
       "allowElevation": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "VideoAuto2",
+      "shortcutName": "卧龙AI",
       "artifactName": "VideoAuto2-${version}-${arch}-setup.${ext}"
     },
     "publish": {
