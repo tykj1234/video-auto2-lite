@@ -92,7 +92,10 @@ def _extract_models(payload) -> list[dict]:
                 "id": model_id,
                 "owned_by": owned_by,
                 "is_video": is_gateway_video_model(
-                    model_id, owned_by, include_channels=True
+                    model_id,
+                    owned_by,
+                    include_channels=True,
+                    capabilities=capabilities,
                 ),
                 "display_name": display_name,
                 "status": status,

@@ -179,7 +179,11 @@ def model_family(model_id: str) -> str:
 
 
 def is_gateway_video_model(
-    model_id: str, owned_by: str = "", *, include_channels: bool = False,
+    model_id: str,
+    owned_by: str = "",
+    *,
+    include_channels: bool = False,
+    capabilities: Optional[dict] = None,
 ) -> bool:
     """中转 ``/v1/models`` 全量目录里筛视频模型（设置页「获取模型列表」用）。
 
@@ -196,6 +200,10 @@ def is_gateway_video_model(
         return False
     if "asset" in oid or "asset" in owner:
         return False
+    caps = capabilities if isinstance(capabilities, dict) else {}
+    endpoint_types = caps.get("endpoint_types") or []
+    if any(str(item).strip().lower() == "video" for item in endpoint_types):
+        return True
     if not include_channels and re.search(r"_(?:\d+|self(?:-vip)?)$", oid):
         return False
     if model_family(oid) in ("seedance", "minimax", "kling", "wan"):
@@ -236,6 +244,17 @@ def spec_for(model_id: str) -> Dict:
         base = dict(MODEL_SPECS["kling-4.0"])
     elif low.startswith("wan") or "wan3" in low or "wan-3" in low:
         base = dict(MODEL_SPECS["wan3.0-video"])
+    elif low.startswith("yx-"):
+        # YuxiBox Channel 2：/v1/video/generations 扁平 DTO，字段与 m-* 不同。
+        base = {
+            "durations": list(range(4, 13)),
+            "resolutions": ["1080p"],
+            "aspect_ratios": ["9:16", "16:9", "4:3", "3:4", "1:1"],
+            "family": "yuxi",
+            "ref_image_cap": 10,
+            "param_style": "yuxi_flat",
+            "submit_path": "/v1/video/generations",
+        }
     else:
         base = {
             "durations": [5, 10],

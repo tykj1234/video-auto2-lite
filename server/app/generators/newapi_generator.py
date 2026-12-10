@@ -446,6 +446,7 @@ class NewApiVideoGenerator:
         _audio_items: List[dict] = []
         _audio_urls: List[str] = []
         is_mega = str(model_id or "").startswith("m-")
+        is_yuxi = str(model_id or "").startswith("yx-")
         if reference_audio_paths:
             if not is_mega and model_id not in REF_AUDIO_MODELS:
                 raise RuntimeError(
@@ -489,18 +490,18 @@ class NewApiVideoGenerator:
                            len(refs), model_id, cap, cap)
             refs = refs[:cap]
 
-        if refs and is_mega:
-            # m-* 走 /v1 扁平接口：参考图必须先转 file_url，再放 reference_images 数组。
+        if refs and (is_mega or is_yuxi):
+            # m-* / yx-* 走 /v1 扁平接口：参考图必须先转 file_url。
             from generators.relay_upload import RelayUploadError, upload_image
             try:
                 urls = [upload_image(x) for x in refs]
             except RelayUploadError as exc:
-                raise RuntimeError(f"[中转] m-* 参考图上传失败：{exc}") from exc
+                raise RuntimeError(f"[中转] 参考图上传失败：{exc}") from exc
             if not urls:
-                raise RuntimeError("[中转] m-* 参考图上传未返回 file_url，已终止提交")
+                raise RuntimeError("[中转] 参考图上传未返回 file_url，已终止提交")
             image_url = urls[0]
             content_refs = urls
-            logger.info("[中转] m-* %d 张参考图走 upload-url file_url 数组", len(urls))
+            logger.info("[中转] %s %d 张参考图走 upload-url file_url 数组", model_id, len(urls))
         elif refs and _is_jy:
             # 剪映渠道：上游要求公网 http(s):// 图片地址，本地图先走 upload-url。
             from generators.relay_upload import RelayUploadError, upload_image
@@ -590,6 +591,20 @@ class NewApiVideoGenerator:
                 "ratio": aspect_ratio or "9:16",
                 "resolution": (resolution or "720p").lower(),
             }
+        elif param_style == "yuxi_flat" or is_yuxi:
+            # YuxiBox Channel 2 扁平 DTO：seconds/aspect_ratio/image_urls。
+            payload = {
+                "model": model_id,
+                "prompt": prompt or "",
+                "seconds": dur,
+                "resolution": res_value,
+                "aspect_ratio": aspect_ratio or "16:9",
+            }
+            image_urls = list(dict.fromkeys(
+                ([image_url] if image_url else []) + list(content_refs)
+            ))
+            if image_urls:
+                payload["image_urls"] = image_urls
         elif is_mega:
             # m-* 走 /v1 扁平 DTO：参考图/音频只传 file_url 数组，禁止 content[]。
             payload = {

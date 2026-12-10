@@ -1,5 +1,10 @@
 # 卧龙AI 更新记录
 
+## 0.1.46 · 2026-12-11
+
+- 视频模型筛选改用 `/v1/models` 的 `endpoint_types`，修复 `yx-magi-2` 等非前缀模型被过滤。
+- 新增 YuxiBox Channel 2 协议：`/v1/video/generations`，字段 `seconds / aspect_ratio / image_urls`。
+
 ## 0.1.45 · 2026-12-11
 
 - 侧边栏“卧”字改用龙形图标。

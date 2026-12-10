@@ -312,11 +312,34 @@ def test_balance_endpoint_envelope(monkeypatch):
     assert response.headers["cache-control"] == "no-store"
 
 
+def test_yuxi_magi_spec():
+    from generators.newapi_models import spec_for
+
+    spec = spec_for("yx-magi-2")
+    assert spec["param_style"] == "yuxi_flat"
+    assert spec["submit_path"] == "/v1/video/generations"
+    assert spec["durations"] == list(range(4, 13))
+    assert spec["resolutions"] == ["1080p"]
+    assert spec["ref_image_cap"] == 10
+
+
 def test_gateway_video_model_includes_muse():
     from generators.newapi_models import is_gateway_video_model
 
     assert is_gateway_video_model("m-muse-video", "api-relay", include_channels=True)
+    assert is_gateway_video_model(
+        "yx-magi-2",
+        "api-relay",
+        include_channels=True,
+        capabilities={"endpoint_types": ["openai", "video"]},
+    )
     assert not is_gateway_video_model("deepseek-v4.1-flash", "api-relay", include_channels=True)
+    assert not is_gateway_video_model(
+        "chat-only",
+        "api-relay",
+        include_channels=True,
+        capabilities={"endpoint_types": ["openai"]},
+    )
 
 
 def test_task_video_url_roundtrip():
