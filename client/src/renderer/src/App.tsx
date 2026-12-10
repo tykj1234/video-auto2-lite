@@ -265,6 +265,20 @@ async function createVideoThumbnail(bytes: ArrayBuffer): Promise<string> {
   }
 }
 
+function modelTagsText(item: {
+  official?: boolean
+  recommended?: boolean
+  tags?: string[]
+}) {
+  const tags = new Set((item.tags || []).map((tag) => String(tag).toLowerCase()))
+  if (item.official) tags.add('official')
+  if (item.recommended) tags.add('recommended')
+  const labels: string[] = []
+  if (tags.has('official')) labels.push('官方')
+  if (tags.has('recommended')) labels.push('推荐')
+  return labels.length ? ` · ${labels.join(' · ')}` : ''
+}
+
 function modelLatencyText(stats: ModelInfo['stats'] | undefined) {
   const seconds = Number(stats?.avg_latency_sec || 0)
   if (seconds <= 0) return ''
@@ -543,6 +557,7 @@ function CreatePage() {
                   {item.pricing ? ` · ${modelPriceLabel(item.pricing, resolution)}` : ' · 价格未收录'}
                   {modelStatsShort(item.stats)}
                   {modelLatencyShort(item.stats)}
+                  {modelTagsText(item)}
                 </option>
               ))}
             </select>
@@ -1486,6 +1501,7 @@ function SettingsPage() {
                         {item.pricing?.label ? `参考价 ${item.pricing.label}` : '价格未知'}
                         {' · '}
                         {modelStatsText(item.stats)}
+                        {modelTagsText(item)}
                       </small>
                     </div>
                   </label>

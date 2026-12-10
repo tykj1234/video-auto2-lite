@@ -418,7 +418,7 @@ class NewApiVideoGenerator:
             )
         spec = spec_for(model_id)
         param_style = spec.get("param_style") or "newapi_flat"
-        if param_style not in ("newapi_flat", "ark_content"):
+        if param_style not in ("newapi_flat", "ark_content", "yuxi_flat"):
             raise RuntimeError(
                 f"[中转] 模型 {model_id} 配置为参数风格 {param_style}，当前生成器尚未实现；"
                 "请先在 newapi_generator 补对应分支（不要假定与火山 ARK 一致）"
@@ -537,12 +537,26 @@ class NewApiVideoGenerator:
             if not urls:
                 raise RuntimeError("[中转] 参考图上传未返回 file_url，已终止提交")
 
+        catalog_entry = {}
         dynamic_caps = {}
         try:
             from model_catalog import models_for_active
-            dynamic_caps = (models_for_active().get(model_id) or {}).get("capabilities") or {}
+            catalog_entry = models_for_active().get(model_id) or {}
+            dynamic_caps = catalog_entry.get("capabilities") or {}
         except Exception:
+            catalog_entry = {}
             dynamic_caps = {}
+        style_map = {
+            "m_flat": "newapi_flat",
+            "channel2_flat": "yuxi_flat",
+            "ark_content": "ark_content",
+        }
+        catalog_style = str(catalog_entry.get("video_api_style") or "").strip().lower()
+        if catalog_style in style_map:
+            param_style = style_map[catalog_style]
+        catalog_submit_path = str(catalog_entry.get("submit_path") or "").strip()
+        if catalog_submit_path.startswith("/"):
+            spec["submit_path"] = catalog_submit_path
         _allowed_res = dynamic_caps.get("resolutions") or spec.get("resolutions") or ["720p"]
         res_value = _clamp_resolution(resolution, _allowed_res)
         w, h = _size_for(aspect_ratio, res_value, fallback_w=width, fallback_h=height)

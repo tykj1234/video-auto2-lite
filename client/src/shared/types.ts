@@ -16,6 +16,17 @@ export interface ModelInfo {
   label: string
   durations?: number[]
   resolutions?: string[]
+  aspect_ratios?: string[]
+  official_model?: string
+  official_tier?: string
+  official?: boolean
+  recommended?: boolean
+  recommend_rank?: number | null
+  category?: string
+  price_source?: string
+  video_api_style?: string
+  submit_path?: string
+  tags?: string[]
   ref_image_cap?: number
   supports_ref_video?: boolean
   ref_video_cap?: number
@@ -175,6 +186,16 @@ export interface RelayModel {
   id: string
   owned_by: string
   is_video: boolean
+  official_model?: string
+  official_tier?: string
+  official?: boolean
+  recommended?: boolean
+  recommend_rank?: number | null
+  category?: string
+  price_source?: string
+  video_api_style?: string
+  submit_path?: string
+  tags?: string[]
   pricing?: ModelPricing | null
   stats?: {
     success?: number

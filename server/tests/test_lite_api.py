@@ -312,6 +312,41 @@ def test_balance_endpoint_envelope(monkeypatch):
     assert response.headers["cache-control"] == "no-store"
 
 
+def test_model_catalog_official_and_recommended_fields():
+    from generators.newapi_models import ui_models
+    from relay_client import _extract_models
+
+    models = _extract_models({
+        "data": [{
+            "id": "yx-magi-2",
+            "owned_by": "api-relay",
+            "display_name": "magi-2",
+            "status": "active",
+            "official_model": "magi-2",
+            "official_tier": "1080p",
+            "official": True,
+            "recommended": True,
+            "recommend_rank": 0,
+            "category": "视频生成",
+            "price_source": "manual",
+            "video_api_style": "channel2_flat",
+            "submit_path": "/v1/video/generations",
+            "tags": ["official", "recommended"],
+            "capabilities": {"endpoint_types": ["video"], "duration_min": 4, "duration_max": 12},
+        }]
+    })
+    assert models[0]["official"] is True
+    assert models[0]["recommended"] is True
+    assert models[0]["recommend_rank"] == 0
+    assert models[0]["video_api_style"] == "channel2_flat"
+
+    ui = ui_models(["yx-magi-2"], {"yx-magi-2": models[0]})
+    assert ui[0]["official"] is True
+    assert ui[0]["recommended"] is True
+    assert ui[0]["tags"] == ["official", "recommended"]
+    assert ui[0]["submit_path"] == "/v1/video/generations"
+
+
 def test_yuxi_magi_spec():
     from generators.newapi_models import spec_for
 

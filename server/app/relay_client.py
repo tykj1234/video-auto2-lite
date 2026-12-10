@@ -71,6 +71,11 @@ def _extract_models(payload) -> list[dict]:
             model_id, owned_by = row.strip(), ""
             display_name, status = "", ""
             pricing = capabilities = stats = None
+            official_model = official_tier = category = ""
+            price_source = video_api_style = submit_path = ""
+            official = recommended = False
+            recommend_rank = None
+            tags = []
         elif isinstance(row, dict):
             model_id = str(
                 row.get("id") or row.get("model_name") or row.get("name") or ""
@@ -83,6 +88,24 @@ def _extract_models(payload) -> list[dict]:
                 row.get("capabilities") if isinstance(row.get("capabilities"), dict) else None
             )
             stats = row.get("stats") if isinstance(row.get("stats"), dict) else None
+            official_model = str(row.get("official_model") or "").strip()
+            official_tier = str(row.get("official_tier") or "").strip()
+            category = str(row.get("category") or "").strip()
+            price_source = str(row.get("price_source") or "").strip()
+            video_api_style = str(row.get("video_api_style") or "").strip()
+            submit_path = str(row.get("submit_path") or "").strip()
+            official = bool(row.get("official"))
+            recommended = bool(row.get("recommended"))
+            try:
+                recommend_rank = int(row.get("recommend_rank"))
+            except (TypeError, ValueError):
+                recommend_rank = None
+            raw_tags = row.get("tags")
+            tags = [
+                str(item).strip()
+                for item in raw_tags
+                if str(item).strip()
+            ] if isinstance(raw_tags, list) else []
         else:
             continue
         if not model_id:
@@ -102,6 +125,16 @@ def _extract_models(payload) -> list[dict]:
                 "pricing": pricing,
                 "capabilities": capabilities,
                 "stats": stats,
+                "official_model": official_model,
+                "official_tier": official_tier,
+                "official": official,
+                "recommended": recommended,
+                "recommend_rank": recommend_rank,
+                "category": category,
+                "price_source": price_source,
+                "video_api_style": video_api_style,
+                "submit_path": submit_path,
+                "tags": tags,
             }
         )
     # 同一模型可能来自多个渠道，仍按 id 去重。

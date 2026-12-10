@@ -72,6 +72,16 @@ def save_catalog_result(base_url: str, api_key: str, result: dict) -> None:
             "pricing": item.get("pricing") if isinstance(item.get("pricing"), dict) else None,
             "capabilities": item.get("capabilities") if isinstance(item.get("capabilities"), dict) else None,
             "stats": item.get("stats") if isinstance(item.get("stats"), dict) else None,
+            "official_model": item.get("official_model") or "",
+            "official_tier": item.get("official_tier") or "",
+            "official": bool(item.get("official")),
+            "recommended": bool(item.get("recommended")),
+            "recommend_rank": item.get("recommend_rank"),
+            "category": item.get("category") or "",
+            "price_source": item.get("price_source") or "",
+            "video_api_style": item.get("video_api_style") or "",
+            "submit_path": item.get("submit_path") or "",
+            "tags": item.get("tags") if isinstance(item.get("tags"), list) else [],
         }
     entry = {
         "base_url": str(base_url or "").rstrip("/"),

@@ -1,5 +1,11 @@
 # 卧龙AI 更新记录
 
+## 0.1.47 · 2026-12-11
+
+- 模型下拉和设置页显示“官方 / 推荐”标签。
+- 接入中转 `official_model / official_tier / recommended / recommend_rank / category / price_source / tags` 字段。
+- 路由支持 `video_api_style / submit_path` 动态选择，新家族可复用现有协议。
+
 ## 0.1.46 · 2026-12-11
 
 - 视频模型筛选改用 `/v1/models` 的 `endpoint_types`，修复 `yx-magi-2` 等非前缀模型被过滤。
