@@ -111,6 +111,7 @@ function createWindow() {
     minWidth: 1080,
     minHeight: 720,
     title: '卧龙AI',
+    icon: join(__dirname, '../../build/icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
