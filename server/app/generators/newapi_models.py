@@ -333,7 +333,10 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             durations = list(range(duration_min, duration_max + 1))
         else:
             durations = list(dynamic_caps.get("durations") or spec.get("durations") or [5, 10])
-        supports_video = mid in NEWAPI_REF_VIDEO_MODELS
+        # 严格按中转动态能力：ref_video_cap 存在且 >0 才支持参考视频。
+        # 中转 v1.4.198 白名单模型返回 5，未放开模型不返回该字段。
+        dynamic_video_cap = dynamic_caps.get("ref_video_cap")
+        supports_video = bool(int(dynamic_video_cap or 0)) if dynamic_video_cap is not None else False
         supports_audio = mid in REF_AUDIO_MODELS
         out.append({
             "value": mid,
@@ -342,7 +345,7 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             "resolutions": resolutions,
             "ref_image_cap": int(spec.get("ref_image_cap") or REF_IMAGE_CAP),
             "supports_ref_video": supports_video,
-            "ref_video_cap": 5 if supports_video else 0,
+            "ref_video_cap": int(dynamic_video_cap or 0),
             "supports_ref_audio": supports_audio,
             "ref_audio_cap": REF_AUDIO_CAP if supports_audio else 0,
             "aspect_ratios": list(

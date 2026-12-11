@@ -145,6 +145,24 @@ def to_data_uri(src: str) -> str:
     return _to_data_uri(src)
 
 
+def relay_supports_ref_video(model_id: str) -> Optional[bool]:
+    """读中转动态能力：ref_video_cap>0 表示可用；缺字段表示不可用。
+
+    返回 None 表示没有动态数据（老中转），调用方回退本地白名单。
+    """
+    try:
+        from model_catalog import models_for_active
+        entry = models_for_active().get(str(model_id or "").strip()) or {}
+        caps = entry.get("capabilities")
+        if not isinstance(caps, dict):
+            return None
+        if "ref_video_cap" not in caps:
+            return None
+        return bool(int(caps.get("ref_video_cap") or 0))
+    except Exception:
+        return None
+
+
 def policy_for(kind: str, model: str = "") -> Optional[RefVideoPolicy]:
     """按 (生成器 kind, 模型 ID) 取参考视频策略；不支持返回 None。"""
     kind = (kind or "").strip().lower()
@@ -152,8 +170,9 @@ def policy_for(kind: str, model: str = "") -> Optional[RefVideoPolicy]:
     if kind == "seedance2":
         return SEEDANCE2_POLICY
     if kind == "newapi":
-        return NEWAPI_POLICY if (not NEWAPI_POLICY.models
-                                   or model in NEWAPI_POLICY.models) else None
+        # 严格按中转动态能力：ref_video_cap 存在且 >0 才允许。
+        # 中转 v1.4.198 起白名单模型会返回 5，未放开模型不返回该字段。
+        return NEWAPI_POLICY if relay_supports_ref_video(model) else None
     return None
 
 

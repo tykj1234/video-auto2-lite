@@ -72,7 +72,8 @@ def submit_video_task(body: CreateVideoTaskRequest):
     if body.reference_video_ids:
         if not capabilities.get("ref_video"):
             raise HTTPException(status_code=400, detail="当前供应商能力未启用参考视频")
-        if body.model not in NEWAPI_REF_VIDEO_MODELS:
+        from generators.ref_video import relay_supports_ref_video
+        if not relay_supports_ref_video(body.model):
             raise HTTPException(status_code=400, detail=f"模型 {body.model} 暂不支持参考视频")
         _validate_media(body.reference_video_ids, get_video_reference, "参考视频", 5)
 
