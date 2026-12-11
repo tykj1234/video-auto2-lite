@@ -36,3 +36,6 @@ client/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# 本地配置备份（含 Key/DB，禁止提交）
+config-backup/
