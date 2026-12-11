@@ -272,6 +272,18 @@ cd D:\自动化任务\video2\server\app
 - Windows NSIS 安装包构建通过，当前产物约 98MB，位于 `client/dist/VideoAuto2-0.1.49-x64-setup.exe`。
 - 当前本地构建使用 `win.signAndEditExecutable=false`，用于避开无管理员权限环境下的 winCodeSign 符号链接问题；正式发布必须配置代码签名并改回 `true`。
 
+## 客户端下载入口（API 中转门户）
+
+API 中转 v1.4.197 起在用户前端提供卧龙AI客户端下载入口，全部指向 Release/latest 稳定地址，不写死版本号：
+
+- 固定跳转（公开）：`https://122.51.215.66/download/wolong` → 302 到 Gitee releases/latest
+- 控制台首页（登录后）：`https://122.51.215.66/portal/`，新增「卧龙AI 客户端」卡片
+- 接入文档下载卡（登录后）：`https://122.51.215.66/portal/docs#download`
+- Gitee 最新版：`https://gitee.com/xuanju-residence/video2/releases/latest`
+- GitHub 最新版（备用）：`https://github.com/tykj1234/video-auto2-lite/releases/latest`
+
+Gitee 只保留最近 2 个版本，用户不要收藏具体版本直链；中转不托管安装包，不承担下载带宽。版本升级时只需发布新 Release，所有入口自动跟随，前端零维护。
+
 ## 下一步
 
 1. 在无 Python 的干净 Windows 机器安装当前安装包，验证内置后端和首次配置流程。

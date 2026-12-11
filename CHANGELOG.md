@@ -1,5 +1,9 @@
 # 卧龙AI 更新记录
 
+## 文档 · 2026-12-12
+
+- API 中转上线卧龙AI客户端下载入口（中转 v1.4.197）。
+
 ## 0.1.49 · 2026-12-11
 
 - 分辨率对齐上游：取 `pricing.by_resolution` 与 `capabilities.resolutions` 并集，修复 H3 只显示 480p。
