@@ -557,7 +557,20 @@ class NewApiVideoGenerator:
         catalog_submit_path = str(catalog_entry.get("submit_path") or "").strip()
         if catalog_submit_path.startswith("/"):
             spec["submit_path"] = catalog_submit_path
-        _allowed_res = dynamic_caps.get("resolutions") or spec.get("resolutions") or ["720p"]
+        # 优先用 pricing.by_resolution（真实可售档），避免 caps 的保守默认值
+        # （如 H3 只写 480p）把 1088p/1440p 等档位降级掉。
+        _dynamic_pricing = catalog_entry.get("pricing") or {}
+        _price_res = (
+            list(_dynamic_pricing.get("by_resolution") or {})
+            if isinstance(_dynamic_pricing, dict) else []
+        )
+        _allowed_res = [str(r).strip().lower() for r in _price_res if str(r).strip()]
+        for r in (dynamic_caps.get("resolutions") or []):
+            normalized = str(r).strip().lower()
+            if normalized and normalized not in _allowed_res:
+                _allowed_res.append(normalized)
+        if not _allowed_res:
+            _allowed_res = list(spec.get("resolutions") or ["720p"])
         res_value = _clamp_resolution(resolution, _allowed_res)
         w, h = _size_for(aspect_ratio, res_value, fallback_w=width, fallback_h=height)
         # 时长优先按上游动态 min/max 逐秒；无缓存时回退模型规格。

@@ -231,8 +231,10 @@ def test_retry_guard_blocks_upstream_submitted_task():
 def test_model_duration_and_audio_capabilities():
     from generators.newapi_models import ui_models
 
-    assert 20 in spec_for("doubao-seedance-2-5")["durations"]
-    assert 25 in spec_for("doubao-seedance-2-5")["durations"]
+    assert 4 in spec_for("doubao-seedance-2-5")["durations"]
+    assert 30 in spec_for("doubao-seedance-2-5")["durations"]
+    assert 4 in spec_for("doubao-seedance-2-0-mini")["durations"]
+    assert 15 in spec_for("doubao-seedance-2-0-mini")["durations"]
     assert 30 not in spec_for("doubao-seedance-2-0-mini")["durations"]
     assert spec_for("MiniMax-H3_10")["durations"] == list(range(4, 16))
 
@@ -542,6 +544,20 @@ def test_dynamic_catalog_pricing_is_preferred():
         },
     )
     assert pricing_only[0]["resolutions"] == ["720p", "1080p"]
+
+    # caps 只写 480p 时，也要用 pricing.by_resolution 的真实可售档。
+    h3_caps_wrong = ui_models(
+        ["m-minimax-h3-f-quick"],
+        {
+            "m-minimax-h3-f-quick": {
+                "pricing": {"by_resolution": {"1088p": 0.1, "1440p": 0.11, "480p": 0.08, "768p": 0.09}},
+                "capabilities": {"resolutions": ["480p"]},
+            }
+        },
+    )
+    assert set(h3_caps_wrong[0]["resolutions"]) == {"480p", "768p", "1088p", "1440p"}
+    assert h3_caps_wrong[0]["resolutions"][0] in {"480p", "768p", "1088p", "1440p"}
+    assert ui[0]["resolutions"] == ["720p", "1080p"]
 
 
 def test_megaai_v1_flat_and_video_url_in_fail_reason():

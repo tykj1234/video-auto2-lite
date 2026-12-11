@@ -46,30 +46,29 @@ MODEL_SPECS: Dict[str, Dict] = {
     },
     "doubao-seedance-2-0-aicc": {
         "label": "Seedance 2.0（AICC）",
-        "durations": [5, 10, 15],
+        "durations": list(range(4, 16)),
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "ref_image_cap": MULTI_REF_IMAGE_CAP,
     },
     "doubao-seedance-2-0-fast": {
         "label": "Seedance 2.0 Fast",
-        "durations": [5, 10, 15],
+        "durations": list(range(4, 16)),
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "ref_image_cap": MULTI_REF_IMAGE_CAP,
     },
     "doubao-seedance-2-0-mini": {
         "label": "Seedance 2.0 Mini",
-        "durations": [5, 10, 15],
+        "durations": list(range(4, 16)),
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "ref_image_cap": MULTI_REF_IMAGE_CAP,
     },
     "doubao-seedance-2-5": {
         "label": "Seedance 2.5",
-        # 源站文档：Seedance 2.5（剪映渠道）4–30s；统一视频入口官方范围 [2,30]。
-        # 非剪映渠道的 30s 真实出片待上游充值后回归；先按文档放出 30s 档。
-        "durations": [5, 10, 15, 20, 25, 30],
+        # 上游确认：Seedance 2.5 为 4–30 秒连续整数。
+        "durations": list(range(4, 31)),
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "ref_image_cap": MULTI_REF_IMAGE_CAP,
@@ -77,7 +76,7 @@ MODEL_SPECS: Dict[str, Dict] = {
     "doubao-seedance-2-0-mini-jy": {
         # 剪映渠道：参考图只接受 upload-url 返回的公网 URL，不走内联/素材库。
         "label": "Seedance 2.0 Mini（内联渠道）",
-        "durations": [5, 10, 15],
+        "durations": list(range(4, 16)),
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "ref_image_cap": 9,
@@ -85,7 +84,7 @@ MODEL_SPECS: Dict[str, Dict] = {
     "doubao-seedance-2-5-jy": {
         # 剪映渠道同 mini-jy：参考图走 upload-url 公网 URL。
         "label": "Seedance 2.5（内联渠道）",
-        "durations": [5, 10, 15, 20, 25, 30],
+        "durations": list(range(4, 31)),
         "resolutions": ["720p", "1080p"],
         "family": "seedance",
         "ref_image_cap": 9,
@@ -302,17 +301,29 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             if isinstance(dynamic_pricing, dict)
             else []
         )
-        raw_resolutions = (
-            dynamic_caps.get("resolutions")
-            or pricing_resolutions
-            or spec.get("resolutions")
-            or ["720p"]
-        )
-        resolutions = [
+        # 取 pricing.by_resolution（真实有价档位）与 capabilities.resolutions 的并集：
+        # - H3 的 caps 常只写 480p，但 pricing 有 480/768/1088/1440 四档，缺一不可；
+        # - 有的模型 pricing 只列部分档，caps 才是全量，也不能丢。
+        # pricing 档位排在前面（更接近真实可售顺序），caps 的额外档位补在后面。
+        cap_resolutions = [
             str(value).strip().lower()
-            for value in raw_resolutions
+            for value in (dynamic_caps.get("resolutions") or [])
             if str(value).strip()
         ]
+        resolutions = [
+            str(value).strip().lower()
+            for value in pricing_resolutions
+            if str(value).strip()
+        ]
+        for value in cap_resolutions:
+            if value not in resolutions:
+                resolutions.append(value)
+        if not resolutions:
+            resolutions = [
+                str(value).strip().lower()
+                for value in (spec.get("resolutions") or ["720p"])
+                if str(value).strip()
+            ]
         try:
             duration_min = int(dynamic_caps.get("duration_min") or 0)
             duration_max = int(dynamic_caps.get("duration_max") or 0)
