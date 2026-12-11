@@ -39,3 +39,6 @@ Thumbs.db
 
 # 本地配置备份（含 Key/DB，禁止提交）
 config-backup/
+
+# 本地构建缓存（Electron 离线包，通过 junction 接到 C 盘）
+.cache/
