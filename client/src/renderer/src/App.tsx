@@ -481,8 +481,8 @@ function CreatePage() {
         aspect_ratio: aspectRatio,
         resolution,
         reference_ids: references.map((item) => item.reference_id),
-        reference_video_ids: videoCap ? videos.map((item) => item.reference_id) : [],
-        reference_audio_ids: audioCap ? audios.map((item) => item.reference_id) : [],
+        reference_video_ids: videoCap ? videos.slice(0, videoCap).map((item) => item.reference_id) : [],
+        reference_audio_ids: audioCap ? audios.slice(0, audioCap).map((item) => item.reference_id) : [],
       })
       setPrompt('')
       setReferences([])

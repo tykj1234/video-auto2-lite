@@ -27,12 +27,11 @@
 - 计费：输入视频时长计入计费时长（jy 480P 实测 ≈3.2 分/s）——VIDEO 端按条
   计数模式（1 积分/条）不受影响
 """
-import json as _json
 import logging
 import mimetypes
 import re
 import subprocess
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -145,10 +144,25 @@ def to_data_uri(src: str) -> str:
     return _to_data_uri(src)
 
 
+def relay_ref_video_cap(model_id: str) -> int:
+    """读中转动态能力里的参考视频上限；缺字段/非法值按 0。"""
+    try:
+        from model_catalog import models_for_active
+        entry = models_for_active().get(str(model_id or "").strip()) or {}
+        caps = entry.get("capabilities")
+        if not isinstance(caps, dict):
+            return 0
+        return max(0, int(caps.get("ref_video_cap") or 0))
+    except (TypeError, ValueError):
+        return 0
+    except Exception:
+        return 0
+
+
 def relay_supports_ref_video(model_id: str) -> Optional[bool]:
     """读中转动态能力：ref_video_cap>0 表示可用；缺字段表示不可用。
 
-    返回 None 表示没有动态数据（老中转），调用方回退本地白名单。
+    返回 None 表示模型目录无数据（如未同步/未知模型），调用方按不可用处理。
     """
     try:
         from model_catalog import models_for_active
@@ -158,7 +172,7 @@ def relay_supports_ref_video(model_id: str) -> Optional[bool]:
             return None
         if "ref_video_cap" not in caps:
             return None
-        return bool(int(caps.get("ref_video_cap") or 0))
+        return int(caps.get("ref_video_cap") or 0) > 0
     except Exception:
         return None
 
@@ -172,7 +186,12 @@ def policy_for(kind: str, model: str = "") -> Optional[RefVideoPolicy]:
     if kind == "newapi":
         # 严格按中转动态能力：ref_video_cap 存在且 >0 才允许。
         # 中转 v1.4.198 起白名单模型会返回 5，未放开模型不返回该字段。
-        return NEWAPI_POLICY if relay_supports_ref_video(model) else None
+        cap = relay_ref_video_cap(model)
+        if cap <= 0:
+            return None
+        if cap == NEWAPI_POLICY.max_videos:
+            return NEWAPI_POLICY
+        return replace(NEWAPI_POLICY, max_videos=cap)
     return None
 
 

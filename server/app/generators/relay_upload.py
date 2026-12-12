@@ -95,6 +95,8 @@ def _cache_key(path: Path) -> str:
 
 
 def _renew(file_id: str, base: str, key: str) -> Optional[str]:
+    # trust_env=False：素材上传/续签强制直连，避免开发机系统代理干扰预签名 PUT。
+    # 普通用户没有代理环境变量，此设置与默认行为一致。
     try:
         with httpx.Client(timeout=20, trust_env=False) as client:
             response = client.post(
@@ -119,6 +121,7 @@ def _upload_bytes(path: Path, data: bytes, content_type: str) -> str:
         raise RelayUploadError("未配置中转 API Key，无法上传参考素材")
     base = get_base_url()
     headers = {"Authorization": f"Bearer {api_key}"}
+    # 与 _renew 一致：上传链路直连，不跟随开发机系统代理。
     try:
         with httpx.Client(timeout=60, trust_env=False) as client:
             response = client.post(

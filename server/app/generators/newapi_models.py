@@ -280,15 +280,13 @@ def spec_for(model_id: str) -> Dict:
 def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = None) -> List[Dict]:
     """生成前端 ``models[]`` 项（与 VideoGeneratorProfile.describe() 同形）。
 
-    优先使用上游 /v1/models 返回的动态价格和显示名；没有动态数据时回退
-    本地 MODEL_SPECS / PRICES。动态 capabilities 暂不覆盖生成校验，
-    避免上游放行但生成器尚未适配时放出不支持的参考素材入口。
+    优先使用上游 /v1/models 返回的动态价格、显示名和能力；没有动态数据时回退
+    本地 MODEL_SPECS / PRICES。参考视频入口严格按 capabilities.ref_video_cap 判断。
     """
     ids = [str(x).strip() for x in (model_ids or []) if str(x).strip()]
     ids = [x for x in ids if is_video_model(x)]
     if not ids:
         return []
-    from generators.ref_video import NEWAPI_REF_VIDEO_MODELS
     catalog = catalog or {}
     out: List[Dict] = []
     for mid in ids:
@@ -336,7 +334,11 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
         # 严格按中转动态能力：ref_video_cap 存在且 >0 才支持参考视频。
         # 中转 v1.4.198 白名单模型返回 5，未放开模型不返回该字段。
         dynamic_video_cap = dynamic_caps.get("ref_video_cap")
-        supports_video = bool(int(dynamic_video_cap or 0)) if dynamic_video_cap is not None else False
+        try:
+            video_cap_value = max(0, int(dynamic_video_cap)) if dynamic_video_cap is not None else 0
+        except (TypeError, ValueError):
+            video_cap_value = 0
+        supports_video = video_cap_value > 0
         supports_audio = mid in REF_AUDIO_MODELS
         out.append({
             "value": mid,
@@ -345,7 +347,7 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             "resolutions": resolutions,
             "ref_image_cap": int(spec.get("ref_image_cap") or REF_IMAGE_CAP),
             "supports_ref_video": supports_video,
-            "ref_video_cap": int(dynamic_video_cap or 0),
+            "ref_video_cap": video_cap_value,
             "supports_ref_audio": supports_audio,
             "ref_audio_cap": REF_AUDIO_CAP if supports_audio else 0,
             "aspect_ratios": list(

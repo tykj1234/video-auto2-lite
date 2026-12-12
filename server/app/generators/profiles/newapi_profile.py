@@ -19,7 +19,6 @@ from __future__ import annotations
 import logging
 from typing import Dict, List, Optional
 
-from .base import VideoGeneratorProfile
 from .seedance2_profile import Seedance2Profile
 from generators.newapi_models import (
     DEFAULT_MODEL, REF_IMAGE_CAP, spec_for, ui_models,
@@ -80,16 +79,16 @@ class NewApiProfile(Seedance2Profile):
         return int(spec.get("ref_image_cap") or REF_IMAGE_CAP)
 
     def model_supports_ref_video(self, model: str = "") -> bool:
-        """参考视频仅中转已放开的 4 个模型（白名单唯一事实源 = ref_video 模块）。
+        """参考视频按中转动态能力判断（capabilities.ref_video_cap > 0）。
 
-        其他模型（含 doubao-seedance-2-0-mini / 2-5 / fast 等 token 系）提交参考
-        视频会 503/400；前端据此禁用入口，不让用户白等。
+        中转 v1.4.198 起白名单模型返回 5，未放开模型不返回该字段；
+        前端据此禁用入口，避免提交后 400。
         """
-        from generators.ref_video import NEWAPI_REF_VIDEO_MODELS
+        from generators.ref_video import relay_supports_ref_video
         m = str(model or "").strip()
         if not m and self.models:
             m = str(self.models[0].get("value") or "").strip()
-        return bool(m and m in NEWAPI_REF_VIDEO_MODELS)
+        return bool(m) and bool(relay_supports_ref_video(m))
 
     # ── 提示词 ────────────────────────────────────────────────────────
     def to_prompt(

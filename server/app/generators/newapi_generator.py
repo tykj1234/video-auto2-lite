@@ -40,7 +40,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import Callable, List, Optional
 from urllib.parse import urlparse
 
 import httpx
@@ -424,17 +424,17 @@ class NewApiVideoGenerator:
                 "请先在 newapi_generator 补对应分支（不要假定与火山 ARK 一致）"
             )
 
-        # 参考视频（2026-11-22 中转白名单放开，首批仅 mini-jy）：
-        # 策略/白名单/校验统一在 generators.ref_video 模块（渠道→模型→策略唯一事实源）
+        # 参考视频：是否支持与数量上限统一读中转动态能力
+        # （generators.ref_video.policy_for → capabilities.ref_video_cap）
         from generators import ref_video as _ref_video_mod
         _video_items: List[dict] = []
         if reference_videos:
-            # 仅在真的带了参考视频时才校验模型白名单（不影响不带视频的正常提交）
+            # 仅在真的带了参考视频时才校验模型能力（不影响不带视频的正常提交）
             _rv_policy = _ref_video_mod.policy_for("newapi", model_id)
             if _rv_policy is None:
                 raise RuntimeError(
-                    f"[中转] 模型 {model_id} 暂不支持参考视频（中转白名单首批仅 "
-                    "doubao-seedance-2-0-mini-jy）；请改选 mini-jy 或去掉参考视频后重试")
+                    f"[中转] 模型 {model_id} 暂不支持参考视频；"
+                    "请在中转 /v1/models 中确认 capabilities.ref_video_cap 后再试")
             _video_items, _rv_meta = _ref_video_mod.build_items(
                 _rv_policy, reference_videos, uploader=_upload_ref_video)
             if _video_items:
@@ -554,6 +554,11 @@ class NewApiVideoGenerator:
         catalog_style = str(catalog_entry.get("video_api_style") or "").strip().lower()
         if catalog_style in style_map:
             param_style = style_map[catalog_style]
+        if _video_items and param_style != "ark_content":
+            # 只有 ark_content 载荷会携带参考视频项；扁平协议尚无对应字段。
+            # 宁可显式报错，也不静默丢弃用户的参考视频。
+            raise RuntimeError(
+                f"[中转] 模型 {model_id} 的协议（{param_style}）暂不支持参考视频载荷")
         catalog_submit_path = str(catalog_entry.get("submit_path") or "").strip()
         if catalog_submit_path.startswith("/"):
             spec["submit_path"] = catalog_submit_path

@@ -13,7 +13,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from api import balance, models, settings as settings_api, uploads, videos
-from config import settings
 from logging_setup import LOG_FILE, configure_logging
 from model_catalog import load_catalog_cache, refresh_active_catalog
 from relay_config import load_runtime_relay_config

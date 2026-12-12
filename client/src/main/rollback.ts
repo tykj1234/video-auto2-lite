@@ -67,7 +67,7 @@ export async function prepareRollbackBeforeInstall(currentVersion: string): Prom
         downloaded = true
         break
       } catch (error) {
-        clientLog.warn('rollback', error, `backup download failed ${url}`)
+        clientLog.warn('rollback', `backup download failed ${url}`, error)
       } finally {
         clearTimeout(timer)
       }

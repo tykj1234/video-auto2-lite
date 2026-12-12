@@ -576,6 +576,42 @@ def test_megaai_v1_flat_and_video_url_in_fail_reason():
     ) == url
 
 
+def test_ref_video_capability_follows_relay_capabilities(monkeypatch):
+    import model_catalog
+    from generators.newapi_models import ui_models
+    from generators.ref_video import policy_for, relay_supports_ref_video
+
+    catalog = {
+        "with-video": {"capabilities": {"ref_video_cap": 5}},
+        "zero-video": {"capabilities": {"ref_video_cap": 0}},
+        "no-field": {"capabilities": {"duration_min": 4, "duration_max": 15}},
+        "no-caps": {"capabilities": None},
+    }
+    monkeypatch.setattr(model_catalog, "models_for_active", lambda: catalog)
+
+    assert relay_supports_ref_video("with-video") is True
+    assert relay_supports_ref_video("zero-video") is False
+    assert relay_supports_ref_video("no-field") is None
+    assert relay_supports_ref_video("no-caps") is None
+    assert relay_supports_ref_video("unknown") is None
+
+    assert policy_for("newapi", "with-video") is not None
+    assert policy_for("newapi", "zero-video") is None
+    assert policy_for("newapi", "no-field") is None
+
+    ui = ui_models(
+        ["with-video", "zero-video", "no-field"],
+        {k: v for k, v in catalog.items() if k != "no-caps"},
+    )
+    by_id = {item["value"]: item for item in ui}
+    assert by_id["with-video"]["supports_ref_video"] is True
+    assert by_id["with-video"]["ref_video_cap"] == 5
+    assert by_id["zero-video"]["supports_ref_video"] is False
+    assert by_id["zero-video"]["ref_video_cap"] == 0
+    assert by_id["no-field"]["supports_ref_video"] is False
+    assert by_id["no-field"]["ref_video_cap"] == 0
+
+
 def test_oversized_image_is_compressed_before_upload():
     import io
     import os

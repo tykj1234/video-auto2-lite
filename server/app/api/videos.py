@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 
 from api.auth import require_access_token
 from generators.newapi_models import REF_AUDIO_CAP, REF_AUDIO_MODELS, spec_for
-from generators.ref_video import NEWAPI_REF_VIDEO_MODELS
 from relay_config import get_base_url, get_capabilities, get_provider_name
 from services.task_recovery import TaskRecoveryError, recover_task
 from storage.database import (
@@ -72,10 +71,11 @@ def submit_video_task(body: CreateVideoTaskRequest):
     if body.reference_video_ids:
         if not capabilities.get("ref_video"):
             raise HTTPException(status_code=400, detail="当前供应商能力未启用参考视频")
-        from generators.ref_video import relay_supports_ref_video
+        from generators.ref_video import relay_ref_video_cap, relay_supports_ref_video
         if not relay_supports_ref_video(body.model):
             raise HTTPException(status_code=400, detail=f"模型 {body.model} 暂不支持参考视频")
-        _validate_media(body.reference_video_ids, get_video_reference, "参考视频", 5)
+        cap = relay_ref_video_cap(body.model) or 5
+        _validate_media(body.reference_video_ids, get_video_reference, "参考视频", cap)
 
     if body.reference_audio_ids:
         if not capabilities.get("ref_audio"):

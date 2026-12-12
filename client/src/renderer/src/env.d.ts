@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+
 import type { Video2Api } from '../../preload'
 
 declare global {

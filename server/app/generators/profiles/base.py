@@ -72,7 +72,7 @@ class VideoGeneratorProfile(abc.ABC):
         """该模型是否支持参考视频——前端按模型禁用选择器的唯一事实源。
 
         默认跟 Profile 级；渠道内分模型时子类覆盖：
-          - newapi：仅中转已放开的 4 个模型（见 ref_video.NEWAPI_REF_VIDEO_MODELS）
+          - newapi：按中转 /v1/models 的 capabilities.ref_video_cap 动态判断
           - shijie：仅 seedance2.5-stable
         不覆盖的（seedance2/minimax）沿用 Profile 级 supports_ref_videos。
         """
