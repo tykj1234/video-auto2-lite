@@ -148,6 +148,21 @@ function errorText(error: unknown) {
   return text
 }
 
+// 复用提示里的「建议先下载原视频」单独红色加粗强调
+const DOWNLOAD_HINT = '建议先下载原视频'
+
+function MessageText({ text }: { text: string }) {
+  const index = text.indexOf(DOWNLOAD_HINT)
+  if (index < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, index)}
+      <strong className="message-warn">{DOWNLOAD_HINT}</strong>
+      {text.slice(index + DOWNLOAD_HINT.length)}
+    </>
+  )
+}
+
 // 删除中间素材时同步重排提示词里的 @图片N/@视频N/@音频N，避免编号错位。
 function renumberMentions(
   text: string,
@@ -255,6 +270,8 @@ function PromptEditor({
   const rangeRef = useRef<Range | null>(null)
   const composingRef = useRef(false)
   const [mentionOpen, setMentionOpen] = useState(false)
+  // 上方空间不够时把引用区翻到编辑器下方，避免整块被顶出可视区。
+  const [mentionFlip, setMentionFlip] = useState(false)
 
   useEffect(() => {
     const editor = editorRef.current
@@ -285,6 +302,7 @@ function PromptEditor({
       return
     }
     rangeRef.current = range.cloneRange()
+    setMentionFlip(editor.getBoundingClientRect().top < 320)
     setMentionOpen(true)
   }
 
@@ -391,7 +409,7 @@ function PromptEditor({
         }}
       />
       {mentionOpen && (
-        <div className={mentionBelow ? 'mention-popover below' : 'mention-popover'}>
+        <div className={mentionBelow ? 'mention-popover below' : mentionFlip ? 'mention-popover flip' : 'mention-popover'}>
           <div className="mention-head">插入引用</div>
           {items.length === 0 && <div className="mention-empty">先上传参考素材</div>}
           {items.map(({ kind, index, item }) => (
@@ -399,6 +417,7 @@ function PromptEditor({
               type="button"
               className="mention-item"
               key={`${kind}-${item.reference_id}`}
+              title={item.filename}
               onMouseDown={(event) => {
                 event.preventDefault()
                 insertToken(kind, index)
@@ -734,6 +753,14 @@ function CreatePage({
   const [promptDraft, setPromptDraft] = useState('')
   // 移除被引用素材时，把提示显示在对应素材卡片下面，5 秒后自动消失。
   const [removeHint, setRemoveHint] = useState<{ id: string; text: string } | null>(null)
+  // 移除素材前统一弹确认：删除后编号会重排，避免误删。
+  const [pendingRemove, setPendingRemove] = useState<{
+    kind: '图片' | '视频' | '音频'
+    index: number
+    name: string
+  } | null>(null)
+  // 侧栏任务详情：成功/失败都能看，提示词按原样展示。
+  const [sideDetail, setSideDetail] = useState<VideoTask | null>(null)
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
   const [dropUploading, setDropUploading] = useState(0)
@@ -903,7 +930,6 @@ function CreatePage({
     setResolution(task.resolution)
     setReuseId(task.id)
     setReuseNo(number)
-    setMessage(`已复用任务 #${number}，可直接改提示词和素材，点「生成」会覆盖这条任务（编号不变）`)
     try {
       const load = (ids: string[] | undefined) =>
         Promise.all((ids || []).map((id) => window.video2.api.referenceMedia(id)))
@@ -915,6 +941,7 @@ function CreatePage({
       setReferences(images)
       setVideos(vids)
       setAudios(auds)
+      setMessage(`可直接改提示词和素材，点「生成」会覆盖这条任务（编号不变）建议先下载原视频`)
     } catch (error) {
       setMessage(errorText(error))
     }
@@ -1176,6 +1203,28 @@ function CreatePage({
       window.removeEventListener('drop', onWindowDrop)
     }
   }, [])
+
+  // 点「移除」先弹确认；仍在提示词里被引用的素材直接锁定，不允许删除。
+  function askRemove(kind: '图片' | '视频' | '音频', index: number) {
+    const list = kind === '图片' ? references : kind === '视频' ? videos : audios
+    const item = list[index]
+    if (!item) return
+    if (mentionsMaterial(prompt, kind, index)) {
+      setRemoveHint({ id: item.reference_id, text: '提示词仍在引用该素材，请先删除对应引用后再移除' })
+      return
+    }
+    setRemoveHint(null)
+    setPendingRemove({ kind, index, name: item.filename })
+  }
+
+  function confirmRemove() {
+    if (!pendingRemove) return
+    const { kind, index } = pendingRemove
+    setPendingRemove(null)
+    if (kind === '图片') removeReference(index)
+    else if (kind === '视频') removeVideo(index)
+    else removeAudio(index)
+  }
 
   function removeReference(index: number) {
     const item = references[index]
@@ -1476,80 +1525,86 @@ function CreatePage({
           </div>
           <div className="reference-grid">
             {references.map((item, index) => (
-              <div className="reference-item" key={item.reference_id}>
+              <div
+                className="reference-item"
+                key={item.reference_id}
+                title={
+                  item.compressed && item.original_size
+                    ? `${item.filename} · 已压缩 ${(item.original_size / 1024 / 1024).toFixed(1)}→${(item.size / 1024 / 1024).toFixed(1)}MB`
+                    : item.filename
+                }
+              >
                 {item.preview && <img src={item.preview} alt={`图片${index + 1}`} />}
                 <span>图片{index + 1}</span>
-                <small>
-                  {item.filename}
-                  {item.compressed && item.original_size
-                    ? ` · 已压缩 ${(item.original_size / 1024 / 1024).toFixed(1)}→${(item.size / 1024 / 1024).toFixed(1)}MB`
-                    : ''}
-                </small>
-                <button onClick={() => removeReference(index)}>移除</button>
+                <button onClick={() => askRemove('图片', index)}>移除</button>
                 {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
               </div>
             ))}
             {references.length === 0 && <div className="empty-reference">尚未上传参考图</div>}
           </div>
 
-          <div className="reference-head">
-            <div>
-              <strong>参考视频</strong>
-              <span>
-                {videoCap
-                  ? `最多 ${videoCap} 个，单条 ≤${isSeedance25 ? 30 : 15} 秒、总时长 ≤${isSeedance25 ? 30 : 15} 秒，像素不低于 480P`
-                  : '当前模型不支持参考视频'}
-              </span>
-            </div>
-            <button
-              className="secondary"
-              onClick={selectVideos}
-              disabled={busy || !videoCap || videos.length >= videoCap}
-            >
-              上传视频
-            </button>
-          </div>
-          <div className="reference-grid media-grid">
-            {videos.map((item, index) => (
-              <div className="reference-item" key={item.reference_id}>
-                <span>视频{index + 1}</span>
-                <small>{item.filename}</small>
-                <button onClick={() => removeVideo(index)}>移除</button>
-                {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
+          <div className="media-row">
+            <div className="media-col media-col-audio">
+              <div className="reference-head">
+                <div>
+                  <strong>参考音频</strong>
+                  <span>
+                    {audioCap
+                      ? isSeedance25
+                        ? `最多 ${audioCap} 段，WAV/MP3，每段 2–30 秒、合计 ≤30 秒；2.5 可只传音频，无需搭配图片/视频`
+                        : `最多 ${audioCap} 段，WAV/MP3，每段 2–15 秒、合计 ≤15 秒；2.0 必须搭配参考图或参考视频`
+                      : '当前模型不支持参考音频'}
+                  </span>
+                </div>
+                <button
+                  className="secondary"
+                  onClick={selectAudios}
+                  disabled={busy || !audioCap || audios.length >= audioCap}
+                >
+                  上传音频
+                </button>
               </div>
-            ))}
-            {videos.length === 0 && <div className="empty-reference">{videoCap ? '尚未上传参考视频' : '不可用'}</div>}
-          </div>
+              <div className="reference-grid media-grid">
+                {audios.map((item, index) => (
+                  <div className="reference-item" key={item.reference_id} title={item.filename}>
+                    <span>音频{index + 1}</span>
+                    <button onClick={() => askRemove('音频', index)}>移除</button>
+                    {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
+                  </div>
+                ))}
+                {audios.length === 0 && <div className="empty-reference">{audioCap ? '尚未上传参考音频' : '不可用'}</div>}
+              </div>
+            </div>
 
-          <div className="reference-head">
-            <div>
-              <strong>参考音频</strong>
-              <span>
-                {audioCap
-                  ? isSeedance25
-                    ? `最多 ${audioCap} 段，WAV/MP3，每段 2–30 秒、合计 ≤30 秒；2.5 可只传音频，无需搭配图片/视频`
-                    : `最多 ${audioCap} 段，WAV/MP3，每段 2–15 秒、合计 ≤15 秒；2.0 必须搭配参考图或参考视频`
-                  : '当前模型不支持参考音频'}
-              </span>
-            </div>
-            <button
-              className="secondary"
-              onClick={selectAudios}
-              disabled={busy || !audioCap || audios.length >= audioCap}
-            >
-              上传音频
-            </button>
-          </div>
-          <div className="reference-grid media-grid">
-            {audios.map((item, index) => (
-              <div className="reference-item" key={item.reference_id}>
-                <span>音频{index + 1}</span>
-                <small>{item.filename}</small>
-                <button onClick={() => removeAudio(index)}>移除</button>
-                {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
+            <div className="media-col media-col-video">
+              <div className="reference-head">
+                <div>
+                  <strong>参考视频</strong>
+                  <span>
+                    {videoCap
+                      ? `最多 ${videoCap} 个，单条 ≤${isSeedance25 ? 30 : 15} 秒、总时长 ≤${isSeedance25 ? 30 : 15} 秒，像素不低于 480P`
+                      : '当前模型不支持参考视频'}
+                  </span>
+                </div>
+                <button
+                  className="secondary"
+                  onClick={selectVideos}
+                  disabled={busy || !videoCap || videos.length >= videoCap}
+                >
+                  上传视频
+                </button>
               </div>
-            ))}
-            {audios.length === 0 && <div className="empty-reference">{audioCap ? '尚未上传参考音频' : '不可用'}</div>}
+              <div className="reference-grid media-grid">
+                {videos.map((item, index) => (
+                  <div className="reference-item" key={item.reference_id} title={item.filename}>
+                    <span>视频{index + 1}</span>
+                    <button onClick={() => askRemove('视频', index)}>移除</button>
+                    {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
+                  </div>
+                ))}
+                {videos.length === 0 && <div className="empty-reference">{videoCap ? '尚未上传参考视频' : '不可用'}</div>}
+              </div>
+            </div>
           </div>
 
           <div className="field">
@@ -1585,11 +1640,12 @@ function CreatePage({
 
           {reuseId && (
             <div className="notice">
-              正在复用任务 #{reuseNo}：提交会覆盖它的提示词和参考素材，任务编号保持不变。
+              正在复用任务 #{reuseNo}：可直接改提示词和素材，点「生成」会覆盖这条任务（编号不变）
+              <strong className="message-warn">{DOWNLOAD_HINT}</strong>
               <button className="link-button" onClick={() => setReuseId('')}>取消复用</button>
             </div>
           )}
-          {message && <div className="message">{message}</div>}
+          {message && <div className="message"><MessageText text={message} /></div>}
           <button className="primary submit" onClick={submit} disabled={busy || !model}>
             {busy ? '处理中…' : reuseId ? `生成（覆盖任务 #${reuseNo}）` : '提交生成'}
           </button>
@@ -1647,6 +1703,9 @@ function CreatePage({
                   {task.status === 'failed' && task.provider_task_id && (
                     <button className="secondary side-task-btn" onClick={onOpenTasks}>去手动捞回</button>
                   )}
+                  <button className="secondary side-task-btn" onClick={() => setSideDetail(task)}>
+                    详情
+                  </button>
                   <button
                     className="secondary side-task-btn"
                     onClick={() => onReuse(task, taskNumbers[task.id])}
@@ -1660,6 +1719,36 @@ function CreatePage({
           </div>
         </aside>
       </div>
+
+      {sideDetail && (
+        <div
+          className="preview-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setSideDetail(null)
+          }}
+        >
+          <div className="preview-dialog detail-dialog">
+            <div className="preview-head">
+              <strong>任务 #{taskNumbers[sideDetail.id]} 详情</strong>
+              <button className="secondary" onClick={() => setSideDetail(null)}>关闭</button>
+            </div>
+            <div className="detail-grid">
+              <span>状态</span><strong>{STATUS_TEXT[sideDetail.status]}</strong>
+              <span>模型</span><strong>{sideDetail.model}</strong>
+              <span>时长/比例</span>
+              <strong>{sideDetail.duration}s · {sideDetail.aspect_ratio} · {sideDetail.resolution}</strong>
+              <span>供应商</span><strong>{sideDetail.provider_name || '—'}</strong>
+              <span>创建时间</span><strong>{sideDetail.created_at}</strong>
+              <span>上游任务</span><div><code>{sideDetail.provider_task_id || '—'}</code></div>
+            </div>
+            <label className="field">
+              <span>提示词</span>
+              <textarea className="detail-prompt" value={sideDetail.prompt} readOnly rows={12} />
+            </label>
+            {sideDetail.error && <div className="error">{sideDetail.error}</div>}
+          </div>
+        </div>
+      )}
 
       {expandedPrompt && (
         <div
@@ -1699,6 +1788,28 @@ function CreatePage({
               <span className={`prompt-count${promptDraft.length > promptLimit ? ' over' : ''}`}>
                 {promptDraft.length}/{promptLimit}
               </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {pendingRemove && (
+        <div
+          className="preview-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setPendingRemove(null)
+          }}
+        >
+          <div className="preview-dialog remove-dialog">
+            <div className="preview-head">
+              <strong>移除{pendingRemove.kind}</strong>
+            </div>
+            <p className="remove-text">
+              确定移除「{pendingRemove.name}」吗？删除后{pendingRemove.kind}编号会往前挪，提示词里已经引用的位置会自动改号。
+            </p>
+            <div className="remove-actions">
+              <button className="secondary" onClick={() => setPendingRemove(null)}>取消</button>
+              <button className="primary" onClick={confirmRemove}>确认移除</button>
             </div>
           </div>
         </div>
@@ -1878,7 +1989,7 @@ function TasksPage({
         </div>
         <button className="secondary" onClick={() => load()} disabled={loading}>{loading ? '刷新中…' : '刷新'}</button>
       </div>
-      {message && <div className="message">{message}</div>}
+      {message && <div className="message"><MessageText text={message} /></div>}
 
       {tasks.some((task) => task.status === 'succeeded') && (
         <div className="gallery card">
@@ -2051,7 +2162,7 @@ function TasksPage({
             )}
             <label className="field">
               <span>提示词</span>
-              <textarea value={detailTask.prompt} readOnly rows={4} />
+              <textarea className="detail-prompt" value={detailTask.prompt} readOnly rows={4} />
             </label>
             {detailTask.error && <div className="error">{detailTask.error}</div>}
             <div className="detail-usage">
