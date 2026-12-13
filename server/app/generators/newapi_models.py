@@ -243,9 +243,11 @@ def spec_for(model_id: str) -> Dict:
     if low.startswith("yx-"):
         # YuxiBox Channel 2：/v1/video/generations 扁平 DTO，字段与 m-* 不同。
         # 必须先判：yx-wan-3.0 这类名字带 wan-3，会被万相分支抢先匹配成 /v2 协议。
+        # 分辨率兜底按 720p：上游未给 capabilities.resolutions / pricing.by_resolution 时
+        # （例如 yx-seedance-2.5-flash-w）实际只按 720p 出片，兜底 1080p 会被上游拒绝。
         base = {
             "durations": list(range(4, 13)),
-            "resolutions": ["1080p"],
+            "resolutions": ["720p"],
             "aspect_ratios": ["9:16", "16:9", "4:3", "3:4", "1:1"],
             "family": "yuxi",
             "ref_image_cap": 10,

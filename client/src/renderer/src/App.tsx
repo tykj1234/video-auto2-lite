@@ -704,6 +704,7 @@ function CreatePage({
   reuseTarget,
   onReuseConsumed,
   onReuse,
+  modelsVersion = 0,
 }: {
   onOpenTasks?: () => void
   downloaded: Record<string, string>
@@ -711,6 +712,7 @@ function CreatePage({
   reuseTarget: { task: VideoTask; number: number } | null
   onReuseConsumed: () => void
   onReuse: (task: VideoTask, number: number) => void
+  modelsVersion?: number
 }) {
   const restoredDraft = useRef(parseDraft(window.localStorage.getItem(CREATE_DRAFT_KEY))).current
   const [generators, setGenerators] = useState<GeneratorInfo[]>([])
@@ -805,6 +807,13 @@ function CreatePage({
     }
   }, [modelInfo, resolution, duration, durationOptions, durationScoped])
 
+  // 模型支持的清晰度变了（例如上游只给 720p）时，把失联的旧档位切回第一档，
+  // 避免下拉显示 720p、实际提交的仍是旧 1080p。
+  useEffect(() => {
+    if (!resolutionOptions.length || resolutionOptions.includes(resolution)) return
+    setResolution(resolutionOptions[0])
+  }, [modelInfo, resolution, resolutionOptions])
+
   async function loadGenerators() {
     try {
       const result = await window.video2.api.models()
@@ -864,7 +873,7 @@ function CreatePage({
         setActiveProviderId(active?.id || '')
       })
       .catch((error) => setMessage(errorText(error)))
-  }, [])
+  }, [modelsVersion])
 
   useEffect(() => {
     if (!removeHint) return
@@ -1114,8 +1123,16 @@ function CreatePage({
     event.stopPropagation()
     dragDepth.current = 0
     setDragActive(false)
-    if (busy || dropUploading) return
-    const paths = Array.from(event.dataTransfer.files)
+    await handleDroppedFiles(Array.from(event.dataTransfer.files))
+  }
+
+  // 拖入文件的统一入口：创作页内、侧边栏、页面空白处都走这里。
+  async function handleDroppedFiles(files: File[]) {
+    if (busy || dropUploading) {
+      setMessage('正在处理上一个操作，请稍后再拖入')
+      return
+    }
+    const paths = files
       .map((file) => window.video2.app.pathForFile(file))
       .filter(Boolean)
     if (!paths.length) {
@@ -1124,6 +1141,39 @@ function CreatePage({
     }
     await uploadDroppedFiles(paths)
   }
+
+  // 拖到创作页之外的空白处时，浏览器默认会尝试直接打开文件；
+  // 这里统一兜底：只要创作页可见，窗口任何位置的拖放都按素材上传处理。
+  const dropFilesRef = useRef<(files: File[]) => Promise<void>>(async () => {})
+  useEffect(() => {
+    dropFilesRef.current = handleDroppedFiles
+  })
+  useEffect(() => {
+    function createVisible() {
+      const zone = document.querySelector('.create-drop-zone')
+      return zone !== null && zone.closest('[hidden]') === null
+    }
+    function onWindowDragOver(event: globalThis.DragEvent) {
+      if (!createVisible() || !event.dataTransfer) return
+      if (!Array.from(event.dataTransfer.types).includes('Files')) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    }
+    function onWindowDrop(event: globalThis.DragEvent) {
+      if (!createVisible()) return
+      event.preventDefault()
+      const files = Array.from(event.dataTransfer?.files || [])
+      dragDepth.current = 0
+      setDragActive(false)
+      if (files.length) void dropFilesRef.current(files)
+    }
+    window.addEventListener('dragover', onWindowDragOver)
+    window.addEventListener('drop', onWindowDrop)
+    return () => {
+      window.removeEventListener('dragover', onWindowDragOver)
+      window.removeEventListener('drop', onWindowDrop)
+    }
+  }, [])
 
   function removeReference(index: number) {
     const item = references[index]
@@ -1191,10 +1241,7 @@ function CreatePage({
       const created = reuseId
         ? await window.video2.api.reuseTask(reuseId, payload)
         : await window.video2.api.createTask(payload)
-      setPrompt('')
-      setReferences([])
-      setVideos([])
-      setAudios([])
+      // 提交后保留提示词和参考素材，方便连续微调、批量出片。
       setMessage(reuseId
         ? `已覆盖任务 #${reuseNo} 并重新排队，编号不变。`
         : `任务已提交：${created.task_id}。可以直接继续提交下一条。`)
@@ -2010,7 +2057,7 @@ function TasksPage({
   )
 }
 
-function SettingsPage() {
+function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
   const [settings, setSettings] = useState<ClientSettings>({ serverUrl: '', accessToken: '', downloadDir: '' })
   const [providers, setProviders] = useState<ProviderProfile[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -2233,6 +2280,7 @@ function SettingsPage() {
       const target = result.provider || result.providers.find((item) => item.id === editingId) || null
       applyProvider(target)
       setRelayMessage(`已为该供应商启用 ${selectedModels.length} 个视频模型`)
+      onModelsChanged?.()
     } catch (error) {
       setRelayMessage(errorText(error))
     } finally {
@@ -2248,6 +2296,7 @@ function SettingsPage() {
       await loadProviders(providerId)
       const name = result.provider?.provider_name || '供应商'
       setRelayMessage(`已启用：${name}`)
+      onModelsChanged?.()
     } catch (error) {
       setRelayMessage(errorText(error))
     } finally {
@@ -2762,6 +2811,8 @@ export default function App() {
   }
   // 复用：把失败任务内容填进创作页表单（编号保持不变，提交即覆盖原任务）。
   const [reuseTarget, setReuseTarget] = useState<{ task: VideoTask; number: number } | null>(null)
+  // 设置页保存或启用模型后递增，通知创作页重新拉取模型下拉。
+  const [modelsVersion, setModelsVersion] = useState(0)
   const startReuse = (task: VideoTask, number: number) => {
     setReuseTarget({ task, number })
     setTab('create')
@@ -2795,6 +2846,7 @@ export default function App() {
             reuseTarget={reuseTarget}
             onReuseConsumed={() => setReuseTarget(null)}
             onReuse={startReuse}
+            modelsVersion={modelsVersion}
           />
         </div>
         {/* 任务页同样常驻挂载，切换页签不会丢掉筛选和列表状态 */}
@@ -2806,7 +2858,9 @@ export default function App() {
             onReuse={startReuse}
           />
         </div>
-        {tab === 'settings' && <SettingsPage />}
+        {tab === 'settings' && (
+          <SettingsPage onModelsChanged={() => setModelsVersion((current) => current + 1)} />
+        )}
         {tab === 'rights' && <RightsPage />}
         {tab === 'about' && <AboutPage />}
       </main>

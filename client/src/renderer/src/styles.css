@@ -333,16 +333,16 @@ textarea { resize: vertical; line-height: 1.7; }
 .preview-dialog video { width: 100%; max-height: 72vh; background: #000; border-radius: 10px; }
 .preview-dialog small { color: #69758d; font-family: ui-monospace, monospace; }
 .detail-dialog { width: min(820px, 92vw); overflow-y: auto; }
-.prompt-overlay { place-items: start center; padding: 20px 30px 16px; }
-.prompt-dialog { width: min(1100px, 94vw); height: min(88vh, 960px); max-height: 100%; }
+.prompt-overlay { place-items: start center; padding: 8px 30px; }
+.prompt-dialog { width: min(1100px, 94vw); height: calc(100vh - 16px); max-height: 100%; }
 .prompt-dialog .prompt-wrap { flex: 1 1 0; display: flex; flex-direction: column; min-height: 0; }
 .prompt-dialog .prompt-editor {
   flex: 1 1 0; height: 0; min-height: 140px; max-height: none; resize: none;
 }
 .prompt-dialog .mention-popover.below {
-  /* 引用区固定按内容占两排以内，长文本不能把它压成一条缝。 */
+  /* 引用区吃满弹窗剩余空间，四列最多五排，长文本不能把它压成一条缝。 */
   position: static; top: auto; bottom: auto; margin-top: 10px;
-  flex: 0 0 auto; max-height: 128px; overflow-y: auto; overscroll-behavior: contain;
+  flex: 0 0 auto; max-height: 244px; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-gutter: stable;
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px 8px; align-content: start;
@@ -353,9 +353,9 @@ textarea { resize: vertical; line-height: 1.7; }
   .prompt-dialog .mention-popover.below { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-height: 760px) {
-  .prompt-overlay { padding-top: 12px; }
-  .prompt-dialog { height: calc(100vh - 24px); }
-  .prompt-dialog .mention-popover.below { max-height: 80px; }
+  .prompt-overlay { padding-top: 6px; }
+  .prompt-dialog { height: calc(100vh - 16px); }
+  .prompt-dialog .mention-popover.below { max-height: 120px; }
 }
 .prompt-dialog .mention-head, .prompt-dialog .mention-empty { grid-column: 1 / -1; }
 .prompt-dialog-actions { display: flex; gap: 10px; }

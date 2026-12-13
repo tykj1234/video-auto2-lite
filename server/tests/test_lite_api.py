@@ -422,7 +422,7 @@ def test_yuxi_magi_spec():
     assert spec["param_style"] == "yuxi_flat"
     assert spec["submit_path"] == "/v1/video/generations"
     assert spec["durations"] == list(range(4, 13))
-    assert spec["resolutions"] == ["1080p"]
+    assert spec["resolutions"] == ["720p"]
     assert spec["ref_image_cap"] == 10
 
 
