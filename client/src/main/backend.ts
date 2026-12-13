@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { clientLog } from './logger'
-import { clientLogDirectory } from './runtimePaths'
+import { clientLogDirectory, isDevMode } from './runtimePaths'
 import type { SettingsStore } from './settings'
 
 const BACKEND_PORT = 8765
@@ -41,7 +41,7 @@ export class BackendManager {
   }
 
   async ensureStarted(): Promise<boolean> {
-    if (!app.isPackaged || !this.isLocalServer()) return true
+    if (isDevMode() || !this.isLocalServer()) return true
     if (await this.healthy()) {
       clientLog.info('backend', 'existing backend detected')
       return true

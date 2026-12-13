@@ -4,6 +4,7 @@ import { EventEmitter } from 'node:events'
 import { clientLog } from '../logger'
 import { prepareRollbackBeforeInstall } from '../rollback'
 import { resolveUpdateSource } from '../updateSources'
+import { isDevMode } from '../runtimePaths'
 import type { UpdateStatus } from '../../shared/types'
 
 export class UpdaterManager extends EventEmitter {
@@ -19,11 +20,11 @@ export class UpdaterManager extends EventEmitter {
     version: null,
     releaseDate: null,
     releaseNotes: null,
-    enabled: app.isPackaged,
+    enabled: !isDevMode(),
   }
 
   private mainWindow: BrowserWindow | null = null
-  private readonly enabled = app.isPackaged
+  private readonly enabled = !isDevMode()
   private readonly feedOverride = (process.env.VIDEO2_UPDATE_URL || '').trim()
   private updateSources: string[] = []
   private sourceIndex = 0

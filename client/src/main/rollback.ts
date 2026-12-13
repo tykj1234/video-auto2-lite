@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { clientLog } from './logger'
+import { isDevMode } from './runtimePaths'
 
 interface RollbackState {
   version: string
@@ -29,7 +30,7 @@ function writeState(state: RollbackState) {
 }
 
 export async function prepareRollbackBeforeInstall(currentVersion: string): Promise<boolean> {
-  if (!app.isPackaged) return false
+  if (isDevMode()) return false
   const existing = readState()
   if (
     existing
@@ -85,7 +86,7 @@ export async function prepareRollbackBeforeInstall(currentVersion: string): Prom
 }
 
 export async function handleStartupRollback(healthy: boolean): Promise<boolean> {
-  if (!app.isPackaged) return false
+  if (isDevMode()) return false
   const state = readState()
   if (!state) return false
 
