@@ -150,12 +150,13 @@ def _size_for(aspect_ratio: str, resolution: str,
 
 
 def _ark_bind_refs(prompt: str, n_images: int) -> str:
-    """提示词里的「图片N」引用统一归一成官方绑定语法 ``@图片N``。
+    """提示词里的「图片N」统一归一成 ``@图片N`` 写法。
 
-    ark_content 形态下图片以 ``id="图片N"`` 进 content[]，文本必须用 ``@图片N``
-    引用才能绑定（2026-11-19 智能体对稿：裸「图片N」/``<主体N>`` 定义上游不认）。
-    已带 @ 的不重复加；无数字的「图片」不动；只处理 1..n_images 范围外的也照改
-    （上游自行忽略越界引用）。
+    ``@图片N`` 是文本层面的**顺序引用**：content[] 里第 N 个 role=reference_image
+    的图片项按顺序对应。图片项本身只有 type/image_url/role，官方 schema 没有
+    ``id`` 字段（多传未知字段有被上游拒绝的风险），因此不要给 image_url
+    加 ``id="图片N"``。
+    已带 @ 的不重复加；无数字的「图片」不动；越界引用上游自行忽略。
     """
     import re as _re
     return _re.sub(r"(?<!@)图片\s*(\d{1,2})", r"@图片\1", prompt or "")

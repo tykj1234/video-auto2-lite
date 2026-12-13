@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import dragonIcon from './assets/dragon-icon.png'
 import type {
   ClientSettings,
@@ -108,6 +108,25 @@ function errorText(error: unknown) {
   const text = error instanceof Error ? error.message : String(error)
   void window.video2.app.log('error', 'ui', text).catch(() => undefined)
   return text
+}
+
+// 删除中间素材时同步重排提示词里的 @图片N/@视频N/@音频N，避免编号错位。
+function renumberMentions(
+  text: string,
+  kind: '图片' | '视频' | '音频',
+  removedIndex: number,
+): string {
+  const removed = removedIndex + 1
+  // 1) 先去掉对被删素材的引用（保留其余文字）。
+  let out = text.replace(new RegExp(`@?${kind}${removed}(?!\\d)`, 'g'), '')
+  // 2) 比被删编号大的引用依次前移一位。
+  for (let n = removed + 1; n <= 60; n += 1) {
+    out = out.replace(
+      new RegExp(`(@?)${kind}${n}(?!\\d)`, 'g'),
+      (_match: string, at: string) => `${at}${kind}${n - 1}`,
+    )
+  }
+  return out
 }
 
 function updateErrorText(message: string) {
@@ -337,6 +356,8 @@ function CreatePage() {
   const [generatorKind, setGeneratorKind] = useState('newapi')
   const [model, setModel] = useState('')
   const [prompt, setPrompt] = useState('')
+  const [mentionStart, setMentionStart] = useState<number | null>(null)
+  const promptRef = useRef<HTMLTextAreaElement | null>(null)
   const [duration, setDuration] = useState(5)
   const [aspectRatio, setAspectRatio] = useState('9:16')
   const [resolution, setResolution] = useState('720p')
@@ -464,6 +485,47 @@ function CreatePage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  function onPromptChange(value: string, cursor: number) {
+    setPrompt(value)
+    const before = value.slice(0, cursor)
+    setMentionStart(before.endsWith('@') ? cursor - 1 : null)
+  }
+
+  function insertMention(label: string) {
+    if (mentionStart === null) return
+    const textarea = promptRef.current
+    const cursor = textarea?.selectionStart ?? prompt.length
+    const next = `${prompt.slice(0, mentionStart)}@${label}${prompt.slice(cursor)}`
+    const nextCursor = mentionStart + label.length + 1
+    setPrompt(next)
+    setMentionStart(null)
+    requestAnimationFrame(() => {
+      textarea?.focus()
+      textarea?.setSelectionRange(nextCursor, nextCursor)
+    })
+  }
+
+  function removeReference(index: number) {
+    const item = references[index]
+    if (!item) return
+    setPrompt((current) => renumberMentions(current, '图片', index))
+    setReferences((current) => current.filter((ref) => ref.reference_id !== item.reference_id))
+  }
+
+  function removeVideo(index: number) {
+    const item = videos[index]
+    if (!item) return
+    setPrompt((current) => renumberMentions(current, '视频', index))
+    setVideos((current) => current.filter((ref) => ref.reference_id !== item.reference_id))
+  }
+
+  function removeAudio(index: number) {
+    const item = audios[index]
+    if (!item) return
+    setPrompt((current) => renumberMentions(current, '音频', index))
+    setAudios((current) => current.filter((ref) => ref.reference_id !== item.reference_id))
   }
 
   async function submit() {
@@ -640,7 +702,7 @@ function CreatePage() {
                     ? ` · 已压缩 ${(item.original_size / 1024 / 1024).toFixed(1)}→${(item.size / 1024 / 1024).toFixed(1)}MB`
                     : ''}
                 </small>
-                <button onClick={() => setReferences((current) => current.filter((ref) => ref.reference_id !== item.reference_id))}>移除</button>
+                <button onClick={() => removeReference(index)}>移除</button>
               </div>
             ))}
             {references.length === 0 && <div className="empty-reference">尚未上传参考图</div>}
@@ -668,7 +730,7 @@ function CreatePage() {
               <div className="reference-item" key={item.reference_id}>
                 <span>视频{index + 1}</span>
                 <small>{item.filename}</small>
-                <button onClick={() => setVideos((current) => current.filter((ref) => ref.reference_id !== item.reference_id))}>移除</button>
+                <button onClick={() => removeVideo(index)}>移除</button>
               </div>
             ))}
             {videos.length === 0 && <div className="empty-reference">{videoCap ? '尚未上传参考视频' : '不可用'}</div>}
@@ -696,7 +758,7 @@ function CreatePage() {
               <div className="reference-item" key={item.reference_id}>
                 <span>音频{index + 1}</span>
                 <small>{item.filename}</small>
-                <button onClick={() => setAudios((current) => current.filter((ref) => ref.reference_id !== item.reference_id))}>移除</button>
+                <button onClick={() => removeAudio(index)}>移除</button>
               </div>
             ))}
             {audios.length === 0 && <div className="empty-reference">{audioCap ? '尚未上传参考音频' : '不可用'}</div>}
@@ -704,12 +766,73 @@ function CreatePage() {
 
           <label className="field">
             <span>画面描述</span>
-            <textarea
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder="描述主体、动作、镜头、光线和风格。可使用 @图片1、@视频1、@音频1 引用参考素材。"
-              rows={7}
-            />
+            <div className="prompt-wrap">
+              <textarea
+                ref={promptRef}
+                value={prompt}
+                onChange={(event) =>
+                  onPromptChange(event.target.value, event.target.selectionStart ?? event.target.value.length)
+                }
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setMentionStart(null)
+                }}
+                placeholder="描述主体、动作、镜头、光线和风格。输入 @ 可插入参考素材引用，也可以直接写 图片1、视频1、音频1。"
+                rows={7}
+              />
+              {mentionStart !== null && (
+                <div className="mention-popover">
+                  <div className="mention-head">插入引用</div>
+                  {references.length === 0 && videos.length === 0 && audios.length === 0 && (
+                    <div className="mention-empty">先上传参考素材</div>
+                  )}
+                  {references.map((item, index) => (
+                    <button
+                      type="button"
+                      className="mention-item"
+                      key={item.reference_id}
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        insertMention(`图片${index + 1}`)
+                      }}
+                    >
+                      {item.preview ? <img src={item.preview} alt="" /> : <span className="mention-box" />}
+                      <span>图片{index + 1}</span>
+                    </button>
+                  ))}
+                  {videos.map((item, index) => (
+                    <button
+                      type="button"
+                      className="mention-item"
+                      key={item.reference_id}
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        insertMention(`视频${index + 1}`)
+                      }}
+                    >
+                      <span className="mention-box" />
+                      <span>视频{index + 1}</span>
+                    </button>
+                  ))}
+                  {audios.map((item, index) => (
+                    <button
+                      type="button"
+                      className="mention-item"
+                      key={item.reference_id}
+                      onMouseDown={(event) => {
+                        event.preventDefault()
+                        insertMention(`音频${index + 1}`)
+                      }}
+                    >
+                      <span className="mention-box" />
+                      <span>音频{index + 1}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <span className="field-hint">
+              参考图按上传顺序编号，写「图片1」即可指代第 1 张，提交时自动转成 @图片1；输入 @ 可直接选择。
+            </span>
           </label>
 
           {message && <div className="message">{message}</div>}
