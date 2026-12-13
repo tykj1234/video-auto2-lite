@@ -14,7 +14,26 @@ os.environ["NEWAPI_REF_MODE"] = "multi"
 
 import httpx
 
+import relay_config
+
 from generators.newapi_generator import NewApiVideoGenerator
+
+# 单独跑这个文件时不会触发 FastAPI lifespan，运行时供应商状态是空的，上传会报
+# 「未配置中转 API Key」。这里 seed 一个测试供应商，让上传/提交都走 mock 地址。
+relay_config._state.update({
+    "active_provider_id": "p_test",
+    "providers": [{
+        "id": "p_test",
+        "provider_name": "测试中转",
+        "provider_type": "newapi",
+        "base_url": "https://relay.example",
+        "api_key": "test-key",
+        "model_ids": [],
+        "ref_mode": "multi",
+        "updated_at": "",
+    }],
+    "source": "test",
+})
 
 
 def test_v2_payload_and_download(monkeypatch):
@@ -196,3 +215,132 @@ def test_query_existing_task_can_return_url_only(monkeypatch):
     assert result["status"] == "succeeded"
     assert result["video_url"] == "https://cdn.example/only-url.mp4"
     assert result["output"] is None
+
+
+def _upload_handler(captured: dict, submit_path: str, task_id: str):
+    """图片/音频都走 upload-url：按文件名返回各自的公网 file_url。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1/files/upload-url":
+            body = json.loads(request.content)
+            name = body.get("filename") or "f.bin"
+            return httpx.Response(200, json={
+                "upload_url": f"https://cos.example/upload/{name}",
+                "file_url": f"https://files.example/{name}",
+                "file_id": f"file-{name}",
+                "upload_headers": {"Content-Type": body.get("content_type") or "application/octet-stream"},
+            })
+        if request.method == "PUT" and request.url.host == "cos.example":
+            return httpx.Response(200)
+        if request.method == "POST" and request.url.path == submit_path:
+            captured["payload"] = json.loads(request.content)
+            return httpx.Response(200, json={"task_id": task_id, "id": task_id, "status": "queued"})
+        if request.method == "GET" and request.url.path.endswith(task_id):
+            return httpx.Response(
+                200,
+                json={"status": "succeeded", "content": {"video_url": "https://cdn.example/ref.mp4"}},
+            )
+        if request.method == "GET" and request.url.host == "cdn.example":
+            return httpx.Response(200, content=b"ref-video", headers={"Content-Type": "video/mp4"})
+        return httpx.Response(404)
+
+    return handler
+
+
+def _install_mocks(monkeypatch, handler, cache_dir=None):
+    real_async_client = httpx.AsyncClient
+    real_client = httpx.Client
+
+    def async_client_factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_async_client(*args, **kwargs)
+
+    def client_factory(*args, **kwargs):
+        kwargs["transport"] = httpx.MockTransport(handler)
+        return real_client(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", async_client_factory)
+    monkeypatch.setattr(httpx, "Client", client_factory)
+    if cache_dir is not None:
+        from generators import relay_upload
+        # 上传会把 URL 缓存写进数据目录，单测指到临时目录，别污染真实配置。
+        monkeypatch.setattr(relay_upload, "_CACHE", cache_dir / "relay_upload_cache.json")
+
+
+def test_ark_content_sends_reference_image_and_audio(monkeypatch, tmp_path):
+    """标准 content[] 协议：参考图和参考音频都要带 role 传上去，不能被静默丢掉。"""
+    import model_catalog
+    from generators import ref_audio
+
+    captured = {}
+    _install_mocks(monkeypatch, _upload_handler(captured, "/v2/video/generations", "task-ref"), tmp_path)
+    # 音频时长探测走 ffprobe，单测里直接给固定值。
+    monkeypatch.setattr(ref_audio, "probe_video", lambda path: (7.5, 0, 0))
+    monkeypatch.setattr(
+        model_catalog, "models_for_active",
+        lambda: {"doubao-seedance-2-5": {"capabilities": {"ref_audio_cap": 10, "ref_image_cap": 30}}},
+    )
+
+    image = tmp_path / "ref.png"
+    image.write_bytes(b"fake-image")
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"fake-audio")
+
+    asyncio.run(
+        NewApiVideoGenerator().generate_single_video(
+            prompt="图片1中的人物跟着音频节奏说话",
+            reference_image_paths=[str(image)],
+            reference_audio_paths=[str(audio)],
+            duration_sec=5,
+            aspect_ratio="9:16",
+            resolution="720p",
+            model="doubao-seedance-2-5",
+        )
+    )
+
+    content = captured["payload"]["content"]
+    assert content[0]["type"] == "text"
+    roles = {item.get("role") for item in content if isinstance(item, dict)}
+    assert "reference_image" in roles
+    assert "reference_audio" in roles
+    audio_items = [item for item in content if item.get("type") == "audio_url"]
+    assert audio_items and audio_items[0]["audio_url"]["url"] == "https://files.example/a.mp3"
+    image_items = [item for item in content if item.get("type") == "image_url"]
+    assert image_items and image_items[0]["image_url"]["url"] == "https://files.example/ref.png"
+
+
+def test_mega_flat_sends_reference_audios_array(monkeypatch, tmp_path):
+    """m-* 扁平 DTO：音频走 reference_audios 数组，和 reference_images 并列。"""
+    import model_catalog
+    from generators import ref_audio
+
+    captured = {}
+    _install_mocks(monkeypatch, _upload_handler(captured, "/v1/video/generations", "task-mega-ref"), tmp_path)
+    monkeypatch.setattr(ref_audio, "probe_video", lambda path: (6.0, 0, 0))
+    monkeypatch.setattr(
+        model_catalog, "models_for_active",
+        lambda: {"m-T3-seedance-2.5": {"capabilities": {"ref_audio_cap": 10, "ref_image_cap": 30}}},
+    )
+
+    image = tmp_path / "ref.png"
+    image.write_bytes(b"fake-image")
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"fake-audio")
+
+    asyncio.run(
+        NewApiVideoGenerator().generate_single_video(
+            prompt="参考音频里的节奏，配合图片1",
+            reference_image_paths=[str(image)],
+            reference_audio_paths=[str(audio)],
+            duration_sec=5,
+            aspect_ratio="9:16",
+            resolution="768p",
+            model="m-T3-seedance-2.5",
+        )
+    )
+
+    payload = captured["payload"]
+    assert payload["reference_images"] == ["https://files.example/ref.png"]
+    assert payload["reference_audios"] == ["https://files.example/a.mp3"]
+    assert "content" not in payload
+

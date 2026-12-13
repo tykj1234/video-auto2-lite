@@ -131,8 +131,10 @@ function createWindow() {
     mainWindow = null
   })
 
-  if (process.env.VITE_DEV_SERVER_URL) {
-    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL)
+  // electron-vite 注入的是 ELECTRON_RENDERER_URL；兼容旧变量名。
+  const devServerUrl = process.env.ELECTRON_RENDERER_URL || process.env.VITE_DEV_SERVER_URL
+  if (devServerUrl) {
+    mainWindow.loadURL(devServerUrl)
   } else {
     mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }

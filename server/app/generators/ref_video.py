@@ -177,6 +177,14 @@ def relay_supports_ref_video(model_id: str) -> Optional[bool]:
         return None
 
 
+def ref_video_limits(model_id: str) -> dict:
+    """按模型家族返回参考视频时长上限：Seedance 2.5 单条/总计 30s，2.0 为 15s。"""
+    low = str(model_id or "").strip().lower()
+    if "seedance-2-5" in low or "seedance-2.5" in low:
+        return {"max_total_sec": 30, "per_video_max_sec": 30}
+    return {"max_total_sec": 15, "per_video_max_sec": 15}
+
+
 def policy_for(kind: str, model: str = "") -> Optional[RefVideoPolicy]:
     """按 (生成器 kind, 模型 ID) 取参考视频策略；不支持返回 None。"""
     kind = (kind or "").strip().lower()
@@ -189,9 +197,11 @@ def policy_for(kind: str, model: str = "") -> Optional[RefVideoPolicy]:
         cap = relay_ref_video_cap(model)
         if cap <= 0:
             return None
-        if cap == NEWAPI_POLICY.max_videos:
-            return NEWAPI_POLICY
-        return replace(NEWAPI_POLICY, max_videos=cap)
+        return replace(
+            NEWAPI_POLICY,
+            max_videos=cap,
+            **ref_video_limits(model),
+        )
     return None
 
 

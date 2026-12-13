@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from api.auth import require_access_token
-from generators.newapi_models import REF_AUDIO_CAP, REF_AUDIO_MODELS, spec_for
+from generators.newapi_models import spec_for
 from relay_config import get_base_url, get_capabilities, get_provider_name
 from services.task_recovery import TaskRecoveryError, recover_task
 from storage.database import (
@@ -80,11 +80,19 @@ def submit_video_task(body: CreateVideoTaskRequest):
     if body.reference_audio_ids:
         if not capabilities.get("ref_audio"):
             raise HTTPException(status_code=400, detail="当前供应商能力未启用参考音频")
-        if body.model not in REF_AUDIO_MODELS:
-            raise HTTPException(status_code=400, detail=f"模型 {body.model} 暂不支持参考音频")
-        if not body.reference_ids:
-            raise HTTPException(status_code=400, detail="参考音频必须搭配至少一张参考图")
-        _validate_media(body.reference_audio_ids, get_audio_reference, "参考音频", REF_AUDIO_CAP)
+        from generators.ref_audio import audio_can_standalone, relay_ref_audio_cap
+        audio_cap = relay_ref_audio_cap(body.model)
+        if audio_cap <= 0:
+            raise HTTPException(
+                status_code=400,
+                detail=f"模型 {body.model} 未声明参考音频能力（capabilities.ref_audio_cap）",
+            )
+        if not body.reference_ids and not body.reference_video_ids and not audio_can_standalone(body.model):
+            raise HTTPException(
+                status_code=400,
+                detail="Seedance 2.0 的参考音频必须搭配至少一张参考图或参考视频；2.5 可单独使用音频",
+            )
+        _validate_media(body.reference_audio_ids, get_audio_reference, "参考音频", audio_cap)
 
     task_id = create_task(
         model=body.model,

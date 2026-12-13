@@ -175,7 +175,13 @@ def test_relay_auth_error_messages_are_actionable():
     assert "无效" in _auth_error_message(401, "invalid_api_key", "")
 
 
-def test_reference_media_upload_endpoints():
+def test_reference_media_upload_endpoints(monkeypatch):
+    import model_catalog
+    monkeypatch.setattr(
+        model_catalog,
+        "models_for_active",
+        lambda: {"MiniMax-H3_10": {"capabilities": {"ref_audio_cap": 3}}},
+    )
     with TestClient(app) as client:
         video = client.post(
             "/api/v1/reference-videos",
@@ -246,10 +252,18 @@ def test_model_duration_and_audio_capabilities():
         "doubao-seedance-2-5",
         "m-T1-seedance-2.5-720",
         "m-minimax-h3-high",
-    ])}
+    ], {
+        "doubao-seedance-2-0-mini": {"capabilities": {"ref_audio_cap": 3}},
+        "doubao-seedance-2-5": {"capabilities": {"ref_audio_cap": 10}},
+        "m-T1-seedance-2.5-720": {"capabilities": {"ref_audio_cap": 5}},
+        "m-minimax-h3-high": {"capabilities": {"ref_audio_cap": 3}},
+        # jy 模型当前未登记 ref_audio_cap：按不可用处理。
+        "doubao-seedance-2-0-mini-jy": {"capabilities": {}},
+    })}
     assert models["doubao-seedance-2-0-mini"]["ref_audio_cap"] == 3
-    assert models["doubao-seedance-2-0-mini-jy"]["ref_audio_cap"] == 3
-    assert models["doubao-seedance-2-5"]["ref_audio_cap"] == 3
+    assert models["doubao-seedance-2-0-mini-jy"]["ref_audio_cap"] == 0
+    assert models["doubao-seedance-2-5"]["ref_audio_cap"] == 10
+    assert models["m-T1-seedance-2.5-720"]["ref_audio_cap"] == 5
     assert models["m-T1-seedance-2.5-720"]["pricing"] is None
     assert models["m-minimax-h3-high"]["pricing"] is None
 
@@ -637,3 +651,40 @@ def test_oversized_image_is_compressed_before_upload():
         assert data["compressed"] is True
         assert data["original_size"] == len(payload)
         assert data["size"] <= 10 * 1024 * 1024
+
+
+def test_seedance25_audio_standalone_and_ref_video_limits(monkeypatch):
+    import model_catalog
+    from generators.ref_audio import audio_can_standalone, audio_limits, relay_ref_audio_cap
+    from generators.ref_video import policy_for, ref_video_limits
+
+    assert audio_can_standalone("doubao-seedance-2-5-jy") is True
+    assert audio_can_standalone("doubao-seedance-2-0-mini-jy") is False
+    assert audio_limits("m-T3-seedance-2.5") == {"max_total_sec": 30.0, "max_per_file_sec": 30.0}
+    assert audio_limits("m-minimax-h3-high") == {"max_total_sec": 15.0, "max_per_file_sec": 15.0}
+    assert ref_video_limits("doubao-seedance-2-5-jy") == {
+        "max_total_sec": 30,
+        "per_video_max_sec": 30,
+    }
+    assert ref_video_limits("doubao-seedance-2-0-mini-jy") == {
+        "max_total_sec": 15,
+        "per_video_max_sec": 15,
+    }
+
+    monkeypatch.setattr(
+        model_catalog,
+        "models_for_active",
+        lambda: {
+            "doubao-seedance-2-5-jy": {"capabilities": {"ref_video_cap": 5}},
+            "m-T3-seedance-2.5": {"capabilities": {"ref_audio_cap": 10}},
+            "doubao-seedance-2-0-mini-jy": {"capabilities": {}},
+        },
+    )
+    policy = policy_for("newapi", "doubao-seedance-2-5-jy")
+    assert policy is not None
+    assert policy.max_videos == 5
+    assert policy.max_total_sec == 30
+
+    assert relay_ref_audio_cap("m-T3-seedance-2.5") == 10
+    assert relay_ref_audio_cap("doubao-seedance-2-0-mini-jy") == 0
+    assert relay_ref_audio_cap("unknown-model") == 0

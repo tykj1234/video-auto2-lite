@@ -47,7 +47,7 @@ import httpx
 
 from interfaces.video_output import VideoOutput
 from generators.newapi_models import (
-    DEFAULT_MODEL, REF_AUDIO_MODELS, REF_IMAGE_CAP, is_video_model, spec_for,
+    DEFAULT_MODEL, REF_IMAGE_CAP, is_video_model, spec_for,
 )
 
 logger = logging.getLogger("newapi_generator")
@@ -449,20 +449,30 @@ class NewApiVideoGenerator:
         is_mega = str(model_id or "").startswith("m-")
         is_yuxi = str(model_id or "").startswith("yx-")
         if reference_audio_paths:
-            if not is_mega and model_id not in REF_AUDIO_MODELS:
-                raise RuntimeError(
-                    f"[中转] 模型 {model_id} 暂不支持参考音频，请换 MiniMax H3 / Seedance 2.5 系列"
-                )
-            if not refs:
-                raise RuntimeError("[中转] 参考音频必须搭配至少一张参考图使用")
-            from generators.ref_audio import RefAudioError, build_items as build_audio_items
+            from generators.ref_audio import (
+                RefAudioError,
+                audio_can_standalone,
+                audio_limits,
+                build_items as build_audio_items,
+                relay_ref_audio_cap,
+            )
             from generators.relay_upload import upload_audio
+            audio_cap = relay_ref_audio_cap(model_id)
+            if audio_cap <= 0:
+                raise RuntimeError(
+                    f"[中转] 模型 {model_id} 未声明参考音频能力"
+                    "（capabilities.ref_audio_cap）")
+            standalone = audio_can_standalone(model_id)
+            if not refs and not reference_videos and not standalone:
+                raise RuntimeError("[中转] 参考音频必须搭配至少一张参考图或参考视频")
             try:
                 _audio_items, _audio_meta = build_audio_items(
                     list(reference_audio_paths),
                     uploader=upload_audio,
-                    require_image=True,
-                    has_image=bool(refs),
+                    require_image=not standalone,
+                    has_image=bool(refs or reference_videos),
+                    max_files=audio_cap,
+                    **audio_limits(model_id),
                 )
             except RefAudioError as exc:
                 raise RuntimeError(f"[中转] 参考音频准备失败：{exc}") from exc
@@ -560,6 +570,10 @@ class NewApiVideoGenerator:
             # 宁可显式报错，也不静默丢弃用户的参考视频。
             raise RuntimeError(
                 f"[中转] 模型 {model_id} 的协议（{param_style}）暂不支持参考视频载荷")
+        if _audio_items and param_style != "ark_content" and not is_mega:
+            # m-* 用 reference_audios 数组；其余扁平协议（如 yx）没有音频字段。
+            raise RuntimeError(
+                f"[中转] 模型 {model_id} 的协议（{param_style}）暂不支持参考音频载荷")
         catalog_submit_path = str(catalog_entry.get("submit_path") or "").strip()
         if catalog_submit_path.startswith("/"):
             spec["submit_path"] = catalog_submit_path

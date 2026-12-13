@@ -129,6 +129,253 @@ function renumberMentions(
   return out
 }
 
+function escapeHtml(value: string): string {
+  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
+type MentionKind = '图片' | '视频' | '音频'
+
+function materialAt(
+  kind: MentionKind,
+  index: number,
+  references: ReferenceImage[],
+  videos: ReferenceImage[],
+  audios: ReferenceImage[],
+): ReferenceImage | undefined {
+  if (kind === '图片') return references[index]
+  if (kind === '视频') return videos[index]
+  return audios[index]
+}
+
+// 纯文本 → 带内联缩略图 chip 的 HTML。#图片N 渲染成缩略图，视频/音频渲染成图标。
+function renderPromptHtml(
+  value: string,
+  references: ReferenceImage[],
+  videos: ReferenceImage[],
+  audios: ReferenceImage[],
+): string {
+  return escapeHtml(value).replace(
+    /@?(图片|视频|音频)\s*(\d{1,2})/g,
+    (match: string, kind: string, num: string) => {
+      const index = Number(num) - 1
+      const item = materialAt(kind as MentionKind, index, references, videos, audios)
+      if (!item) return match
+      const label = `${kind}${num}`
+      if (kind === '图片' && item.preview) {
+        return `<span class="prompt-token" contenteditable="false" data-token="${label}"><img src="${item.preview}" alt="">${label}</span>`
+      }
+      const icon = kind === '图片' ? '🖼' : kind === '视频' ? '🎬' : '🎵'
+      return `<span class="prompt-token" contenteditable="false" data-token="${label}"><span class="prompt-token-icon">${icon}</span>${label}</span>`
+    },
+  )
+}
+
+function serializePrompt(root: HTMLElement): string {
+  let out = ''
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += node.textContent || ''
+      return
+    }
+    if (node instanceof HTMLElement && node.dataset.token) {
+      out += `@${node.dataset.token}`
+      return
+    }
+    if (node.nodeName === 'BR') {
+      out += '\n'
+      return
+    }
+    node.childNodes.forEach(walk)
+  }
+  root.childNodes.forEach(walk)
+  return out.replace(/\u00a0/g, ' ').replace(/\n+$/, '')
+}
+
+// 提示词编辑器：@图片N 直接显示成内联缩略图，提交时仍序列化为纯文本。
+function PromptEditor({
+  value,
+  onChange,
+  references,
+  videos,
+  audios,
+}: {
+  value: string
+  onChange: (value: string) => void
+  references: ReferenceImage[]
+  videos: ReferenceImage[]
+  audios: ReferenceImage[]
+}) {
+  const editorRef = useRef<HTMLDivElement | null>(null)
+  const rangeRef = useRef<Range | null>(null)
+  const composingRef = useRef(false)
+  const [mentionOpen, setMentionOpen] = useState(false)
+
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    // 输入过程中不重写 DOM（保留光标）；失焦后按最新文本和素材重新渲染 chip。
+    if (document.activeElement === editor) return
+    editor.innerHTML = renderPromptHtml(value, references, videos, audios)
+    // DOM 已被重写，之前存的 Range 指向旧节点（offset 会变成 -1），必须丢弃。
+    rangeRef.current = null
+  }, [value, references, videos, audios])
+
+  function detectMention() {
+    const editor = editorRef.current
+    const selection = window.getSelection()
+    if (!editor || !selection || selection.rangeCount === 0) {
+      setMentionOpen(false)
+      return
+    }
+    const range = selection.getRangeAt(0)
+    const node = range.startContainer
+    if (!range.collapsed || !editor.contains(node) || node.nodeType !== Node.TEXT_NODE) {
+      setMentionOpen(false)
+      return
+    }
+    const before = (node.textContent || '').slice(0, range.startOffset)
+    if (!before.endsWith('@')) {
+      setMentionOpen(false)
+      return
+    }
+    rangeRef.current = range.cloneRange()
+    setMentionOpen(true)
+  }
+
+  function insertToken(kind: MentionKind, index: number) {
+    const editor = editorRef.current
+    if (!editor) return
+    let range = rangeRef.current
+    // 素材增删/外部同步会重写编辑器 DOM，旧 Range 的容器已脱离文档时浏览器把
+    // offset 记成 -1（4294967295），再 setStart 就抛 IndexSizeError。失效时退化为
+    // 末尾插入，保证 @ 一定能插进去，而不是整块崩掉。
+    if (!range || !range.startContainer.isConnected || !editor.contains(range.startContainer)) {
+      range = document.createRange()
+      range.selectNodeContents(editor)
+      range.collapse(false)
+    }
+    // 触发用的 '@' 还没被消费：先删掉它，避免出现 @@图片1。
+    const node = range.startContainer
+    if (node.nodeType === Node.TEXT_NODE) {
+      const text = node.textContent || ''
+      const offset = Math.min(range.startOffset, text.length)
+      if (offset > 0 && text.charAt(offset - 1) === '@') {
+        const removeAt = document.createRange()
+        removeAt.setStart(node, offset - 1)
+        removeAt.setEnd(node, offset)
+        removeAt.deleteContents()
+        range.setStart(node, offset - 1)
+        range.collapse(true)
+      }
+    }
+    range.deleteContents()
+    const token = document.createElement('span')
+    token.className = 'prompt-token'
+    token.contentEditable = 'false'
+    token.dataset.token = `${kind}${index + 1}`
+    const item = materialAt(kind, index, references, videos, audios)
+    if (kind === '图片' && item?.preview) {
+      const image = document.createElement('img')
+      image.src = item.preview
+      token.appendChild(image)
+    } else {
+      const icon = document.createElement('span')
+      icon.className = 'prompt-token-icon'
+      icon.textContent = kind === '图片' ? '🖼' : kind === '视频' ? '🎬' : '🎵'
+      token.appendChild(icon)
+    }
+    token.appendChild(document.createTextNode(`${kind}${index + 1}`))
+    range.insertNode(token)
+    const space = document.createTextNode('\u00a0')
+    token.after(space)
+    const next = document.createRange()
+    next.setStart(space, 1)
+    next.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(next)
+    setMentionOpen(false)
+    onChange(serializePrompt(editor))
+    editor.focus()
+  }
+
+  const items: Array<{ kind: MentionKind; index: number; item: ReferenceImage }> = [
+    ...references.map((item, index) => ({ kind: '图片' as const, index, item })),
+    ...videos.map((item, index) => ({ kind: '视频' as const, index, item })),
+    ...audios.map((item, index) => ({ kind: '音频' as const, index, item })),
+  ]
+
+  return (
+    <div className="prompt-wrap">
+      <div
+        ref={editorRef}
+        className="prompt-editor"
+        contentEditable
+        suppressContentEditableWarning
+        data-placeholder="描述主体、动作、镜头、光线和风格。输入 @ 可插入参考素材，图片会显示缩略图。"
+        onInput={() => {
+          if (composingRef.current) return
+          const editor = editorRef.current
+          if (!editor) return
+          onChange(serializePrompt(editor))
+          detectMention()
+        }}
+        onCompositionStart={() => {
+          composingRef.current = true
+        }}
+        onCompositionEnd={() => {
+          composingRef.current = false
+          const editor = editorRef.current
+          if (editor) onChange(serializePrompt(editor))
+          detectMention()
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setMentionOpen(false)
+            event.preventDefault()
+          }
+        }}
+        onBlur={() => {
+          window.setTimeout(() => setMentionOpen(false), 120)
+        }}
+        onPaste={(event) => {
+          event.preventDefault()
+          const text = event.clipboardData.getData('text/plain')
+          document.execCommand('insertText', false, text)
+        }}
+      />
+      {mentionOpen && (
+        <div className="mention-popover">
+          <div className="mention-head">插入引用</div>
+          {items.length === 0 && <div className="mention-empty">先上传参考素材</div>}
+          {items.map(({ kind, index, item }) => (
+            <button
+              type="button"
+              className="mention-item"
+              key={`${kind}-${item.reference_id}`}
+              onMouseDown={(event) => {
+                event.preventDefault()
+                insertToken(kind, index)
+              }}
+            >
+              {kind === '图片' && item.preview ? (
+                <img src={item.preview} alt="" />
+              ) : (
+                <span className="mention-box">{kind === '图片' ? '🖼' : kind === '视频' ? '🎬' : '🎵'}</span>
+              )}
+              <span>
+                {kind}
+                {index + 1}
+                <small className="mention-name">{item.filename}</small>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function updateErrorText(message: string) {
   if (/ERR_CONNECTION|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ETIMEDOUT|timeout|socket/i.test(message)) {
     return '连接更新服务器失败，请稍后重试或使用网盘手动下载。'
@@ -343,7 +590,11 @@ function priceDetail(pricing: ModelPricing | null | undefined, duration: number,
     return `按秒计价（${resolution}）：${cny(unit)}/秒，当前 ${duration} 秒约 ${cny(unit * duration)}`
   }
   if (pricing.mode === 'per_request') {
-    return `按次计价：${cny(pricing.amount || 0)}/次`
+    // 按次模型也可能按分辨率分档定价：当前清晰度有价就按当前档显示。
+    const tiers = pricing.by_resolution || {}
+    const unit = tiers[resolution] ?? pricing.amount ?? 0
+    const hasTiers = Object.keys(tiers).length > 1
+    return hasTiers ? `按次计价（${resolution}）：${cny(unit)}/次` : `按次计价：${cny(unit)}/次`
   }
   if (pricing.estimate_5s) {
     return `按 Token 计费：${duration} 秒约 ${cny(pricing.estimate_5s * duration / 5)}（估算，实际以账单为准）`
@@ -351,13 +602,58 @@ function priceDetail(pricing: ModelPricing | null | undefined, duration: number,
   return `按 Token 计费：${cny(pricing.price_1k || 0)}/1K Token，实际以账单为准`
 }
 
+// 分档价格：上游不少模型不同清晰度不同价（按秒/按次都有），把各档一次列全并标出
+// 当前清晰度，避免用户以为所有档位一个价。
+function resolutionPricesText(pricing: ModelPricing | null | undefined, resolution: string) {
+  if (!pricing?.by_resolution) return ''
+  // 按清晰度数值排序（480P < 720P < 768P < 1080P < 2K < 4K），不要用字典序。
+  const rank = (key: string) => {
+    const value = key.toLowerCase()
+    const digits = Number((value.match(/(\d+)/) || [])[1] || 0)
+    return value.endsWith('k') ? digits * 1000 : digits
+  }
+  const tiers = Object.entries(pricing.by_resolution)
+    .filter(([, value]) => typeof value === 'number' && value > 0)
+    .sort(([a], [b]) => rank(a) - rank(b))
+  if (tiers.length < 2) return ''
+  const unit = pricing.mode === 'per_second' ? '/秒' : pricing.mode === 'per_request' ? '/次' : ''
+  if (!unit) return ''
+  return '分档价格：' + tiers
+    .map(([key, value]) => {
+      const mark = key.toLowerCase() === resolution.toLowerCase() ? '（当前）' : ''
+      return `${key.toUpperCase()} ${cny(value)}${unit}${mark}`
+    })
+    .join(' · ')
+}
+
+// 单个清晰度的单价后缀，用在清晰度下拉里，一眼看出切档的价差。
+function resolutionUnitPrice(pricing: ModelPricing | null | undefined, resolution: string) {
+  const value = pricing?.by_resolution?.[resolution]
+  if (!value || !pricing) return ''
+  if (pricing.mode === 'per_second') return `${cny(value)}/秒`
+  if (pricing.mode === 'per_request') return `${cny(value)}/次`
+  return ''
+}
+
+// 能力提示：选完模型就能看到能不能传参考图/视频/音频，不用等上传入口变灰才明白。
+// 缺字段按「不支持」处理，与提交校验同一口径。
+function modelCapabilitiesText(info: ModelInfo | undefined) {
+  if (!info) return ''
+  const parts: string[] = []
+  const imageCap = Number(info.ref_image_cap || 0)
+  if (imageCap > 0) parts.push(`参考图 ≤${imageCap} 张`)
+  const videoCap = Number(info.ref_video_cap || 0)
+  parts.push(videoCap > 0 ? `参考视频 ≤${videoCap} 段` : '不支持参考视频')
+  const audioCap = Number(info.ref_audio_cap || 0)
+  parts.push(audioCap > 0 ? `参考音频 ≤${audioCap} 段` : '不支持参考音频')
+  return parts.join(' · ')
+}
+
 function CreatePage() {
   const [generators, setGenerators] = useState<GeneratorInfo[]>([])
   const [generatorKind, setGeneratorKind] = useState('newapi')
   const [model, setModel] = useState('')
   const [prompt, setPrompt] = useState('')
-  const [mentionStart, setMentionStart] = useState<number | null>(null)
-  const promptRef = useRef<HTMLTextAreaElement | null>(null)
   const [duration, setDuration] = useState(5)
   const [aspectRatio, setAspectRatio] = useState('9:16')
   const [resolution, setResolution] = useState('720p')
@@ -373,6 +669,7 @@ function CreatePage() {
   const modelInfo = generator?.models.find((item) => item.value === model)
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
+  const isSeedance25 = /seedance[-_.]?2[-_.]5/i.test(model)
   const activeProvider = providers.find((item) => item.active)
   const {
     result: relayBalance,
@@ -485,26 +782,6 @@ function CreatePage() {
     } finally {
       setBusy(false)
     }
-  }
-
-  function onPromptChange(value: string, cursor: number) {
-    setPrompt(value)
-    const before = value.slice(0, cursor)
-    setMentionStart(before.endsWith('@') ? cursor - 1 : null)
-  }
-
-  function insertMention(label: string) {
-    if (mentionStart === null) return
-    const textarea = promptRef.current
-    const cursor = textarea?.selectionStart ?? prompt.length
-    const next = `${prompt.slice(0, mentionStart)}@${label}${prompt.slice(cursor)}`
-    const nextCursor = mentionStart + label.length + 1
-    setPrompt(next)
-    setMentionStart(null)
-    requestAnimationFrame(() => {
-      textarea?.focus()
-      textarea?.setSelectionRange(nextCursor, nextCursor)
-    })
   }
 
   function removeReference(index: number) {
@@ -632,8 +909,14 @@ function CreatePage() {
           {modelInfo?.pricing && (
             <div className="price-hint">{priceDetail(modelInfo.pricing, duration, resolution)}</div>
           )}
+          {modelInfo?.pricing && resolutionPricesText(modelInfo.pricing, resolution) && (
+            <div className="path-hint">{resolutionPricesText(modelInfo.pricing, resolution)}</div>
+          )}
           {modelInfo?.stats?.success_rate != null && (
             <div className="path-hint">{modelStatsText(modelInfo.stats)}</div>
+          )}
+          {modelInfo && (
+            <div className="cap-hint">{modelCapabilitiesText(modelInfo)}</div>
           )}
 
           <div className="field-row">
@@ -668,7 +951,9 @@ function CreatePage() {
               <span>清晰度</span>
               <select value={resolution} onChange={(event) => setResolution(event.target.value)}>
                 {resolutionOptions.map((value) => (
-                  <option key={value} value={value}>{value}</option>
+                  <option key={value} value={value}>
+                    {value}{resolutionUnitPrice(modelInfo?.pricing, value) ? `（${resolutionUnitPrice(modelInfo?.pricing, value)}）` : ''}
+                  </option>
                 ))}
               </select>
             </label>
@@ -713,7 +998,7 @@ function CreatePage() {
               <strong>参考视频</strong>
               <span>
                 {videoCap
-                  ? `最多 ${videoCap} 个，单条 ≤15 秒、总时长 ≤15 秒，像素不低于 480P`
+                  ? `最多 ${videoCap} 个，单条 ≤${isSeedance25 ? 30 : 15} 秒、总时长 ≤${isSeedance25 ? 30 : 15} 秒，像素不低于 480P`
                   : '当前模型不支持参考视频'}
               </span>
             </div>
@@ -741,7 +1026,9 @@ function CreatePage() {
               <strong>参考音频</strong>
               <span>
                 {audioCap
-                  ? `最多 ${audioCap} 段，WAV/MP3，每段 2–15 秒、合计 ≤15 秒，必须搭配参考图；上游渠道未开放时会直接报错`
+                  ? isSeedance25
+                    ? `最多 ${audioCap} 段，WAV/MP3，每段 2–30 秒、合计 ≤30 秒；2.5 可只传音频，无需搭配图片/视频`
+                    : `最多 ${audioCap} 段，WAV/MP3，每段 2–15 秒、合计 ≤15 秒；2.0 必须搭配参考图或参考视频`
                   : '当前模型不支持参考音频'}
               </span>
             </div>
@@ -766,83 +1053,16 @@ function CreatePage() {
 
           <label className="field">
             <span>画面描述</span>
-            <div className="prompt-wrap">
-              <textarea
-                ref={promptRef}
-                value={prompt}
-                onChange={(event) =>
-                  onPromptChange(event.target.value, event.target.selectionStart ?? event.target.value.length)
-                }
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') setMentionStart(null)
-                }}
-                placeholder="描述主体、动作、镜头、光线和风格。输入 @ 可插入参考素材引用，也可以直接写 图片1、视频1、音频1。"
-                rows={7}
-              />
-              {mentionStart !== null && (
-                <div className="mention-popover">
-                  <div className="mention-head">插入引用</div>
-                  {references.length === 0 && videos.length === 0 && audios.length === 0 && (
-                    <div className="mention-empty">先上传参考素材</div>
-                  )}
-                  {references.map((item, index) => (
-                    <button
-                      type="button"
-                      className="mention-item"
-                      key={item.reference_id}
-                      onMouseDown={(event) => {
-                        event.preventDefault()
-                        insertMention(`图片${index + 1}`)
-                      }}
-                    >
-                      {item.preview ? <img src={item.preview} alt="" /> : <span className="mention-box" />}
-                      <span>图片{index + 1}</span>
-                    </button>
-                  ))}
-                  {videos.map((item, index) => (
-                    <button
-                      type="button"
-                      className="mention-item"
-                      key={item.reference_id}
-                      onMouseDown={(event) => {
-                        event.preventDefault()
-                        insertMention(`视频${index + 1}`)
-                      }}
-                    >
-                      <span className="mention-box" />
-                      <span>视频{index + 1}</span>
-                    </button>
-                  ))}
-                  {audios.map((item, index) => (
-                    <button
-                      type="button"
-                      className="mention-item"
-                      key={item.reference_id}
-                      onMouseDown={(event) => {
-                        event.preventDefault()
-                        insertMention(`音频${index + 1}`)
-                      }}
-                    >
-                      <span className="mention-box" />
-                      <span>音频{index + 1}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <PromptEditor
+              value={prompt}
+              onChange={setPrompt}
+              references={references}
+              videos={videos}
+              audios={audios}
+            />
             <span className="field-hint">
-              参考图按上传顺序编号，写「图片1」即可指代第 1 张，提交时自动转成 @图片1；输入 @ 可直接选择。
+              参考素材按上传顺序编号：输入 @ 直接选择，或写「图片1 / 视频1 / 音频1」。图片会显示缩略图，提交时自动转成 @图片1。
             </span>
-            <div className="prompt-refs">
-              {references.map((item, index) =>
-                new RegExp(`@?图片${index + 1}(?!\\d)`).test(prompt) ? (
-                  <span className="prompt-ref" key={item.reference_id}>
-                    {item.preview ? <img src={item.preview} alt="" /> : <span className="mention-box" />}
-                    图片{index + 1}
-                  </span>
-                ) : null,
-              )}
-            </div>
           </label>
 
           {message && <div className="message">{message}</div>}

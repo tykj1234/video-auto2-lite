@@ -118,18 +118,7 @@ MODEL_SPECS: Dict[str, Dict] = {
 # 默认用 H3（10 渠道）：用户采纳列表的第一项；中转已启用，按秒计费。
 DEFAULT_MODEL = "MiniMax-H3_10"
 
-# 参考音频能力（中转 content[].audio_url + role=reference_audio）。
-# 先按官方多模态参考能力登记；未登记的模型前端不展示音频入口。
-REF_AUDIO_CAP = 3
-REF_AUDIO_MODELS = frozenset({
-    "MiniMax-H3_10",
-    "doubao-seedance-2-0-aicc",
-    "doubao-seedance-2-0-fast",
-    "doubao-seedance-2-0-mini",
-    "doubao-seedance-2-0-mini-jy",
-    "doubao-seedance-2-5",
-    "doubao-seedance-2-5-jy",
-})
+# 参考音频能力完全由中转 capabilities.ref_audio_cap 决定（见 ref_audio.py）。
 
 # 图片/素材模型的标记：这些不能进视频链路（网关 /v1/models 里混着
 # seedream、image-*、*Asset，设置页模型覆盖也可能手滑填进来）。
@@ -339,17 +328,31 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
         except (TypeError, ValueError):
             video_cap_value = 0
         supports_video = video_cap_value > 0
-        supports_audio = mid in REF_AUDIO_MODELS
+        dynamic_audio_cap = dynamic_caps.get("ref_audio_cap")
+        try:
+            audio_cap_value = max(0, int(dynamic_audio_cap)) if dynamic_audio_cap is not None else 0
+        except (TypeError, ValueError):
+            audio_cap_value = 0
+        supports_audio = audio_cap_value > 0
+        # 参考图上限同样优先用中转动态能力（上游实际数字，如 30/10/9），缺字段才回退
+        # 本地 spec；否则客户端会一直显示 spec 的固定值，和上游对不上。
+        dynamic_image_cap = dynamic_caps.get("ref_image_cap")
+        try:
+            image_cap_value = max(0, int(dynamic_image_cap)) if dynamic_image_cap is not None else 0
+        except (TypeError, ValueError):
+            image_cap_value = 0
+        if image_cap_value <= 0:
+            image_cap_value = int(spec.get("ref_image_cap") or REF_IMAGE_CAP)
         out.append({
             "value": mid,
             "label": str(dynamic.get("display_name") or spec.get("label") or mid),
             "durations": durations,
             "resolutions": resolutions,
-            "ref_image_cap": int(spec.get("ref_image_cap") or REF_IMAGE_CAP),
+            "ref_image_cap": image_cap_value,
             "supports_ref_video": supports_video,
             "ref_video_cap": video_cap_value,
             "supports_ref_audio": supports_audio,
-            "ref_audio_cap": REF_AUDIO_CAP if supports_audio else 0,
+            "ref_audio_cap": audio_cap_value,
             "aspect_ratios": list(
                 dynamic_caps.get("aspect_ratios") or spec.get("aspect_ratios") or []
             ),
