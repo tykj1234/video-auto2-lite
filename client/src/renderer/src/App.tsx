@@ -833,6 +833,16 @@ function CreatePage() {
             <span className="field-hint">
               参考图按上传顺序编号，写「图片1」即可指代第 1 张，提交时自动转成 @图片1；输入 @ 可直接选择。
             </span>
+            <div className="prompt-refs">
+              {references.map((item, index) =>
+                new RegExp(`@?图片${index + 1}(?!\\d)`).test(prompt) ? (
+                  <span className="prompt-ref" key={item.reference_id}>
+                    {item.preview ? <img src={item.preview} alt="" /> : <span className="mention-box" />}
+                    图片{index + 1}
+                  </span>
+                ) : null,
+              )}
+            </div>
           </label>
 
           {message && <div className="message">{message}</div>}

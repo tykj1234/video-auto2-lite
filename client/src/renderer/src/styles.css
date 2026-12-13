@@ -140,6 +140,16 @@ button { cursor: pointer; }
   width: 32px; height: 32px; border-radius: 6px; object-fit: cover; flex: 0 0 32px;
 }
 .mention-box { background: #232b3d; }
+.prompt-refs { display: flex; flex-wrap: wrap; gap: 8px; }
+.prompt-ref {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 8px 4px 4px; border-radius: 8px;
+  background: #141a26; border: 1px solid #2a3346;
+  color: #b9c8ff; font-size: 12px;
+}
+.prompt-ref img, .prompt-ref .mention-box {
+  width: 28px; height: 28px; border-radius: 5px; object-fit: cover; flex: 0 0 28px;
+}
 .field-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
 input, select, textarea {
   width: 100%; border: 1px solid #30394c; border-radius: 10px;

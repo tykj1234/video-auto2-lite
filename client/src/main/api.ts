@@ -215,9 +215,19 @@ export class LiteApi {
     let preview = ''
     try {
       const image = nativeImage.createFromPath(filePath)
-      if (!image.isEmpty()) preview = image.resize({ width: 180 }).toDataURL()
+      if (!image.isEmpty()) {
+        preview = image.resize({ width: 180 }).toDataURL()
+      } else {
+        // createFromPath 对大图/特殊格式可能返回空，改用系统缩略图接口兜底。
+        const thumb = await nativeImage.createThumbnailFromPath(filePath, {
+          width: 180,
+          height: 180,
+        })
+        if (!thumb.isEmpty()) preview = thumb.toDataURL()
+        else clientLog.warn('upload', `thumbnail empty ${filePath}`)
+      }
     } catch (error) {
-      clientLog.warn('upload', `thumbnail failed ${filePath}`, error)
+      clientLog.warn('upload', 'thumbnail failed', error)
     }
     return { ...uploaded, preview }
   }
