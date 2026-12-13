@@ -14,6 +14,7 @@ import type {
   RelaySettings,
   RelayTestResult,
   VideoTask,
+  WorkerSettings,
 } from '../shared/types'
 
 function responseError(status: number, text: string): Error {
@@ -100,6 +101,18 @@ export class LiteApi {
 
   relaySettings() {
     return this.request<RelaySettings>('/api/v1/settings/relay')
+  }
+
+  workerSettings() {
+    return this.request<WorkerSettings>('/api/v1/settings/worker')
+  }
+
+  saveWorkerSettings(concurrency: number) {
+    return this.request<WorkerSettings & { ok: boolean }>('/api/v1/settings/worker', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ concurrency }),
+    })
   }
 
   saveRelaySettings(payload: {

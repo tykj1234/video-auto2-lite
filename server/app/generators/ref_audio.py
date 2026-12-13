@@ -17,14 +17,24 @@ MIN_PER_FILE_SEC = 2.0
 
 
 def relay_ref_audio_cap(model_id: str) -> int:
-    """读中转动态能力里的参考音频上限；缺字段/非法值按 0（未声明=不可用）。"""
+    """读中转动态能力里的参考音频上限。
+
+    判定口径：`audio == true` 或 `ref_audio_cap > 0` 任一成立即视为支持；
+    上游只给布尔没给数量时，按保守默认 1 段处理，避免把「支持但没写数量」误判成不支持。
+    """
     try:
         from model_catalog import models_for_active
         entry = models_for_active().get(str(model_id or "").strip()) or {}
         caps = entry.get("capabilities")
         if not isinstance(caps, dict):
             return 0
-        return max(0, int(caps.get("ref_audio_cap") or 0))
+        cap = max(0, int(caps.get("ref_audio_cap") or 0))
+        if cap > 0:
+            return cap
+        audio_flag = caps.get("audio")
+        if audio_flag is True or str(audio_flag).strip().lower() in ("1", "true", "yes"):
+            return 1
+        return 0
     except (TypeError, ValueError):
         return 0
     except Exception:

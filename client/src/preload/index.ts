@@ -11,6 +11,7 @@ import type {
   RelayTestResult,
   UpdateDownloadLink,
   UpdateStatus,
+  WorkerSettings,
 } from '../shared/types'
 
 const video2 = {
@@ -36,6 +37,9 @@ const video2 = {
     health: () => ipcRenderer.invoke('api:health'),
     models: () => ipcRenderer.invoke('api:models'),
     relaySettings: () => ipcRenderer.invoke('api:relaySettings') as Promise<RelaySettings>,
+    workerSettings: () => ipcRenderer.invoke('api:workerSettings') as Promise<WorkerSettings>,
+    saveWorkerSettings: (concurrency: number) =>
+      ipcRenderer.invoke('api:saveWorkerSettings', concurrency) as Promise<WorkerSettings & { ok: boolean }>,
     saveRelaySettings: (payload: {
       base_url: string
       api_key: string

@@ -226,6 +226,11 @@ export interface RelayModelsResult extends RelayTestResult {
   saved_model_ids: string[]
 }
 
+export interface WorkerSettings {
+  concurrency: number
+  max: number
+}
+
 export interface UpdateDownloadLink {
   source: string
   builtIn: boolean

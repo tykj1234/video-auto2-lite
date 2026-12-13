@@ -23,6 +23,8 @@ class Settings:
     newapi_ref_mode: str = os.getenv("NEWAPI_REF_MODE", "multi")
     poll_interval: float = float(os.getenv("VIDEO2_POLL_INTERVAL", "6"))
     task_timeout: int = int(os.getenv("VIDEO2_TASK_TIMEOUT", "1380"))
+    # 同时在跑的视频任务数：提交后立即被空闲 worker 接手，跑满才排队。
+    worker_concurrency: int = int(os.getenv("VIDEO2_WORKER_CONCURRENCY", "3"))
 
 
 settings = Settings()

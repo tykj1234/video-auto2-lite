@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from api.auth import require_access_token
 from model_catalog import save_catalog_result
+from services import task_worker
 from relay_client import (
     RelayClientError,
     account_summary,
@@ -85,6 +86,10 @@ class ProviderModelsRequest(BaseModel):
     save: bool = False
 
 
+class WorkerConcurrencyRequest(BaseModel):
+    concurrency: int = Field(ge=1, le=10)
+
+
 async def _synced_models(base_url: str, api_key: str, capabilities: dict) -> dict:
     result = await fetch_models(base_url, api_key)
     stats = await fetch_model_stats(base_url, api_key) if capabilities.get("task_stats") else {}
@@ -97,6 +102,25 @@ async def _synced_models(base_url: str, api_key: str, capabilities: dict) -> dic
 @router.get("/settings/relay", dependencies=[Depends(require_access_token)])
 def get_relay_settings():
     return get_public_config()
+
+
+@router.get("/settings/worker", dependencies=[Depends(require_access_token)])
+def get_worker_settings():
+    return {
+        "concurrency": task_worker.worker_count(),
+        "max": task_worker.MAX_WORKERS,
+    }
+
+
+@router.put("/settings/worker", dependencies=[Depends(require_access_token)])
+def update_worker_settings(body: WorkerConcurrencyRequest):
+    count = task_worker.set_worker_count(body.concurrency)
+    logger.info("worker concurrency saved concurrency=%s", count)
+    return {
+        "ok": True,
+        "concurrency": count,
+        "max": task_worker.MAX_WORKERS,
+    }
 
 
 @router.put("/settings/relay", dependencies=[Depends(require_access_token)])

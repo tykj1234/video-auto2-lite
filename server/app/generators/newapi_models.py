@@ -333,7 +333,11 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             audio_cap_value = max(0, int(dynamic_audio_cap)) if dynamic_audio_cap is not None else 0
         except (TypeError, ValueError):
             audio_cap_value = 0
-        supports_audio = audio_cap_value > 0
+        # 与 ref_audio.py 同口径：audio==true 或 ref_audio_cap>0 任一成立即支持；
+        # 只有布尔没给数量时不伪造上限，前端显示「支持参考音频」。
+        audio_flag = dynamic_caps.get("audio")
+        flag_on = audio_flag is True or str(audio_flag).strip().lower() in ("1", "true", "yes")
+        supports_audio = audio_cap_value > 0 or flag_on
         # 参考图上限同样优先用中转动态能力（上游实际数字，如 30/10/9），缺字段才回退
         # 本地 spec；否则客户端会一直显示 spec 的固定值，和上游对不上。
         dynamic_image_cap = dynamic_caps.get("ref_image_cap")

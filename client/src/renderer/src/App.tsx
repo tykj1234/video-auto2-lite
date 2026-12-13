@@ -645,7 +645,9 @@ function modelCapabilitiesText(info: ModelInfo | undefined) {
   const videoCap = Number(info.ref_video_cap || 0)
   parts.push(videoCap > 0 ? `参考视频 ≤${videoCap} 段` : '不支持参考视频')
   const audioCap = Number(info.ref_audio_cap || 0)
-  parts.push(audioCap > 0 ? `参考音频 ≤${audioCap} 段` : '不支持参考音频')
+  parts.push(audioCap > 0
+    ? `参考音频 ≤${audioCap} 段`
+    : (info.supports_ref_audio ? '支持参考音频（数量未标注）' : '不支持参考音频'))
   return parts.join(' · ')
 }
 
@@ -1438,6 +1440,9 @@ function SettingsPage() {
   const [logPath, setLogPath] = useState('')
   const [clientMessage, setClientMessage] = useState('')
   const [relayMessage, setRelayMessage] = useState('')
+  const [workerConcurrency, setWorkerConcurrency] = useState(3)
+  const [workerMax, setWorkerMax] = useState(10)
+  const [workerMessage, setWorkerMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
   const editingProvider = editingId ? providers.find((item) => item.id === editingId) || null : null
@@ -1480,10 +1485,38 @@ function SettingsPage() {
     window.video2.settings.get()
       .then(async (saved) => {
         setSettings(saved)
-        if (saved.accessToken) await loadProviders()
+        if (saved.accessToken) {
+          await loadProviders()
+          await loadWorkerSettings()
+        }
       })
       .catch((error) => setClientMessage(errorText(error)))
   }, [])
+
+  async function loadWorkerSettings() {
+    try {
+      const result = await window.video2.api.workerSettings()
+      setWorkerConcurrency(result.concurrency)
+      setWorkerMax(result.max)
+    } catch (error) {
+      setWorkerMessage(errorText(error))
+    }
+  }
+
+  async function changeWorkerConcurrency(value: number) {
+    setBusy(true)
+    setWorkerMessage('')
+    try {
+      const result = await window.video2.api.saveWorkerSettings(value)
+      setWorkerConcurrency(result.concurrency)
+      setWorkerMessage(`已改成 ${result.concurrency} 个任务同时执行`)
+    } catch (error) {
+      setWorkerMessage(errorText(error))
+      await loadWorkerSettings()
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function persistClient() {
     const saved = await window.video2.settings.save(settings)
@@ -1707,6 +1740,29 @@ function SettingsPage() {
             <button className="primary" onClick={save} disabled={busy}>保存客户端设置</button>
           </div>
           {clientMessage && <div className="message">{clientMessage}</div>}
+        </div>
+
+        <div className="card form-card">
+          <div className="section-title">
+            <strong>并发任务数</strong>
+            <span>同时执行的视频任务，超出的自动排队</span>
+          </div>
+          <label className="field">
+            <span>同时执行</span>
+            <select
+              value={workerConcurrency}
+              onChange={(event) => void changeWorkerConcurrency(Number(event.target.value))}
+              disabled={busy}
+            >
+              {Array.from({ length: workerMax }, (_, index) => index + 1).map((value) => (
+                <option key={value} value={value}>{value} 个任务</option>
+              ))}
+            </select>
+          </label>
+          <div className="path-hint">
+            提交后由空闲并发位立即发给上游，不再按顺序一个个等。调小后正在执行的任务会跑完，新任务等出空位再发。
+          </div>
+          {workerMessage && <div className="message">{workerMessage}</div>}
         </div>
 
         <div className="card form-card">

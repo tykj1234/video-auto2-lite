@@ -44,6 +44,10 @@ function registerIpc() {
   ipcMain.handle('api:health', () => api.health())
   ipcMain.handle('api:models', () => api.models())
   ipcMain.handle('api:relaySettings', () => api.relaySettings())
+  ipcMain.handle('api:workerSettings', () => api.workerSettings())
+  ipcMain.handle('api:saveWorkerSettings', (_event, concurrency: number) =>
+    api.saveWorkerSettings(concurrency),
+  )
   ipcMain.handle('api:saveRelaySettings', (_event, payload) => api.saveRelaySettings(payload))
   ipcMain.handle('api:testRelay', (_event, payload) => api.testRelay(payload))
   ipcMain.handle('api:syncRelayModels', () => api.syncRelayModels())
