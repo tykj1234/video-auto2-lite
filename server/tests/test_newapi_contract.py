@@ -344,3 +344,44 @@ def test_mega_flat_sends_reference_audios_array(monkeypatch, tmp_path):
     assert payload["reference_audios"] == ["https://files.example/a.mp3"]
     assert "content" not in payload
 
+
+def test_yuxi_flat_sends_audio_urls_array(monkeypatch, tmp_path):
+    """yx-* 走 channel2 扁平 DTO：参考音频按 audio_urls 数组上传，不能再拦成「协议不支持」。"""
+    import model_catalog
+    from generators import ref_audio
+
+    captured = {}
+    _install_mocks(monkeypatch, _upload_handler(captured, "/v1/video/generations", "task-yx-ref"), tmp_path)
+    monkeypatch.setattr(ref_audio, "probe_video", lambda path: (6.0, 0, 0))
+    monkeypatch.setattr(
+        model_catalog, "models_for_active",
+        lambda: {"yx-seedance2.5-flash-jm": {
+            "capabilities": {"ref_audio_cap": 5, "ref_image_cap": 10},
+            "video_api_style": "channel2_flat",
+            "submit_path": "/v1/video/generations",
+        }},
+    )
+
+    image = tmp_path / "ref.png"
+    image.write_bytes(b"fake-image")
+    audio = tmp_path / "a.mp3"
+    audio.write_bytes(b"fake-audio")
+
+    asyncio.run(
+        NewApiVideoGenerator().generate_single_video(
+            prompt="参考音频的语气，配合图片1",
+            reference_image_paths=[str(image)],
+            reference_audio_paths=[str(audio)],
+            duration_sec=5,
+            aspect_ratio="9:16",
+            resolution="720p",
+            model="yx-seedance2.5-flash-jm",
+        )
+    )
+
+    payload = captured["payload"]
+    assert payload["image_urls"] == ["https://files.example/ref.png"]
+    assert payload["audio_urls"] == ["https://files.example/a.mp3"]
+    assert "content" not in payload
+
+

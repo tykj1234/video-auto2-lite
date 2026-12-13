@@ -477,7 +477,7 @@ class NewApiVideoGenerator:
             except RefAudioError as exc:
                 raise RuntimeError(f"[中转] 参考音频准备失败：{exc}") from exc
             if _audio_items:
-                if is_mega:
+                if is_mega or is_yuxi:
                     _audio_urls = [
                         str(item.get("audio_url", {}).get("url") or "")
                         for item in _audio_items
@@ -485,7 +485,8 @@ class NewApiVideoGenerator:
                     ]
                     _audio_urls = [url for url in _audio_urls if url]
                 logger.info("[中转] 参考音频 %d 段%s", len(_audio_items),
-                            "走 m-* 数组" if is_mega else "进 content[]（role=reference_audio）")
+                            "走扁平数组（reference_audios/audio_urls）" if (is_mega or is_yuxi)
+                            else "进 content[]（role=reference_audio）")
 
         image_url = ""
         metadata = {}
@@ -570,8 +571,8 @@ class NewApiVideoGenerator:
             # 宁可显式报错，也不静默丢弃用户的参考视频。
             raise RuntimeError(
                 f"[中转] 模型 {model_id} 的协议（{param_style}）暂不支持参考视频载荷")
-        if _audio_items and param_style != "ark_content" and not is_mega:
-            # m-* 用 reference_audios 数组；其余扁平协议（如 yx）没有音频字段。
+        if _audio_items and param_style != "ark_content" and not is_mega and not is_yuxi:
+            # m-* 用 reference_audios 数组，yx-* 用 audio_urls 数组；其余扁平协议没有音频字段。
             raise RuntimeError(
                 f"[中转] 模型 {model_id} 的协议（{param_style}）暂不支持参考音频载荷")
         catalog_submit_path = str(catalog_entry.get("submit_path") or "").strip()
@@ -652,6 +653,10 @@ class NewApiVideoGenerator:
             ))
             if image_urls:
                 payload["image_urls"] = image_urls
+            if _audio_urls:
+                # YuxiBox 参考音频：与 image_urls 并列的扁平数组。上游文档只写了
+                # 「最多 10 图、5 视频、5 音频」，字段名以实测为准（先按 audio_urls）。
+                payload["audio_urls"] = _audio_urls
         elif is_mega:
             # m-* 走 /v1 扁平 DTO：参考图/音频只传 file_url 数组，禁止 content[]。
             payload = {
