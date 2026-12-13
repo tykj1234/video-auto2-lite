@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent } from 'react'
 import dragonIcon from './assets/dragon-icon.png'
 import type {
   ClientSettings,
@@ -14,6 +14,16 @@ import type {
   VideoTask,
 } from '../../shared/types'
 import { matchModelQuery, normalizeModelText } from '../../shared/modelSearch'
+import { durationOptionsFor, nearestDuration } from '../../shared/modelDuration'
+import { planMaterialDrop, type MaterialKind } from '../../shared/materialDrop'
+import { parseDraft, serializeDraft, type CreateDraft, type DraftMedia } from '../../shared/draft'
+
+// 创作页草稿常驻：存在本地，重新挂载、切页或重启都不会丢。
+const CREATE_DRAFT_KEY = 'video2:create-draft:v1'
+
+function restoredMedia(items: DraftMedia[] | undefined): ReferenceImage[] {
+  return (items || []).map((item) => ({ ...item, size: item.size ?? 0 }))
+}
 
 type Tab = 'create' | 'tasks' | 'settings' | 'about' | 'rights'
 /** 模型计费方式筛选：全部 / 按次 / 按秒 / 按 Token。 */
@@ -702,16 +712,17 @@ function CreatePage({
   onReuseConsumed: () => void
   onReuse: (task: VideoTask, number: number) => void
 }) {
+  const restoredDraft = useRef(parseDraft(window.localStorage.getItem(CREATE_DRAFT_KEY))).current
   const [generators, setGenerators] = useState<GeneratorInfo[]>([])
   const [generatorKind, setGeneratorKind] = useState('newapi')
-  const [model, setModel] = useState('')
-  const [prompt, setPrompt] = useState('')
-  const [duration, setDuration] = useState(5)
-  const [aspectRatio, setAspectRatio] = useState('9:16')
-  const [resolution, setResolution] = useState('720p')
-  const [references, setReferences] = useState<ReferenceImage[]>([])
-  const [videos, setVideos] = useState<ReferenceImage[]>([])
-  const [audios, setAudios] = useState<ReferenceImage[]>([])
+  const [model, setModel] = useState(restoredDraft?.model || '')
+  const [prompt, setPrompt] = useState(restoredDraft?.prompt || '')
+  const [duration, setDuration] = useState(restoredDraft?.duration || 5)
+  const [aspectRatio, setAspectRatio] = useState(restoredDraft?.aspectRatio || '9:16')
+  const [resolution, setResolution] = useState(restoredDraft?.resolution || '720p')
+  const [references, setReferences] = useState<ReferenceImage[]>(restoredMedia(restoredDraft?.references))
+  const [videos, setVideos] = useState<ReferenceImage[]>(restoredMedia(restoredDraft?.videos))
+  const [audios, setAudios] = useState<ReferenceImage[]>(restoredMedia(restoredDraft?.audios))
   const [providers, setProviders] = useState<ProviderProfile[]>([])
   const [activeProviderId, setActiveProviderId] = useState('')
   const [busy, setBusy] = useState(false)
@@ -721,6 +732,9 @@ function CreatePage({
   const [promptDraft, setPromptDraft] = useState('')
   // 移除被引用素材时，把提示显示在对应素材卡片下面，5 秒后自动消失。
   const [removeHint, setRemoveHint] = useState<{ id: string; text: string } | null>(null)
+  const [dragActive, setDragActive] = useState(false)
+  const dragDepth = useRef(0)
+  const [dropUploading, setDropUploading] = useState(0)
 
   const generator = generators.find((item) => item.kind === generatorKind) || generators[0]
   const modelInfo = generator?.models.find((item) => item.value === model)
@@ -737,10 +751,12 @@ function CreatePage({
     if (list.length === 0 || list.some((item) => item.value === model)) return
     const first = list[0]
     setModel(first.value)
-    if (!first.durations?.includes(duration)) setDuration(first.durations?.[0] || 5)
-    if (first.resolutions?.length && !first.resolutions.includes(resolution)) {
-      setResolution(first.resolutions[0])
-    }
+    const nextResolution = first.resolutions?.includes(resolution)
+      ? resolution
+      : (first.resolutions?.[0] || resolution)
+    const nextDurations = durationOptionsFor(first, first.durations?.length ? first.durations : [duration], nextResolution)
+    if (!nextDurations.includes(duration)) setDuration(nearestDuration(nextDurations, duration))
+    if (nextResolution !== resolution) setResolution(nextResolution)
   }
 
   function applyBillingFilter(next: BillingFilter) {
@@ -767,31 +783,77 @@ function CreatePage({
     activeProvider?.id || '',
     activeProvider?.base_url || '',
   )
-  const durationOptions = modelInfo?.durations?.length
+  const allDurationOptions = modelInfo?.durations?.length
     ? modelInfo.durations
     : generator?.duration_steps || generator?.durations || [5, 10, 15]
+  const durationOptions = durationOptionsFor(modelInfo, allDurationOptions, resolution)
+  const resolutionDurationRule = modelInfo?.duration_by_resolution?.[resolution]
+    || modelInfo?.duration_by_resolution?.[resolution.toLowerCase()]
+  const durationScoped = Boolean(resolutionDurationRule?.length)
   const resolutionOptions = modelInfo?.resolutions?.length
     ? modelInfo.resolutions
     : generator?.resolutions || ['720p']
-  const durationIndex = durationOptions.reduce(
-    (best, value, index) => Math.abs(value - duration) < Math.abs(durationOptions[best] - duration) ? index : best,
-    0,
-  )
+  const durationIndex = Math.max(0, durationOptions.indexOf(duration))
+
+  // 切换模型/清晰度、异步目录到达或复用旧任务后，自动修正到当前档位合法值。
+  useEffect(() => {
+    if (!modelInfo || !durationOptions.length || durationOptions.includes(duration)) return
+    const next = nearestDuration(durationOptions, duration)
+    setDuration(next)
+    if (durationScoped) {
+      setMessage(`已按 ${resolution} 的时长限制调整为 ${next} 秒`)
+    }
+  }, [modelInfo, resolution, duration, durationOptions, durationScoped])
 
   async function loadGenerators() {
     try {
       const result = await window.video2.api.models()
       setGenerators(result.models)
       const first = result.models[0]
+      const available = new Set(
+        result.models.flatMap((item: GeneratorInfo) => item.models.map((entry) => entry.value)),
+      )
       setGeneratorKind(first?.kind || 'newapi')
-      setModel(first?.models[0]?.value || '')
-      setDuration(first?.models[0]?.durations?.[0] || first?.duration_steps?.[0] || 5)
-      setAspectRatio(first?.aspect_ratios?.[0] || '9:16')
-      setResolution(first?.models[0]?.resolutions?.[0] || first?.resolutions?.[0] || '720p')
+      // 已有草稿时保留用户选的模型：仅当它不在新列表里才回落到默认，避免提交失效模型。
+      setModel((current) => (current && available.has(current) ? current : first?.models[0]?.value || ''))
+      if (!restoredDraft) {
+        setDuration(first?.models[0]?.durations?.[0] || first?.duration_steps?.[0] || 5)
+        setAspectRatio(first?.aspect_ratios?.[0] || '9:16')
+        setResolution(first?.models[0]?.resolutions?.[0] || first?.resolutions?.[0] || '720p')
+      }
     } catch (error) {
       setMessage(errorText(error))
     }
   }
+
+  // 提示词、参考素材和基础参数写入本地草稿，切模型、切页或重启后自动恢复。
+  useEffect(() => {
+    const draft: CreateDraft = {
+      model, prompt, duration, aspectRatio, resolution, references, videos, audios,
+    }
+    const save = (value: CreateDraft) => {
+      const payload = serializeDraft(value)
+      if (payload) window.localStorage.setItem(CREATE_DRAFT_KEY, payload)
+      else window.localStorage.removeItem(CREATE_DRAFT_KEY)
+    }
+    try {
+      save(draft)
+    } catch {
+      // 预览图多到超出本地存储上限时，退化为只保存素材元数据。
+      try {
+        const slim = (items: ReferenceImage[]) => items.map((item) => ({
+          reference_id: item.reference_id,
+          filename: item.filename,
+          compressed: item.compressed,
+          original_size: item.original_size,
+          size: item.size,
+        }))
+        save({ ...draft, references: slim(references), videos: slim(videos), audios: slim(audios) })
+      } catch {
+        // 本地存储不可用时不影响正常编辑。
+      }
+    }
+  }, [model, prompt, duration, aspectRatio, resolution, references, videos, audios])
 
   useEffect(() => {
     void loadGenerators()
@@ -971,6 +1033,98 @@ function CreatePage({
     }
   }
 
+  async function uploadDroppedFiles(paths: string[]) {
+    const imageCap = modelInfo?.ref_image_cap || generator?.ref_image_cap || 9
+    const plan = planMaterialDrop(paths, {
+      image: { existing: references.length, cap: imageCap },
+      video: { existing: videos.length, cap: videoCap },
+      audio: { existing: audios.length, cap: audioCap },
+    })
+    const failures = [...plan.rejected]
+    const total = Object.values(plan.accepted).reduce((sum, items) => sum + items.length, 0)
+    if (total === 0) {
+      setMessage(failures.join('；') || '没有识别到可上传的素材')
+      return
+    }
+
+    setBusy(true)
+    setDropUploading(total)
+    setMessage('')
+    let uploadedCount = 0
+    let compressed = false
+    const uploaders: Record<MaterialKind, (path: string) => Promise<ReferenceImage>> = {
+      image: window.video2.api.uploadReference,
+      video: window.video2.api.uploadReferenceVideo,
+      audio: window.video2.api.uploadReferenceAudio,
+    }
+    const setters: Record<MaterialKind, (items: ReferenceImage[]) => void> = {
+      image: (items) => setReferences((current) => [...current, ...items]),
+      video: (items) => setVideos((current) => [...current, ...items]),
+      audio: (items) => setAudios((current) => [...current, ...items]),
+    }
+
+    for (const kind of ['image', 'video', 'audio'] as const) {
+      const uploaded: ReferenceImage[] = []
+      for (const path of plan.accepted[kind]) {
+        try {
+          const item = await uploaders[kind](path)
+          if (item.compressed) compressed = true
+          uploaded.push(item)
+          uploadedCount += 1
+        } catch (error) {
+          const name = path.split(/[\\/]/).pop() || path
+          failures.push(`${name}：${errorText(error)}`)
+        }
+      }
+      if (uploaded.length) setters[kind](uploaded)
+    }
+
+    setBusy(false)
+    setDropUploading(0)
+    const success = `已上传 ${uploadedCount} 个素材${compressed ? '，部分图片已自动压缩' : ''}`
+    setMessage([success, ...failures].join('；'))
+  }
+
+  function hasDraggedFiles(event: DragEvent<HTMLElement>) {
+    return Array.from(event.dataTransfer.types).includes('Files')
+  }
+
+  function onDragEnter(event: DragEvent<HTMLElement>) {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    dragDepth.current += 1
+    setDragActive(true)
+  }
+
+  function onDragOver(event: DragEvent<HTMLElement>) {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'copy'
+  }
+
+  function onDragLeave(event: DragEvent<HTMLElement>) {
+    if (!dragActive) return
+    dragDepth.current = Math.max(0, dragDepth.current - 1)
+    if (dragDepth.current === 0) setDragActive(false)
+  }
+
+  async function onDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault()
+    event.stopPropagation()
+    dragDepth.current = 0
+    setDragActive(false)
+    if (busy || dropUploading) return
+    const paths = Array.from(event.dataTransfer.files)
+      .map((file) => window.video2.app.pathForFile(file))
+      .filter(Boolean)
+    if (!paths.length) {
+      setMessage('没有读取到拖入文件的路径，请使用上传按钮选择素材')
+      return
+    }
+    await uploadDroppedFiles(paths)
+  }
+
   function removeReference(index: number) {
     const item = references[index]
     if (!item) return
@@ -1016,13 +1170,17 @@ function CreatePage({
       setMessage(`提示词最多 ${promptLimit} 字符，当前 ${prompt.length} 字符，请精简后再提交`)
       return
     }
+    const submitDuration = durationOptions.includes(duration)
+      ? duration
+      : nearestDuration(durationOptions, duration)
+    if (submitDuration !== duration) setDuration(submitDuration)
     setBusy(true)
     setMessage('')
     try {
       const payload = {
         prompt,
         model,
-        duration,
+        duration: submitDuration,
         aspect_ratio: aspectRatio,
         resolution,
         reference_ids: references.map((item) => item.reference_id),
@@ -1050,14 +1208,32 @@ function CreatePage({
   }
 
   return (
-    <section className="page">
+    <section
+      className={`page create-drop-zone${dragActive ? ' drag-active' : ''}`}
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={(event) => void onDrop(event)}
+    >
+      {dragActive && (
+        <div className="drop-overlay" aria-hidden="true">
+          <strong>松开即可上传素材</strong>
+          <span>图片、视频、音频会自动分类；不支持或超出数量的文件会单独提示</span>
+        </div>
+      )}
       <div className="page-head">
         <div>
           <h1>视频创作</h1>
-          <p>上传参考图，描述画面，选择模型后提交生成。</p>
+          <p>上传参考图，描述画面，选择模型后提交生成；也可以直接把素材拖进本页。</p>
         </div>
         <span className="pill">Lite</span>
       </div>
+
+      {dropUploading > 0 && (
+        <div className="drop-upload-status" role="status">
+          正在上传 {dropUploading} 个拖入素材，请稍候…
+        </div>
+      )}
 
       <div className="create-layout">
         <div className="card form-card">
@@ -1139,13 +1315,19 @@ function CreatePage({
             <select value={model} onChange={(event) => {
               const nextModel = event.target.value
               const nextInfo = generator?.models.find((item) => item.value === nextModel)
+              const nextResolution = nextInfo?.resolutions?.includes(resolution)
+                ? resolution
+                : (nextInfo?.resolutions?.[0] || resolution)
+              const nextDurations = durationOptionsFor(
+                nextInfo,
+                nextInfo?.durations?.length ? nextInfo.durations : [duration],
+                nextResolution,
+              )
               setModel(nextModel)
-              if (!nextInfo?.durations?.includes(duration)) {
-                setDuration(nextInfo?.durations?.[0] || 5)
+              if (!nextDurations.includes(duration)) {
+                setDuration(nearestDuration(nextDurations, duration))
               }
-              if (nextInfo?.resolutions?.length && !nextInfo.resolutions.includes(resolution)) {
-                setResolution(nextInfo.resolutions[0])
-              }
+              if (nextResolution !== resolution) setResolution(nextResolution)
             }}>
               {billingModels.map((item) => (
                 <option key={item.value} value={item.value}>
@@ -1198,8 +1380,11 @@ function CreatePage({
                   disabled={busy || durationOptions.length <= 1}
                 />
                 <div className="duration-range-labels">
-                  <span>{durationOptions[0]} 秒</span>
-                  <span>{durationOptions[durationOptions.length - 1]} 秒</span>
+                  <span>
+                    {durationOptions[0]}–{durationOptions[durationOptions.length - 1]} 秒
+                    {durationScoped ? `（${resolution} 专属范围）` : ''}
+                  </span>
+                  {durationScoped && <span>该清晰度上限 {durationOptions[durationOptions.length - 1]} 秒</span>}
                 </div>
               </div>
             </label>
@@ -1426,7 +1611,7 @@ function CreatePage({
 
       {expandedPrompt && (
         <div
-          className="preview-overlay"
+          className="preview-overlay prompt-overlay"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) setExpandedPrompt(false)
           }}
@@ -1487,10 +1672,12 @@ function TasksPage({
   downloaded,
   onDownloaded,
   onReuse,
+  active = true,
 }: {
   downloaded: Record<string, string>
   onDownloaded: (taskId: string, path: string) => void
   onReuse: (task: VideoTask, number: number) => void
+  active?: boolean
 }) {
   const [tasks, setTasks] = useState<VideoTask[]>([])
   const taskNo = taskNumberMap(tasks)
@@ -1524,13 +1711,15 @@ function TasksPage({
     }
   }
 
+  // 页面常驻挂载：切走时停止轮询但保留筛选和列表状态，切回立即刷新。
   useEffect(() => {
+    if (!active) return
     void load()
     const timer = window.setInterval(() => {
       if (!document.hidden) void load(true)
     }, 5000)
     return () => window.clearInterval(timer)
-  }, [])
+  }, [active])
 
   async function download(taskId: string) {
     try {
@@ -2578,7 +2767,11 @@ export default function App() {
     setTab('create')
   }
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={(event) => event.preventDefault()}
+    >
       <aside className="sidebar">
         <div className="brand">
           <div className="logo"><img src={dragonIcon} alt="" /></div>
@@ -2604,9 +2797,15 @@ export default function App() {
             onReuse={startReuse}
           />
         </div>
-        {tab === 'tasks' && (
-          <TasksPage downloaded={downloaded} onDownloaded={markDownloaded} onReuse={startReuse} />
-        )}
+        {/* 任务页同样常驻挂载，切换页签不会丢掉筛选和列表状态 */}
+        <div hidden={tab !== 'tasks'}>
+          <TasksPage
+            active={tab === 'tasks'}
+            downloaded={downloaded}
+            onDownloaded={markDownloaded}
+            onReuse={startReuse}
+          />
+        </div>
         {tab === 'settings' && <SettingsPage />}
         {tab === 'rights' && <RightsPage />}
         {tab === 'about' && <AboutPage />}

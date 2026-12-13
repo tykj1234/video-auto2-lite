@@ -281,6 +281,58 @@ def test_model_duration_and_audio_capabilities():
     assert "不支持 30 秒" in response.json()["detail"]
 
 
+def test_yx_wan_ui_exposes_duration_limits_by_resolution():
+    from generators.newapi_models import ui_models
+
+    models = {item["value"]: item for item in ui_models(
+        ["yx-wan-3.0"],
+        {"yx-wan-3.0": {"capabilities": {"duration_min": 4, "duration_max": 20}}},
+    )}
+    assert models["yx-wan-3.0"]["duration_by_resolution"] == {
+        "480p": list(range(4, 21)),
+        "720p": list(range(4, 11)),
+    }
+
+
+def test_yx_wan_validates_duration_against_selected_resolution():
+    import pytest
+    from fastapi import HTTPException
+
+    from api.videos import CreateVideoTaskRequest, _validate_submit_body
+
+    def validate(duration: int, resolution: str):
+        return _validate_submit_body(CreateVideoTaskRequest(
+            prompt="resolution duration validation",
+            model="yx-wan-3.0",
+            duration=duration,
+            resolution=resolution,
+        ))
+
+    with pytest.raises(HTTPException) as caught:
+        validate(15, "720p")
+    assert caught.value.status_code == 400
+    detail = caught.value.detail
+    assert "不支持 15 秒" in detail
+    assert "720p" in detail
+    assert "10" in detail
+
+    assert validate(15, "480p")["param_style"] == "yuxi_flat"
+    assert validate(10, "720p")["param_style"] == "yuxi_flat"
+
+
+def test_dynamic_resolution_duration_overrides_local_fallback(monkeypatch):
+    import model_catalog
+
+    monkeypatch.setattr(model_catalog, "models_for_active", lambda: {
+        "yx-wan-3.0": {"capabilities": {"duration_by_resolution": {
+            "720p": {"duration_min": 4, "duration_max": 12},
+        }}},
+    })
+    assert model_catalog.resolution_duration_options(
+        "yx-wan-3.0", "720p", [4, 5, 10, 15],
+    ) == list(range(4, 13))
+
+
 def test_provider_snapshot_and_recover_requires_upstream_id():
     from storage.database import create_task, get_task, update_task
 

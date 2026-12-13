@@ -138,21 +138,119 @@ def pricing_for_model(model_id: str, *, base_url: str = "") -> dict | None:
     return pricing if isinstance(pricing, dict) else None
 
 
-def duration_options_for_active(model_id: str) -> list[int]:
-    """按上游动态能力返回可提交的逐秒时长；无缓存时返回空。"""
+def _normalize_duration_values(values) -> list[int]:
+    if not isinstance(values, (list, tuple, set)):
+        return []
+    result = []
+    for value in values:
+        try:
+            seconds = int(value)
+        except (TypeError, ValueError):
+            continue
+        if seconds > 0 and seconds not in result:
+            result.append(seconds)
+    return sorted(result)
+
+
+def _duration_range(minimum, maximum) -> list[int]:
+    try:
+        minimum = int(minimum or 0)
+        maximum = int(maximum or 0)
+    except (TypeError, ValueError):
+        return []
+    if minimum > 0 and maximum >= minimum:
+        return list(range(minimum, maximum + 1))
+    return []
+
+
+def _resolution_duration_map(caps: dict) -> dict[str, list[int]]:
+    """读取分分辨率时长；兼容 map、列表和 min/max 三种下发形式。"""
+    raw = caps.get("duration_by_resolution")
+    if not isinstance(raw, dict):
+        raw = caps.get("resolution_durations")
+    if not isinstance(raw, dict):
+        # 兼容 capabilities.duration_ranges: {"720p": {"min": 4, "max": 10}}。
+        raw = caps.get("duration_ranges")
+    result: dict[str, list[int]] = {}
+    if not isinstance(raw, dict):
+        return result
+    for resolution, rule in raw.items():
+        key = str(resolution or "").strip().lower()
+        if not key:
+            continue
+        values = _normalize_duration_values(rule)
+        if not values and isinstance(rule, dict):
+            values = _duration_range(
+                rule.get("min", rule.get("duration_min")),
+                rule.get("max", rule.get("duration_max")),
+            )
+        if values:
+            result[key] = values
+    return result
+
+
+def duration_options_for_active(model_id: str, resolution: str = "") -> list[int]:
+    """返回可提交时长；指定清晰度时优先使用该档自己的范围。
+
+    只有该清晰度存在独立规则时才收窄；其他清晰度和老网关仍回退到模型总范围。
+    """
     entry = models_for_active().get(str(model_id or "").strip()) or {}
     caps = entry.get("capabilities") if isinstance(entry.get("capabilities"), dict) else {}
-    try:
-        minimum = int(caps.get("duration_min") or 0)
-        maximum = int(caps.get("duration_max") or 0)
-    except (TypeError, ValueError):
-        minimum = maximum = 0
-    if minimum and maximum and maximum >= minimum:
-        return list(range(minimum, maximum + 1))
-    values = caps.get("durations")
-    if isinstance(values, list):
-        return [int(value) for value in values if str(value).strip().isdigit()]
-    return []
+    by_resolution = _resolution_duration_map(caps)
+    normalized_resolution = str(resolution or "").strip().lower()
+    if normalized_resolution and by_resolution.get(normalized_resolution):
+        return by_resolution[normalized_resolution]
+    values = _duration_range(caps.get("duration_min"), caps.get("duration_max"))
+    if values:
+        return values
+    return _normalize_duration_values(caps.get("durations"))
+
+
+def resolution_duration_options(
+    model_id: str,
+    resolution: str,
+    fallback: list[int] | None = None,
+) -> list[int]:
+    """合并本地已核实的分档限制与上游动态能力。"""
+    from generators.newapi_models import spec_for
+
+    spec = spec_for(model_id)
+    local = _resolution_duration_map(spec)
+    selected = str(resolution or "").strip().lower()
+    entry = models_for_active().get(str(model_id or "").strip()) or {}
+    caps = entry.get("capabilities") if isinstance(entry.get("capabilities"), dict) else {}
+    dynamic_by_resolution = _resolution_duration_map(caps)
+    if selected and dynamic_by_resolution.get(selected):
+        return dynamic_by_resolution[selected]
+    if selected and local.get(selected):
+        return local[selected]
+    dynamic = duration_options_for_active(model_id)
+    if dynamic:
+        return dynamic
+    return [int(value) for value in (fallback or spec.get("durations") or [])]
+
+
+def duration_map_for_ui(
+    model_id: str,
+    resolutions: list[str],
+    capabilities: dict | None = None,
+) -> dict[str, list[int]]:
+    """生成前端分清晰度时长表；只返回确实与总范围不同的档位。"""
+    from generators.newapi_models import spec_for
+
+    spec = spec_for(model_id)
+    local = _resolution_duration_map(spec)
+    if capabilities is None:
+        entry = models_for_active().get(str(model_id or "").strip()) or {}
+        capabilities = entry.get("capabilities") if isinstance(entry.get("capabilities"), dict) else {}
+    dynamic = _resolution_duration_map(capabilities or {})
+    result = {}
+    for resolution in resolutions:
+        key = str(resolution or "").strip().lower()
+        values = dynamic.get(key) or local.get(key)
+        if values:
+            result[key] = values
+    return result
 
 
 def prompt_max_chars_for_active(model_id: str) -> int:

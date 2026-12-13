@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   ClientSettings,
   ProviderMutationResult,
@@ -21,6 +21,7 @@ const video2 = {
     selectDownloadDir: () => ipcRenderer.invoke('settings:selectDownloadDir') as Promise<string | null>,
   },
   app: {
+    pathForFile: (file: File) => webUtils.getPathForFile(file),
     version: () => ipcRenderer.invoke('app:version') as Promise<string>,
     logPath: () => ipcRenderer.invoke('app:logPath') as Promise<string>,
     openLogs: () => ipcRenderer.invoke('app:openLogs') as Promise<string>,
@@ -72,7 +73,8 @@ const video2 = {
     selectReferences: () => ipcRenderer.invoke('api:selectReferences') as Promise<string[]>,
     selectVideos: () => ipcRenderer.invoke('api:selectVideos') as Promise<string[]>,
     selectAudios: () => ipcRenderer.invoke('api:selectAudios') as Promise<string[]>,
-    uploadReference: (filePath: string) => ipcRenderer.invoke('api:uploadReference', filePath),
+    uploadReference: (filePath: string) =>
+      ipcRenderer.invoke('api:uploadReference', filePath) as Promise<ReferenceImage>,
     uploadReferenceVideo: (filePath: string) =>
       ipcRenderer.invoke('api:uploadReferenceVideo', filePath) as Promise<ReferenceImage>,
     uploadReferenceAudio: (filePath: string) =>

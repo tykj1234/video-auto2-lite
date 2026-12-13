@@ -15,6 +15,7 @@ export interface ModelInfo {
   value: string
   label: string
   durations?: number[]
+  duration_by_resolution?: Record<string, number[]>
   resolutions?: string[]
   aspect_ratios?: string[]
   official_model?: string

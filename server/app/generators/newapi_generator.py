@@ -594,11 +594,11 @@ class NewApiVideoGenerator:
             _allowed_res = list(spec.get("resolutions") or ["720p"])
         res_value = _clamp_resolution(resolution, _allowed_res)
         w, h = _size_for(aspect_ratio, res_value, fallback_w=width, fallback_h=height)
-        # 时长优先按上游动态 min/max 逐秒；无缓存时回退模型规格。
+        # 时长优先按当前清晰度的分档规则，其次上游动态 min/max，最后模型规格。
         durations = [int(value) for value in (spec.get("durations") or [5, 10])]
         try:
-            from model_catalog import duration_options_for_active
-            durations = duration_options_for_active(model_id) or durations
+            from model_catalog import resolution_duration_options
+            durations = resolution_duration_options(model_id, res_value, durations)
         except Exception:
             pass
         try:

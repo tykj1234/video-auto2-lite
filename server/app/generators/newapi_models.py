@@ -115,6 +115,21 @@ MODEL_SPECS: Dict[str, Dict] = {
         "family": "wan",
         "ref_image_cap": 10,
     },
+    "yx-wan-3.0": {
+        # YuxiBox 模型卡：480p 4–20 秒，720p 仅 4–10 秒。
+        "label": "yx-wan-3.0",
+        "durations": list(range(4, 21)),
+        "resolutions": ["480p", "720p"],
+        "duration_by_resolution": {
+            "480p": list(range(4, 21)),
+            "720p": list(range(4, 11)),
+        },
+        "aspect_ratios": ["9:16", "16:9", "4:3", "3:4", "1:1"],
+        "family": "yuxi",
+        "ref_image_cap": 10,
+        "param_style": "yuxi_flat",
+        "submit_path": "/v1/video/generations",
+    },
 }
 
 # 默认用 H3（10 渠道）：用户采纳列表的第一项；中转已启用，按秒计费。
@@ -327,6 +342,11 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             durations = list(range(duration_min, duration_max + 1))
         else:
             durations = list(dynamic_caps.get("durations") or spec.get("durations") or [5, 10])
+        try:
+            from model_catalog import duration_map_for_ui
+            duration_by_resolution = duration_map_for_ui(mid, resolutions, dynamic_caps)
+        except Exception:
+            duration_by_resolution = {}
         # 严格按中转动态能力：ref_video_cap 存在且 >0 才支持参考视频。
         # 中转 v1.4.198 白名单模型返回 5，未放开模型不返回该字段。
         dynamic_video_cap = dynamic_caps.get("ref_video_cap")
@@ -367,6 +387,7 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             "value": mid,
             "label": str(dynamic.get("display_name") or spec.get("label") or mid),
             "durations": durations,
+            "duration_by_resolution": duration_by_resolution,
             "resolutions": resolutions,
             "ref_image_cap": image_cap_value,
             "supports_ref_video": supports_video,

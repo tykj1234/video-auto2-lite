@@ -55,7 +55,7 @@ def _validate_references(reference_ids: list[str], cap: int) -> None:
 
 def _validate_submit_body(body: CreateVideoTaskRequest) -> dict:
     spec = spec_for(body.model)
-    from model_catalog import duration_options_for_active, prompt_max_chars_for_active
+    from model_catalog import prompt_max_chars_for_active, resolution_duration_options
     # 提示词上限按模型能力走（网关 prompt_max_chars），缺字段按 30000。
     prompt_cap = prompt_max_chars_for_active(body.model)
     if len(body.prompt) > prompt_cap:
@@ -63,14 +63,20 @@ def _validate_submit_body(body: CreateVideoTaskRequest) -> dict:
             status_code=400,
             detail=f"模型 {body.model} 提示词最多 {prompt_cap} 字符，当前 {len(body.prompt)} 字符",
         )
-    allowed_durations = duration_options_for_active(body.model) or [
-        int(value) for value in (spec.get("durations") or [])
-    ]
+    allowed_durations = resolution_duration_options(
+        body.model,
+        body.resolution,
+        [int(value) for value in (spec.get("durations") or [])],
+    )
     if allowed_durations and body.duration not in allowed_durations:
         supported = "、".join(str(value) for value in allowed_durations)
+        resolution_hint = f"在 {body.resolution} 下" if body.resolution else ""
         raise HTTPException(
             status_code=400,
-            detail=f"模型 {body.model} 不支持 {body.duration} 秒；可选时长：{supported} 秒",
+            detail=(
+                f"模型 {body.model} {resolution_hint}不支持 {body.duration} 秒；"
+                f"当前清晰度可选时长：{supported} 秒"
+            ),
         )
     _validate_references(body.reference_ids, int(spec.get("ref_image_cap") or 1))
 
