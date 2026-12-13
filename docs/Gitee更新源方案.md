@@ -71,11 +71,53 @@ const BUILT_IN_MIRRORS: string[] = [
 
 ## 发布下一版
 
-1. 构建安装包，确认低于 100M；
-2. 创建新的 Gitee 发行版，标签用新版本号；
-3. 上传安装包附件；
-4. 用新安装包的 `sha512`、`size` 和完整下载 URL 更新 `latest.yml`；
-5. 提交并推送 `latest.yml`；
+两个更新源要一起发：**GitHub 是主源，Gitee 是国内镜像**。任一侧探测到新版本都能提示更新，但缺了 `latest.yml` 的那一侧会静默失效。
+
+1. 改 `client/package.json` 版本号，并在 `CHANGELOG.md` 顶部补对应条目；
+2. 重新打包服务端（`server` 目录 PyInstaller），再 `npm run build:win`，产物自动归档到 `release/<version>/`；
+3. 确认安装包低于 100M（Gitee 单附件限制）；
+4. 发 GitHub Release（主源）；
+5. 发 Gitee 发行版（镜像）；
+6. 提交并推送代码、两个 `latest.yml`。
+
+### GitHub Release（主源）
+
+GitHub 凭据存在 Windows 凭据管理器（账号 `tykj1234`，自带 `repo` 权限），不需要 `gh`，直接用 API 发布：
+
+```powershell
+$out = "protocol=https`nhost=github.com`n`n" | git credential fill 2>$null
+$token = (($out -split "`n" | Where-Object { $_ -like 'password=*' }) -replace '^password=', '').Trim()
+$headers = @{ Authorization = "token $token"; "User-Agent" = "video2-release"; Accept = "application/vnd.github+json" }
+$ver = '0.1.54'
+
+$rel = Invoke-RestMethod -Uri "https://api.github.com/repos/tykj1234/video-auto2-lite/releases" `
+  -Headers $headers -Method Post -ContentType 'application/json; charset=utf-8' `
+  -Body (@{ tag_name = "v$ver"; target_commitish = 'main'; name = "v$ver"; body = "见 CHANGELOG $ver" } | ConvertTo-Json)
+
+$upload = $rel.upload_url -replace '\{.*\}$', ''
+$dir = "release\$ver"
+foreach ($name in @("latest.yml", "VideoAuto2-$ver-x64-setup.exe", "VideoAuto2-$ver-x64-setup.exe.blockmap")) {
+  $file = (Resolve-Path (Join-Path $dir $name)).Path
+  curl.exe -sS -X POST -H "Authorization: token $token" -H "User-Agent: video2-release" `
+    -H "Content-Type: application/octet-stream" --data-binary "@$file" "${upload}?name=$name" |
+    ConvertFrom-Json | Select-Object name, state, size
+}
+```
+
+几个必须注意的点：
+
+- `latest.yml` 也要作为资产上传，否则 `releases/latest/download/latest.yml` 会 404，GitHub 源失效；
+- 拼接 URL 必须写成 `"${upload}?name=..."`，写成 `$upload?name=` 会被 PowerShell 解析坏（curl 直接 exit 3）；
+- 100M 左右的安装包用 `curl.exe --data-binary @文件` 流式上传，不要用 `Invoke-RestMethod -InFile`（会整体读内存，可能 OOM）；
+- 传完验证 `https://github.com/tykj1234/video-auto2-lite/releases/latest/download/latest.yml` 返回 200 且版本正确。
+
+### Gitee 发行版（国内镜像）
+
+1. 用 API 创建发行版（`POST /repos/xuanju-residence/video2/releases`，`tag_name=v<版本>`、`target_commitish=master`）；创建时 `access_token` 可以放 form body；
+2. 上传安装包附件（`POST /releases/{id}/attach_files`）——**`access_token` 必须放 URL query**，放在 multipart form 里会返回 401；
+3. 附件大于几十兆时用 `HttpClient + StreamContent` 流式上传，`File.ReadAllBytes` 后包成 PowerShell 数组会 OOM；
+4. 用新安装包的 `sha512`、`size`、完整下载 URL 更新 `.tools/gitee-video2/latest.yml`；
+5. 提交并推送该仓库的 `latest.yml`；
 6. Gitee 只保留最近 2 个版本的发行版，发布后删除更旧版本，保持附件总量低于 1G。
 
 ## 注意事项
