@@ -272,6 +272,54 @@ export class LiteApi {
     })
   }
 
+  async referenceMedia(mediaId: string): Promise<ReferenceImage> {
+    const meta = await this.request<{
+      reference_id: string
+      filename: string
+      path: string
+      size: number
+      kind: 'image' | 'video' | 'audio'
+    }>(`/api/v1/reference-media/${encodeURIComponent(mediaId)}`)
+    let preview = ''
+    if (meta.kind === 'image' && meta.path) {
+      try {
+        const image = nativeImage.createFromPath(meta.path)
+        if (!image.isEmpty()) preview = image.resize({ width: 180 }).toDataURL()
+      } catch (error) {
+        clientLog.warn('reference', 'reuse preview failed', error)
+      }
+    }
+    return {
+      reference_id: meta.reference_id,
+      filename: meta.filename,
+      size: meta.size,
+      preview,
+    }
+  }
+
+  reuseTask(
+    taskId: string,
+    payload: {
+      prompt: string
+      model: string
+      duration: number
+      aspect_ratio: string
+      resolution: string
+      reference_ids: string[]
+      reference_video_ids: string[]
+      reference_audio_ids: string[]
+    },
+  ) {
+    return this.request<{ task_id: string; status: string }>(
+      `/api/v1/video-tasks/${encodeURIComponent(taskId)}/reuse`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      },
+    )
+  }
+
   tasks() {
     return this.request<{ tasks: VideoTask[] }>('/api/v1/video-tasks')
   }

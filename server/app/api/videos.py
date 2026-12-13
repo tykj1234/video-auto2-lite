@@ -20,13 +20,14 @@ from storage.database import (
     get_video_reference,
     list_tasks,
     requeue_failed_task,
+    reuse_failed_task,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["video-tasks"])
 
 
 class CreateVideoTaskRequest(BaseModel):
-    prompt: str = Field(min_length=1, max_length=12000)
+    prompt: str = Field(min_length=1, max_length=200000)
     model: str = Field(min_length=1, max_length=160)
     duration: int = Field(ge=1, le=60)
     aspect_ratio: str = Field(default="9:16", max_length=16)
@@ -52,10 +53,16 @@ def _validate_references(reference_ids: list[str], cap: int) -> None:
             raise HTTPException(status_code=400, detail=f"参考图不存在：{reference_id}")
 
 
-@router.post("/video-tasks", status_code=202, dependencies=[Depends(require_access_token)])
-def submit_video_task(body: CreateVideoTaskRequest):
+def _validate_submit_body(body: CreateVideoTaskRequest) -> dict:
     spec = spec_for(body.model)
-    from model_catalog import duration_options_for_active
+    from model_catalog import duration_options_for_active, prompt_max_chars_for_active
+    # 提示词上限按模型能力走（网关 prompt_max_chars），缺字段按 30000。
+    prompt_cap = prompt_max_chars_for_active(body.model)
+    if len(body.prompt) > prompt_cap:
+        raise HTTPException(
+            status_code=400,
+            detail=f"模型 {body.model} 提示词最多 {prompt_cap} 字符，当前 {len(body.prompt)} 字符",
+        )
     allowed_durations = duration_options_for_active(body.model) or [
         int(value) for value in (spec.get("durations") or [])
     ]
@@ -93,7 +100,12 @@ def submit_video_task(body: CreateVideoTaskRequest):
                 detail="Seedance 2.0 的参考音频必须搭配至少一张参考图或参考视频；2.5 可单独使用音频",
             )
         _validate_media(body.reference_audio_ids, get_audio_reference, "参考音频", audio_cap)
+    return spec
 
+
+@router.post("/video-tasks", status_code=202, dependencies=[Depends(require_access_token)])
+def submit_video_task(body: CreateVideoTaskRequest):
+    _validate_submit_body(body)
     task_id = create_task(
         model=body.model,
         prompt=body.prompt,
@@ -135,6 +147,39 @@ def retry_video_task(task_id: str):
             detail="该任务已提交到上游，为避免重复扣费，请先核对上游任务状态",
         )
     if not requeue_failed_task(task_id):
+        raise HTTPException(status_code=409, detail="任务状态已变化，请刷新后重试")
+    return {"task_id": task_id, "status": "queued"}
+
+
+@router.post("/video-tasks/{task_id}/reuse", dependencies=[Depends(require_access_token)])
+def reuse_video_task(task_id: str, body: CreateVideoTaskRequest):
+    """复用失败任务：用提交上来的新内容覆盖原任务并重新排队。
+
+    任务 id 不变、created_at 不动，所以任务编号保持不变；只允许失败且未
+    提交到上游的任务，避免同一任务被重复扣费。
+    """
+    task = get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.get("status") != "failed":
+        raise HTTPException(status_code=400, detail="只有失败任务可以复用")
+    if task.get("provider_task_id"):
+        raise HTTPException(
+            status_code=409,
+            detail="该任务已提交到上游，为避免重复扣费，请先核对上游任务状态",
+        )
+    _validate_submit_body(body)
+    if not reuse_failed_task(
+        task_id,
+        model=body.model,
+        prompt=body.prompt,
+        duration=body.duration,
+        aspect_ratio=body.aspect_ratio,
+        resolution=body.resolution,
+        reference_ids=body.reference_ids,
+        reference_video_ids=body.reference_video_ids,
+        reference_audio_ids=body.reference_audio_ids,
+    ):
         raise HTTPException(status_code=409, detail="任务状态已变化，请刷新后重试")
     return {"task_id": task_id, "status": "queued"}
 

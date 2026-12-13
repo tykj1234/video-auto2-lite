@@ -23,6 +23,8 @@ from typing import Dict, List, Optional
 # 单图模式上限 1 张；多图模式按模型上限，Seedance 家族官方上限 9 张。
 REF_IMAGE_CAP = 1
 MULTI_REF_IMAGE_CAP = 9
+# 提示词字符上限兜底：与网关 v1.4.262 的视频模型默认值一致。
+DEFAULT_PROMPT_MAX_CHARS = 30000
 
 # 参数风格：2026-11-19 起全量切 ark_content（/v2 文档格式）。
 # 中转站《参考图不生效-根因与修复指引》实测：/v1 扁平 DTO（prompt+width/height/image）
@@ -352,6 +354,15 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             image_cap_value = 0
         if image_cap_value <= 0:
             image_cap_value = int(spec.get("ref_image_cap") or REF_IMAGE_CAP)
+        # 提示词字符上限：中转 v1.4.262 起 /v1/models 返回 prompt_max_chars
+        # （视频模型缺失时兜底 ≥30000），前端字数计数直接用它。
+        dynamic_prompt_cap = dynamic_caps.get("prompt_max_chars")
+        try:
+            prompt_cap_value = max(0, int(dynamic_prompt_cap)) if dynamic_prompt_cap is not None else 0
+        except (TypeError, ValueError):
+            prompt_cap_value = 0
+        if prompt_cap_value <= 0:
+            prompt_cap_value = DEFAULT_PROMPT_MAX_CHARS
         out.append({
             "value": mid,
             "label": str(dynamic.get("display_name") or spec.get("label") or mid),
@@ -362,6 +373,7 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             "ref_video_cap": video_cap_value,
             "supports_ref_audio": supports_audio,
             "ref_audio_cap": audio_cap_value,
+            "prompt_max_chars": prompt_cap_value,
             "aspect_ratios": list(
                 dynamic_caps.get("aspect_ratios") or spec.get("aspect_ratios") or []
             ),

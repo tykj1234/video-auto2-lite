@@ -32,6 +32,7 @@ export interface ModelInfo {
   ref_video_cap?: number
   supports_ref_audio?: boolean
   ref_audio_cap?: number
+  prompt_max_chars?: number
   pricing?: ModelPricing | null
   status?: string
   stats?: {

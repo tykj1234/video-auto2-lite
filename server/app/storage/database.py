@@ -292,7 +292,7 @@ def recover_stale_tasks() -> int:
 
 
 def requeue_failed_task(task_id: str) -> bool:
-    """原子重试：仅失败且未提交过上游的任务可重新排队。"""
+    """原子重试：仅失败且未提交过上游的任务可重新排队（内容不变）。"""
     with get_db() as conn:
         cursor = conn.execute(
             "UPDATE video_tasks SET status = 'queued', error = NULL, output_path = NULL, "
@@ -300,5 +300,47 @@ def requeue_failed_task(task_id: str) -> bool:
             "cost_estimate = NULL, started_at = NULL, finished_at = NULL, updated_at = ? "
             "WHERE id = ? AND status = 'failed' AND provider_task_id IS NULL",
             (_now(), task_id),
+        )
+        return cursor.rowcount > 0
+
+
+def reuse_failed_task(
+    task_id: str,
+    *,
+    model: str,
+    prompt: str,
+    duration: int,
+    aspect_ratio: str,
+    resolution: str,
+    reference_ids: list[str],
+    reference_video_ids: list[str],
+    reference_audio_ids: list[str],
+) -> bool:
+    """复用失败任务：用新内容覆盖原任务后重新排队。
+
+    只改字段不动 created_at，所以任务编号（按创建时间排）保持不变；
+    仅失败且未提交过上游的任务可复用，避免重复扣费。
+    """
+    with get_db() as conn:
+        cursor = conn.execute(
+            "UPDATE video_tasks SET model = ?, prompt = ?, duration = ?, aspect_ratio = ?, "
+            "resolution = ?, reference_ids = ?, reference_video_ids = ?, reference_audio_ids = ?, "
+            "status = 'queued', error = NULL, output_path = NULL, video_url = NULL, "
+            "usage_json = NULL, total_tokens = 0, total_seconds = 0, cost_estimate = NULL, "
+            "attempts = 0, provider_task_id = NULL, started_at = NULL, finished_at = NULL, "
+            "updated_at = ? "
+            "WHERE id = ? AND status = 'failed' AND provider_task_id IS NULL",
+            (
+                model,
+                prompt,
+                duration,
+                aspect_ratio,
+                resolution,
+                json.dumps(reference_ids, ensure_ascii=False),
+                json.dumps(reference_video_ids or [], ensure_ascii=False),
+                json.dumps(reference_audio_ids or [], ensure_ascii=False),
+                _now(),
+                task_id,
+            ),
         )
         return cursor.rowcount > 0

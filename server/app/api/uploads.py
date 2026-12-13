@@ -16,6 +16,9 @@ from storage.database import (
     create_audio_reference,
     create_reference,
     create_video_reference,
+    get_audio_reference,
+    get_reference,
+    get_video_reference,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["reference-media"])
@@ -129,6 +132,27 @@ async def _save_image(file: UploadFile) -> dict:
     if compressed:
         result.update({"compressed": True, "original_size": original_size})
     return result
+
+
+@router.get("/reference-media/{media_id}", dependencies=[Depends(require_access_token)])
+def get_reference_media(media_id: str):
+    """按 id 取回参考素材元数据；复用旧任务时用来还原素材缩略图。"""
+    for kind, getter in (
+        ("image", get_reference),
+        ("video", get_video_reference),
+        ("audio", get_audio_reference),
+    ):
+        record = getter(media_id)
+        if not record:
+            continue
+        return {
+            "reference_id": record.get("id") or media_id,
+            "filename": record.get("filename") or "",
+            "path": record.get("path") or "",
+            "size": int(record.get("size") or 0),
+            "kind": kind,
+        }
+    raise HTTPException(status_code=404, detail="参考素材不存在")
 
 
 @router.post("/reference-images", dependencies=[Depends(require_access_token)])

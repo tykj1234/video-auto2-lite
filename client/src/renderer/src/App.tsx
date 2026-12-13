@@ -13,8 +13,20 @@ import type {
   UpdateStatus,
   VideoTask,
 } from '../../shared/types'
+import { matchModelQuery, normalizeModelText } from '../../shared/modelSearch'
 
 type Tab = 'create' | 'tasks' | 'settings' | 'about' | 'rights'
+/** 模型计费方式筛选：全部 / 按次 / 按秒 / 按 Token。 */
+type BillingFilter = 'all' | 'per_request' | 'per_second' | 'token'
+/** 常用模型快捷胶囊：点一下等于往搜索框里填对应关键词。 */
+const MODEL_PRESETS: Array<{ label: string; query: string }> = [
+  { label: '全部', query: '' },
+  { label: 'SD 2.5', query: 'sd2.5' },
+  { label: 'SD 2.0', query: 'sd2.0' },
+  { label: '可灵', query: '可灵' },
+  { label: '万相', query: '万相' },
+  { label: 'H3', query: 'h3' },
+]
 
 const STATUS_TEXT: Record<VideoTask['status'], string> = {
   queued: '排队中',
@@ -22,6 +34,22 @@ const STATUS_TEXT: Record<VideoTask['status'], string> = {
   succeeded: '已完成',
   failed: '失败',
   cancelled: '已取消',
+}
+
+/** 任务编号：按创建时间从早到晚固定成 1、2、3…，与列表排序无关。 */
+function taskNumberMap(tasks: VideoTask[]): Record<string, number> {
+  const ordered = [...tasks].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+  const map: Record<string, number> = {}
+  ordered.forEach((task, index) => {
+    map[task.id] = index + 1
+  })
+  return map
+}
+
+/** created_at（2026-12-13 23:40:05）压成 12/13 23:40。 */
+function shortTime(value?: string): string {
+  const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/)
+  return match ? `${match[2]}/${match[3]} ${match[4]}:${match[5]}` : ''
 }
 
 const RIGHTS_SECTIONS: Array<{
@@ -135,6 +163,11 @@ function escapeHtml(value: string): string {
 
 type MentionKind = '图片' | '视频' | '音频'
 
+// 素材是否仍在提示词里被引用（@图片N / 图片N 都算，提示词里带空格也认）。
+function mentionsMaterial(text: string, kind: MentionKind, index: number): boolean {
+  return new RegExp(`@?${kind}\\s*${index + 1}(?!\\d)`).test(text)
+}
+
 function materialAt(
   kind: MentionKind,
   index: number,
@@ -198,12 +231,15 @@ function PromptEditor({
   references,
   videos,
   audios,
+  mentionBelow = false,
 }: {
   value: string
   onChange: (value: string) => void
   references: ReferenceImage[]
   videos: ReferenceImage[]
   audios: ReferenceImage[]
+  /** true 时 @ 列表排在编辑器下方（不遮挡文字），用于放大编辑弹窗。 */
+  mentionBelow?: boolean
 }) {
   const editorRef = useRef<HTMLDivElement | null>(null)
   const rangeRef = useRef<Range | null>(null)
@@ -345,7 +381,7 @@ function PromptEditor({
         }}
       />
       {mentionOpen && (
-        <div className="mention-popover">
+        <div className={mentionBelow ? 'mention-popover below' : 'mention-popover'}>
           <div className="mention-head">插入引用</div>
           {items.length === 0 && <div className="mention-empty">先上传参考素材</div>}
           {items.map(({ kind, index, item }) => (
@@ -651,7 +687,21 @@ function modelCapabilitiesText(info: ModelInfo | undefined) {
   return parts.join(' · ')
 }
 
-function CreatePage() {
+function CreatePage({
+  onOpenTasks,
+  downloaded,
+  onDownloaded,
+  reuseTarget,
+  onReuseConsumed,
+  onReuse,
+}: {
+  onOpenTasks?: () => void
+  downloaded: Record<string, string>
+  onDownloaded: (taskId: string, path: string) => void
+  reuseTarget: { task: VideoTask; number: number } | null
+  onReuseConsumed: () => void
+  onReuse: (task: VideoTask, number: number) => void
+}) {
   const [generators, setGenerators] = useState<GeneratorInfo[]>([])
   const [generatorKind, setGeneratorKind] = useState('newapi')
   const [model, setModel] = useState('')
@@ -666,11 +716,46 @@ function CreatePage() {
   const [activeProviderId, setActiveProviderId] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  // 提示词放大编辑弹层：草稿确认后才写回创作页。
+  const [expandedPrompt, setExpandedPrompt] = useState(false)
+  const [promptDraft, setPromptDraft] = useState('')
+  // 移除被引用素材时，把提示显示在对应素材卡片下面，5 秒后自动消失。
+  const [removeHint, setRemoveHint] = useState<{ id: string; text: string } | null>(null)
 
   const generator = generators.find((item) => item.kind === generatorKind) || generators[0]
   const modelInfo = generator?.models.find((item) => item.value === model)
+  const [billingFilter, setBillingFilter] = useState<BillingFilter>('all')
+  const [modelQuery, setModelQuery] = useState('')
+  const filteredModels = (billing: BillingFilter, query: string) =>
+    (generator?.models || []).filter((item) =>
+      (billing === 'all' || item.pricing?.mode === billing) && matchModelQuery(item, query),
+    )
+  const billingModels = filteredModels(billingFilter, modelQuery)
+
+  // 筛选/搜索后如果当前模型不在结果里，自动切到第一个可用模型并同步时长、清晰度。
+  function ensureModelInList(list: ModelInfo[]) {
+    if (list.length === 0 || list.some((item) => item.value === model)) return
+    const first = list[0]
+    setModel(first.value)
+    if (!first.durations?.includes(duration)) setDuration(first.durations?.[0] || 5)
+    if (first.resolutions?.length && !first.resolutions.includes(resolution)) {
+      setResolution(first.resolutions[0])
+    }
+  }
+
+  function applyBillingFilter(next: BillingFilter) {
+    setBillingFilter(next)
+    ensureModelInList(filteredModels(next, modelQuery))
+  }
+
+  function applyModelQuery(next: string) {
+    setModelQuery(next)
+    ensureModelInList(filteredModels(billingFilter, next))
+  }
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
+  // 提示词上限优先用中转 prompt_max_chars，缺失时按网关默认 30000。
+  const promptLimit = Number(modelInfo?.prompt_max_chars || 0) || 30000
   const isSeedance25 = /seedance[-_.]?2[-_.]5/i.test(model)
   const activeProvider = providers.find((item) => item.active)
   const {
@@ -718,6 +803,106 @@ function CreatePage() {
       })
       .catch((error) => setMessage(errorText(error)))
   }, [])
+
+  useEffect(() => {
+    if (!removeHint) return
+    const timer = window.setTimeout(() => setRemoveHint(null), 5000)
+    return () => window.clearTimeout(timer)
+  }, [removeHint])
+
+  const [sideTasks, setSideTasks] = useState<VideoTask[]>([])
+  const taskNumbers = taskNumberMap(sideTasks)
+  // 复用模式：记住被复用的任务 id 和编号，提交时覆盖原任务而不是新建。
+  const [reuseId, setReuseId] = useState('')
+  const [reuseNo, setReuseNo] = useState(0)
+
+  useEffect(() => {
+    if (!reuseTarget) return
+    void applyReuse(reuseTarget.task, reuseTarget.number)
+    onReuseConsumed()
+  }, [reuseTarget])
+
+  async function applyReuse(task: VideoTask, number: number) {
+    setModel(task.model)
+    setPrompt(task.prompt)
+    setDuration(task.duration)
+    setAspectRatio(task.aspect_ratio)
+    setResolution(task.resolution)
+    setReuseId(task.id)
+    setReuseNo(number)
+    setMessage(`已复用任务 #${number}，可直接改提示词和素材，点「生成」会覆盖这条任务（编号不变）`)
+    try {
+      const load = (ids: string[] | undefined) =>
+        Promise.all((ids || []).map((id) => window.video2.api.referenceMedia(id)))
+      const [images, vids, auds] = await Promise.all([
+        load(task.reference_ids),
+        load(task.reference_video_ids),
+        load(task.reference_audio_ids),
+      ])
+      setReferences(images)
+      setVideos(vids)
+      setAudios(auds)
+    } catch (error) {
+      setMessage(errorText(error))
+    }
+  }
+
+  async function loadSideTasks() {
+    try {
+      const result = await window.video2.api.tasks()
+      setSideTasks(result.tasks.slice(0, 6))
+    } catch {
+      // 侧栏任务只是辅助信息，失败不打扰主流程。
+    }
+  }
+
+  // 创作页右侧任务面板：进页面加载一次，之后每 8 秒刷新进度。
+  useEffect(() => {
+    void loadSideTasks()
+    const timer = window.setInterval(() => void loadSideTasks(), 8000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+
+
+
+
+  const [sideDownloading, setSideDownloading] = useState('')
+  const [sidePreviewing, setSidePreviewing] = useState('')
+  const [sidePreview, setSidePreview] = useState<{ taskId: string; url: string } | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (sidePreview) URL.revokeObjectURL(sidePreview.url)
+    }
+  }, [sidePreview])
+
+  async function previewSideTask(taskId: string) {
+    setSidePreviewing(taskId)
+    setMessage('')
+    try {
+      const bytes = await window.video2.api.previewTask(taskId)
+      const url = URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }))
+      setSidePreview({ taskId, url })
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setSidePreviewing('')
+    }
+  }
+
+  async function downloadSideTask(taskId: string) {
+    setSideDownloading(taskId)
+    try {
+      const path = await window.video2.api.downloadTask(taskId)
+      onDownloaded(taskId, path)
+      setMessage(`已下载：${path}`)
+    } catch (error) {
+      setMessage(errorText(error))
+    } finally {
+      setSideDownloading('')
+    }
+  }
 
   async function switchProvider(providerId: string) {
     if (!providerId || providerId === activeProviderId) return
@@ -789,6 +974,11 @@ function CreatePage() {
   function removeReference(index: number) {
     const item = references[index]
     if (!item) return
+    if (mentionsMaterial(prompt, '图片', index)) {
+      setRemoveHint({ id: item.reference_id, text: '提示词仍在引用该素材，请先删除对应引用后再移除' })
+      return
+    }
+    setRemoveHint(null)
     setPrompt((current) => renumberMentions(current, '图片', index))
     setReferences((current) => current.filter((ref) => ref.reference_id !== item.reference_id))
   }
@@ -796,6 +986,11 @@ function CreatePage() {
   function removeVideo(index: number) {
     const item = videos[index]
     if (!item) return
+    if (mentionsMaterial(prompt, '视频', index)) {
+      setRemoveHint({ id: item.reference_id, text: '提示词仍在引用该素材，请先删除对应引用后再移除' })
+      return
+    }
+    setRemoveHint(null)
     setPrompt((current) => renumberMentions(current, '视频', index))
     setVideos((current) => current.filter((ref) => ref.reference_id !== item.reference_id))
   }
@@ -803,6 +998,11 @@ function CreatePage() {
   function removeAudio(index: number) {
     const item = audios[index]
     if (!item) return
+    if (mentionsMaterial(prompt, '音频', index)) {
+      setRemoveHint({ id: item.reference_id, text: '提示词仍在引用该素材，请先删除对应引用后再移除' })
+      return
+    }
+    setRemoveHint(null)
     setPrompt((current) => renumberMentions(current, '音频', index))
     setAudios((current) => current.filter((ref) => ref.reference_id !== item.reference_id))
   }
@@ -812,10 +1012,14 @@ function CreatePage() {
       setMessage('请先填写画面描述')
       return
     }
+    if (prompt.length > promptLimit) {
+      setMessage(`提示词最多 ${promptLimit} 字符，当前 ${prompt.length} 字符，请精简后再提交`)
+      return
+    }
     setBusy(true)
     setMessage('')
     try {
-      const created = await window.video2.api.createTask({
+      const payload = {
         prompt,
         model,
         duration,
@@ -824,12 +1028,20 @@ function CreatePage() {
         reference_ids: references.map((item) => item.reference_id),
         reference_video_ids: videoCap ? videos.slice(0, videoCap).map((item) => item.reference_id) : [],
         reference_audio_ids: audioCap ? audios.slice(0, audioCap).map((item) => item.reference_id) : [],
-      })
+      }
+      // 复用模式：覆盖原任务后重新排队，任务编号（创建时间）不变。
+      const created = reuseId
+        ? await window.video2.api.reuseTask(reuseId, payload)
+        : await window.video2.api.createTask(payload)
       setPrompt('')
       setReferences([])
       setVideos([])
       setAudios([])
-      setMessage(`任务已提交：${created.task_id}。可以直接继续提交下一条。`)
+      setMessage(reuseId
+        ? `已覆盖任务 #${reuseNo} 并重新排队，编号不变。`
+        : `任务已提交：${created.task_id}。可以直接继续提交下一条。`)
+      setReuseId('')
+      void loadSideTasks()
     } catch (error) {
       setMessage(errorText(error))
     } finally {
@@ -879,8 +1091,51 @@ function CreatePage() {
             </div>
           )}
 
-          <label className="field">
-            <span>模型</span>
+          <div className="field">
+            <div className="field-head">
+              <span>模型</span>
+              <div className="billing-filter">
+                {([
+                  ['all', '全部'],
+                  ['per_request', '按次'],
+                  ['per_second', '按秒'],
+                  ['token', '按Token'],
+                ] as const).map(([value, text]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={billingFilter === value ? 'active' : ''}
+                    onClick={() => applyBillingFilter(value)}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <input
+              className="model-search"
+              value={modelQuery}
+              placeholder="搜索模型：SD2.5 / 可灵 / 万相 / H3"
+              onChange={(event) => applyModelQuery(event.target.value)}
+            />
+            <div className="model-presets">
+              {MODEL_PRESETS.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  className={
+                    normalizeModelText(modelQuery) === normalizeModelText(preset.query) ? 'active' : ''
+                  }
+                  onClick={() => applyModelQuery(
+                    normalizeModelText(modelQuery) === normalizeModelText(preset.query)
+                      ? ''
+                      : preset.query,
+                  )}
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
             <select value={model} onChange={(event) => {
               const nextModel = event.target.value
               const nextInfo = generator?.models.find((item) => item.value === nextModel)
@@ -892,7 +1147,7 @@ function CreatePage() {
                 setResolution(nextInfo.resolutions[0])
               }
             }}>
-              {generator?.models.map((item) => (
+              {billingModels.map((item) => (
                 <option key={item.value} value={item.value}>
                   {item.label}
                   {item.pricing ? ` · ${modelPriceLabel(item.pricing, resolution)}` : ' · 价格未收录'}
@@ -902,7 +1157,14 @@ function CreatePage() {
                 </option>
               ))}
             </select>
-          </label>
+            {billingModels.length === 0 ? (
+              <span className="field-hint">
+                没有匹配的模型，换个关键词或切回「全部」。
+              </span>
+            ) : (
+              <span className="field-hint">共 {billingModels.length} 个模型</span>
+            )}
+          </div>
           {generator && generator.models.length === 0 && (
             <div className="notice">
               尚未同步模型。请先到“设置 → 供应商”配置地址和 Key，拉取模型并勾选保存。
@@ -990,6 +1252,7 @@ function CreatePage() {
                     : ''}
                 </small>
                 <button onClick={() => removeReference(index)}>移除</button>
+                {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
               </div>
             ))}
             {references.length === 0 && <div className="empty-reference">尚未上传参考图</div>}
@@ -1018,6 +1281,7 @@ function CreatePage() {
                 <span>视频{index + 1}</span>
                 <small>{item.filename}</small>
                 <button onClick={() => removeVideo(index)}>移除</button>
+                {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
               </div>
             ))}
             {videos.length === 0 && <div className="empty-reference">{videoCap ? '尚未上传参考视频' : '不可用'}</div>}
@@ -1048,13 +1312,26 @@ function CreatePage() {
                 <span>音频{index + 1}</span>
                 <small>{item.filename}</small>
                 <button onClick={() => removeAudio(index)}>移除</button>
+                {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
               </div>
             ))}
             {audios.length === 0 && <div className="empty-reference">{audioCap ? '尚未上传参考音频' : '不可用'}</div>}
           </div>
 
-          <label className="field">
-            <span>画面描述</span>
+          <div className="field">
+            <div className="field-head">
+              <span>画面描述</span>
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  setPromptDraft(prompt)
+                  setExpandedPrompt(true)
+                }}
+              >
+                放大编辑
+              </button>
+            </div>
             <PromptEditor
               value={prompt}
               onChange={setPrompt}
@@ -1062,38 +1339,165 @@ function CreatePage() {
               videos={videos}
               audios={audios}
             />
-            <span className="field-hint">
-              参考素材按上传顺序编号：输入 @ 直接选择，或写「图片1 / 视频1 / 音频1」。图片会显示缩略图，提交时自动转成 @图片1。
-            </span>
-          </label>
+            <div className="prompt-foot">
+              <span className="field-hint">
+                参考素材按上传顺序编号：输入 @ 直接选择，或写「图片1 / 视频1 / 音频1」。图片会显示缩略图，提交时自动转成 @图片1。
+              </span>
+              <span className={`prompt-count${prompt.length > promptLimit ? ' over' : ''}`}>
+                {prompt.length}/{promptLimit}
+              </span>
+            </div>
+          </div>
 
+          {reuseId && (
+            <div className="notice">
+              正在复用任务 #{reuseNo}：提交会覆盖它的提示词和参考素材，任务编号保持不变。
+              <button className="link-button" onClick={() => setReuseId('')}>取消复用</button>
+            </div>
+          )}
           {message && <div className="message">{message}</div>}
           <button className="primary submit" onClick={submit} disabled={busy || !model}>
-            {busy ? '处理中…' : '提交生成'}
+            {busy ? '处理中…' : reuseId ? `生成（覆盖任务 #${reuseNo}）` : '提交生成'}
           </button>
         </div>
 
-        <aside className="card tips-card">
-          <h2>使用建议</h2>
-          <ul>
-            <li>人物、商品、场景图分开上传，效果更稳定。</li>
-            <li>提示词中按顺序使用 @图片1、@图片2。</li>
-            <li>首版只做参考图生视频，不包含文案、图片和声音生成。</li>
-            <li>任务提交后可在“任务记录”查看进度和下载成片。</li>
-          </ul>
+        <aside className="card side-tasks">
+          <div className="side-tasks-head">
+            <div>
+              <strong>任务记录</strong>
+              <span>提交后可在这里直接看进度</span>
+            </div>
+            <button className="link-button" onClick={onOpenTasks}>查看全部</button>
+          </div>
+          <div className="side-task-list">
+            {sideTasks.length === 0 && <div className="side-task-empty">还没有任务，先提交一条试试</div>}
+            {sideTasks.map((task) => (
+              <article className="side-task" key={task.id}>
+                <div className="side-task-top">
+                  <span className="task-no">#{taskNumbers[task.id]}</span>
+                  <span className={`status status-${task.status}`}>{STATUS_TEXT[task.status]}</span>
+                </div>
+                <div className="side-task-model">{task.model}</div>
+                <p className="side-task-prompt">{task.prompt}</p>
+                <div className="side-task-meta">
+                  {task.duration}s · {task.aspect_ratio} · {shortTime(task.created_at)}
+                </div>
+                <div className="side-task-actions">
+                  {task.status === 'succeeded' && (
+                    <>
+                      <button
+                        className="secondary side-task-btn"
+                        onClick={() => previewSideTask(task.id)}
+                        disabled={sidePreviewing === task.id}
+                      >
+                        {sidePreviewing === task.id ? '加载中…' : '预览'}
+                      </button>
+                      {downloaded[task.id] ? (
+                        <button
+                          className="secondary side-task-btn"
+                          onClick={() => window.video2.app.showInFolder(downloaded[task.id])}
+                        >
+                          打开文件夹
+                        </button>
+                      ) : (
+                        <button
+                          className="secondary side-task-btn"
+                          onClick={() => downloadSideTask(task.id)}
+                          disabled={sideDownloading === task.id}
+                        >
+                          {sideDownloading === task.id ? '下载中…' : '下载'}
+                        </button>
+                      )}
+                    </>
+                  )}
+                  {task.status === 'failed' && (
+                    task.provider_task_id ? (
+                      <button className="secondary side-task-btn" onClick={onOpenTasks}>去手动捞回</button>
+                    ) : (
+                      <button className="secondary side-task-btn" onClick={() => onReuse(task, taskNumbers[task.id])}>复用</button>
+                    )
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
         </aside>
       </div>
+
+      {expandedPrompt && (
+        <div
+          className="preview-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setExpandedPrompt(false)
+          }}
+        >
+          <div className="preview-dialog prompt-dialog">
+            <div className="preview-head">
+              <strong>画面描述</strong>
+              <div className="prompt-dialog-actions">
+                <button className="secondary" onClick={() => setExpandedPrompt(false)}>取消</button>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setPrompt(promptDraft)
+                    setExpandedPrompt(false)
+                  }}
+                >
+                  完成
+                </button>
+              </div>
+            </div>
+            <PromptEditor
+              value={promptDraft}
+              onChange={setPromptDraft}
+              references={references}
+              videos={videos}
+              audios={audios}
+              mentionBelow
+            />
+            <div className="prompt-foot">
+              <span className="field-hint">
+                输入 @ 可插入参考素材；点「完成」写回创作页，点「取消」保留原来的提示词。
+              </span>
+              <span className={`prompt-count${promptDraft.length > promptLimit ? ' over' : ''}`}>
+                {promptDraft.length}/{promptLimit}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {sidePreview && (
+        <div className="preview-overlay" onClick={() => setSidePreview(null)}>
+          <div className="preview-dialog" onClick={(event) => event.stopPropagation()}>
+            <div className="preview-head">
+              <strong>视频预览</strong>
+              <button className="secondary" onClick={() => setSidePreview(null)}>关闭</button>
+            </div>
+            <video src={sidePreview.url} controls autoPlay playsInline />
+            <small>{sidePreview.taskId}</small>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
 
-function TasksPage() {
+function TasksPage({
+  downloaded,
+  onDownloaded,
+  onReuse,
+}: {
+  downloaded: Record<string, string>
+  onDownloaded: (taskId: string, path: string) => void
+  onReuse: (task: VideoTask, number: number) => void
+}) {
   const [tasks, setTasks] = useState<VideoTask[]>([])
+  const taskNo = taskNumberMap(tasks)
   const [message, setMessage] = useState('')
   const [loading, setLoading] = useState(false)
   const [previewing, setPreviewing] = useState('')
   const [preview, setPreview] = useState<{ taskId: string; url: string } | null>(null)
-  const [downloaded, setDownloaded] = useState<Record<string, string>>({})
   const [detailTask, setDetailTask] = useState<VideoTask | null>(null)
   const [recovering, setRecovering] = useState('')
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
@@ -1128,19 +1532,10 @@ function TasksPage() {
     return () => window.clearInterval(timer)
   }, [])
 
-  async function retry(taskId: string) {
-    try {
-      await window.video2.api.retryTask(taskId)
-      await load()
-    } catch (error) {
-      setMessage(errorText(error))
-    }
-  }
-
   async function download(taskId: string) {
     try {
       const path = await window.video2.api.downloadTask(taskId)
-      setDownloaded((current) => ({ ...current, [taskId]: path }))
+      onDownloaded(taskId, path)
       setMessage(`已下载：${path}`)
     } catch (error) {
       setMessage(errorText(error))
@@ -1273,9 +1668,9 @@ function TasksPage() {
         {tasks.map((task) => (
           <article className="card task-card" key={task.id}>
             <div className="task-top">
-              <div>
+              <div className="task-title">
+                <span className="task-no">#{taskNo[task.id]}</span>
                 <strong>{task.model}</strong>
-                <small>{task.id}</small>
               </div>
               <span className={`status status-${task.status}`}>{STATUS_TEXT[task.status]}</span>
             </div>
@@ -1301,7 +1696,7 @@ function TasksPage() {
                     {recovering === task.id ? '捞回中…' : '手动捞回'}
                   </button>
                 ) : (
-                  <button className="secondary" onClick={() => retry(task.id)}>重试</button>
+                  <button className="secondary" onClick={() => onReuse(task, taskNo[task.id])}>复用</button>
                 )
               )}
               {task.status === 'succeeded' && (
@@ -2171,6 +2566,17 @@ function AboutPage() {
 
 export default function App() {
   const [tab, setTab] = useState<Tab>('create')
+  // 已下载任务共享给任务记录页和创作页右侧面板：任一处下载，两边都显示「打开文件夹」。
+  const [downloaded, setDownloaded] = useState<Record<string, string>>({})
+  const markDownloaded = (taskId: string, path: string) => {
+    setDownloaded((current) => ({ ...current, [taskId]: path }))
+  }
+  // 复用：把失败任务内容填进创作页表单（编号保持不变，提交即覆盖原任务）。
+  const [reuseTarget, setReuseTarget] = useState<{ task: VideoTask; number: number } | null>(null)
+  const startReuse = (task: VideoTask, number: number) => {
+    setReuseTarget({ task, number })
+    setTab('create')
+  }
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -2187,8 +2593,20 @@ export default function App() {
         </nav>
       </aside>
       <main className="content">
-        {tab === 'create' && <CreatePage />}
-        {tab === 'tasks' && <TasksPage />}
+        {/* 创作页常驻挂载：切到其它页面时只隐藏，参考图/提示词等草稿不会丢 */}
+        <div hidden={tab !== 'create'}>
+          <CreatePage
+            onOpenTasks={() => setTab('tasks')}
+            downloaded={downloaded}
+            onDownloaded={markDownloaded}
+            reuseTarget={reuseTarget}
+            onReuseConsumed={() => setReuseTarget(null)}
+            onReuse={startReuse}
+          />
+        </div>
+        {tab === 'tasks' && (
+          <TasksPage downloaded={downloaded} onDownloaded={markDownloaded} onReuse={startReuse} />
+        )}
         {tab === 'settings' && <SettingsPage />}
         {tab === 'rights' && <RightsPage />}
         {tab === 'about' && <AboutPage />}

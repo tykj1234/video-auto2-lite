@@ -77,7 +77,10 @@ const video2 = {
       ipcRenderer.invoke('api:uploadReferenceVideo', filePath) as Promise<ReferenceImage>,
     uploadReferenceAudio: (filePath: string) =>
       ipcRenderer.invoke('api:uploadReferenceAudio', filePath) as Promise<ReferenceImage>,
+    referenceMedia: (mediaId: string) =>
+      ipcRenderer.invoke('api:referenceMedia', mediaId) as Promise<ReferenceImage>,
     createTask: (payload: unknown) => ipcRenderer.invoke('api:createTask', payload),
+    reuseTask: (taskId: string, payload: unknown) => ipcRenderer.invoke('api:reuseTask', taskId, payload),
     tasks: () => ipcRenderer.invoke('api:tasks'),
     task: (taskId: string) => ipcRenderer.invoke('api:task', taskId),
     retryTask: (taskId: string) => ipcRenderer.invoke('api:retryTask', taskId),

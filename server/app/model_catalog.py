@@ -21,6 +21,8 @@ from config import settings
 logger = logging.getLogger("video2.model_catalog")
 
 CACHE_TTL_SECONDS = 30 * 60
+# 网关 v1.4.262 起视频模型缺失 prompt_max_chars 时按 30000 兜底。
+DEFAULT_PROMPT_MAX_CHARS = 30000
 _CACHE_FILE = settings.data_dir / "model_catalog_cache.json"
 _LOCK = threading.RLock()
 _cache: dict = {}
@@ -151,6 +153,20 @@ def duration_options_for_active(model_id: str) -> list[int]:
     if isinstance(values, list):
         return [int(value) for value in values if str(value).strip().isdigit()]
     return []
+
+
+def prompt_max_chars_for_active(model_id: str) -> int:
+    """按上游 capabilities.prompt_max_chars 返回该模型提示词上限。
+
+    缺字段（老网关/未学习到）时按网关默认 30000 兜底，与前端展示同口径。
+    """
+    entry = models_for_active().get(str(model_id or "").strip()) or {}
+    caps = entry.get("capabilities") if isinstance(entry.get("capabilities"), dict) else {}
+    try:
+        value = int(caps.get("prompt_max_chars") or 0)
+    except (TypeError, ValueError):
+        value = 0
+    return value if value > 0 else DEFAULT_PROMPT_MAX_CHARS
 
 
 def catalog_for_active() -> dict:
