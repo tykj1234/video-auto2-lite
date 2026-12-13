@@ -163,6 +163,9 @@ def model_family(model_id: str) -> str:
         return "kling"
     if low.startswith("wan") or "wan3" in low or "wan-3" in low or "wan_3" in low:
         return "wan"
+    # happywan（万相视频渠道，id 形如 m-happywan-m3）同上游万相家族。
+    if "happywan" in low:
+        return "wan"
     return "other"
 
 
@@ -190,7 +193,8 @@ def is_gateway_video_model(
         return False
     caps = capabilities if isinstance(capabilities, dict) else {}
     endpoint_types = caps.get("endpoint_types") or []
-    if any(str(item).strip().lower() == "video" for item in endpoint_types):
+    # 上游用 openai-video / xxx-video 这类后缀标注视频端点，不能只认精确的 "video"。
+    if any(str(item).strip().lower().endswith("video") for item in endpoint_types):
         return True
     if not include_channels and re.search(r"_(?:\d+|self(?:-vip)?)$", oid):
         return False
@@ -219,7 +223,19 @@ def spec_for(model_id: str) -> Dict:
         return spec
     low = m.lower()
     is_jy = low.endswith("-jy") or low.endswith("_jy") or "-jy-" in low
-    if "seedance" in low and ("2-5" in low or "2.5" in low):
+    if low.startswith("yx-"):
+        # YuxiBox Channel 2：/v1/video/generations 扁平 DTO，字段与 m-* 不同。
+        # 必须先判：yx-wan-3.0 这类名字带 wan-3，会被万相分支抢先匹配成 /v2 协议。
+        base = {
+            "durations": list(range(4, 13)),
+            "resolutions": ["1080p"],
+            "aspect_ratios": ["9:16", "16:9", "4:3", "3:4", "1:1"],
+            "family": "yuxi",
+            "ref_image_cap": 10,
+            "param_style": "yuxi_flat",
+            "submit_path": "/v1/video/generations",
+        }
+    elif "seedance" in low and ("2-5" in low or "2.5" in low):
         base = dict(MODEL_SPECS["doubao-seedance-2-5"])
     elif "seedance" in low:
         # 2.0 家族的通用兜底（mini/fast/aicc/ark 能力一致）
@@ -230,19 +246,8 @@ def spec_for(model_id: str) -> Dict:
         base = dict(MODEL_SPECS["MiniMax-H3_10"])
     elif low.startswith("kling") or "-kling" in low or "_kling" in low:
         base = dict(MODEL_SPECS["kling-4.0"])
-    elif low.startswith("wan") or "wan3" in low or "wan-3" in low:
+    elif low.startswith("wan") or "wan3" in low or "wan-3" in low or "happywan" in low:
         base = dict(MODEL_SPECS["wan3.0-video"])
-    elif low.startswith("yx-"):
-        # YuxiBox Channel 2：/v1/video/generations 扁平 DTO，字段与 m-* 不同。
-        base = {
-            "durations": list(range(4, 13)),
-            "resolutions": ["1080p"],
-            "aspect_ratios": ["9:16", "16:9", "4:3", "3:4", "1:1"],
-            "family": "yuxi",
-            "ref_image_cap": 10,
-            "param_style": "yuxi_flat",
-            "submit_path": "/v1/video/generations",
-        }
     else:
         base = {
             "durations": [5, 10],

@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """验证迁移后的中转生成器确实使用 /v2 + reference_image 契约。"""
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import httpx
 import relay_config
 
 from generators.newapi_generator import NewApiVideoGenerator
+from generators.newapi_models import is_gateway_video_model, model_family
 
 # 单独跑这个文件时不会触发 FastAPI lifespan，运行时供应商状态是空的，上传会报
 # 「未配置中转 API Key」。这里 seed 一个测试供应商，让上传/提交都走 mock 地址。
@@ -385,3 +386,38 @@ def test_yuxi_flat_sends_audio_urls_array(monkeypatch, tmp_path):
     assert "content" not in payload
 
 
+
+
+def test_gateway_video_model_recognizes_happywan_channels():
+    """happywan 视频渠道（m-happywan*）不能被当成非视频模型过滤掉。"""
+    assert model_family("m-happywan-m3") == "wan"
+    for model_id in ("m-happywan", "m-happywan-m3", "m-happywan-prime-m3"):
+        assert is_gateway_video_model(model_id, "api-relay", include_channels=True)
+    # 上游把视频端点写成 openai-video 时也要认出来
+    assert is_gateway_video_model(
+        "some-unknown-channel",
+        "api-relay",
+        include_channels=True,
+        capabilities={"endpoint_types": ["openai", "openai-video"]},
+    )
+    # 对话模型仍应排除
+    assert not is_gateway_video_model("kimi-k3", "api-relay", include_channels=True)
+
+
+def test_spec_for_routes_yx_and_m_channels_to_flat_endpoint():
+    """yx-* 必须先于家族匹配：yx-wan-3.0 不能走 /v2 的 ark_content 协议。"""
+    from generators.newapi_models import spec_for
+
+    yx = spec_for("yx-wan-3.0")
+    assert yx["param_style"] == "yuxi_flat"
+    assert yx["submit_path"] == "/v1/video/generations"
+
+    m_channel = spec_for("m-happywan-m3")
+    assert m_channel["param_style"] == "newapi_flat"
+    assert m_channel["submit_path"] == "/v1/video/generations"
+
+    # 常规 Seedance 仍走 /v2 content[]
+    normal = spec_for("doubao-seedance-2-0-mini")
+    assert normal["param_style"] == "ark_content"
+    # 内置模型不带 submit_path，提交时默认回落 /v2（见 newapi_generator）
+    assert (normal.get("submit_path") or "/v2/video/generations") == "/v2/video/generations"

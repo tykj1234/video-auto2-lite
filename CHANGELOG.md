@@ -1,5 +1,10 @@
 # 卧龙AI 更新记录
 
+## 0.1.57 · 2026-12-14
+
+- 修复 happywan 系列视频模型（`m-happywan` / `m-happywan-m3` / `m-happywan-prime-m3`）被误判为非视频、在「获取模型列表」里不出现的问题：归入万相家族，并按 `endpoint_types` 的 `*-video` 后缀识别为视频模型。
+- 修复 `yx-wan-3.0` 提交返回 405：`yx-` 前缀判断提到能力匹配最前面，改用 YuxiBox 扁平协议 `/v1/video/generations`，不再被「名字含 wan-3」的万相分支抢走成 `/v2/video/generations`。
+
 ## 0.1.56 · 2026-12-13
 
 - 提交即发送：服务端改为多 worker 线程（SQLite 原子认领），提交后由空闲并发位立即发给上游，跑满才排队，不再串行等待前一条跑完。
