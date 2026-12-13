@@ -304,7 +304,7 @@ def requeue_failed_task(task_id: str) -> bool:
         return cursor.rowcount > 0
 
 
-def reuse_failed_task(
+def reuse_task(
     task_id: str,
     *,
     model: str,
@@ -316,10 +316,11 @@ def reuse_failed_task(
     reference_video_ids: list[str],
     reference_audio_ids: list[str],
 ) -> bool:
-    """复用失败任务：用新内容覆盖原任务后重新排队。
+    """复用任务：用新内容覆盖原任务后重新排队。
 
     只改字段不动 created_at，所以任务编号（按创建时间排）保持不变；
-    仅失败且未提交过上游的任务可复用，避免重复扣费。
+    失败、成功、排队中的任务都能复用（抽卡要能反复重跑），生成中的任务
+    等结束后再复用，避免上游还在跑时被覆盖。
     """
     with get_db() as conn:
         cursor = conn.execute(
@@ -329,7 +330,7 @@ def reuse_failed_task(
             "usage_json = NULL, total_tokens = 0, total_seconds = 0, cost_estimate = NULL, "
             "attempts = 0, provider_task_id = NULL, started_at = NULL, finished_at = NULL, "
             "updated_at = ? "
-            "WHERE id = ? AND status = 'failed' AND provider_task_id IS NULL",
+            "WHERE id = ? AND status != 'running'",
             (
                 model,
                 prompt,

@@ -234,6 +234,77 @@ def test_retry_guard_blocks_upstream_submitted_task():
     assert "避免重复扣费" in response.json()["detail"]
 
 
+def test_reuse_succeeded_task_keeps_number_and_requeues():
+    from storage.database import create_task, get_task, update_task
+
+    task_id = create_task(
+        model="doubao-seedance-2-0-mini",
+        prompt="gacha 第一次",
+        duration=5,
+        aspect_ratio="9:16",
+        resolution="720p",
+        reference_ids=[],
+    )
+    update_task(
+        task_id,
+        status="succeeded",
+        provider_task_id="upstream-2",
+        output_path="out/old.mp4",
+        video_url="https://example.com/old.mp4",
+    )
+    before = get_task(task_id)
+    with TestClient(app) as client:
+        response = client.post(
+            f"/api/v1/video-tasks/{task_id}/reuse",
+            headers=HEADERS,
+            json={
+                "model": "doubao-seedance-2-0-mini",
+                "prompt": "gacha 第二次",
+                "duration": 5,
+                "aspect_ratio": "9:16",
+                "resolution": "720p",
+                "reference_ids": [],
+            },
+        )
+    assert response.status_code == 200, response.text
+    after = get_task(task_id)
+    assert after["status"] == "queued"
+    assert after["prompt"] == "gacha 第二次"
+    assert after["created_at"] == before["created_at"]
+    assert after["output_path"] is None
+    assert after["video_url"] is None
+    assert after["provider_task_id"] is None
+
+
+def test_reuse_skips_running_task():
+    from storage.database import create_task, get_task, reuse_task, update_task
+
+    task_id = create_task(
+        model="doubao-seedance-2-0-mini",
+        prompt="running guard",
+        duration=5,
+        aspect_ratio="9:16",
+        resolution="720p",
+        reference_ids=[],
+    )
+    update_task(task_id, status="running", provider_task_id="upstream-3")
+    reused = reuse_task(
+        task_id,
+        model="doubao-seedance-2-0-mini",
+        prompt="不该覆盖",
+        duration=5,
+        aspect_ratio="9:16",
+        resolution="720p",
+        reference_ids=[],
+        reference_video_ids=[],
+        reference_audio_ids=[],
+    )
+    assert reused is False
+    task = get_task(task_id)
+    assert task["status"] == "running"
+    assert task["prompt"] == "running guard"
+
+
 def test_model_duration_and_audio_capabilities():
     from generators.newapi_models import ui_models
 

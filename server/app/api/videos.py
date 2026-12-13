@@ -20,7 +20,7 @@ from storage.database import (
     get_video_reference,
     list_tasks,
     requeue_failed_task,
-    reuse_failed_task,
+    reuse_task,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["video-tasks"])
@@ -159,23 +159,19 @@ def retry_video_task(task_id: str):
 
 @router.post("/video-tasks/{task_id}/reuse", dependencies=[Depends(require_access_token)])
 def reuse_video_task(task_id: str, body: CreateVideoTaskRequest):
-    """复用失败任务：用提交上来的新内容覆盖原任务并重新排队。
+    """复用任务：用提交上来的新内容覆盖原任务并重新排队。
 
-    任务 id 不变、created_at 不动，所以任务编号保持不变；只允许失败且未
-    提交到上游的任务，避免同一任务被重复扣费。
+    任务 id 不变、created_at 不动，所以任务编号保持不变；失败、成功、
+    排队中的任务都能复用（抽卡要能反复重跑），生成中的任务需等结束后再复用。
     """
     task = get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
-    if task.get("status") != "failed":
-        raise HTTPException(status_code=400, detail="只有失败任务可以复用")
-    if task.get("provider_task_id"):
-        raise HTTPException(
-            status_code=409,
-            detail="该任务已提交到上游，为避免重复扣费，请先核对上游任务状态",
-        )
+    status = task.get("status")
+    if status == "running" or (status == "queued" and task.get("provider_task_id")):
+        raise HTTPException(status_code=409, detail="任务正在生成中，请等待结束后再复用")
     _validate_submit_body(body)
-    if not reuse_failed_task(
+    if not reuse_task(
         task_id,
         model=body.model,
         prompt=body.prompt,

@@ -881,8 +881,10 @@ function CreatePage({
     return () => window.clearTimeout(timer)
   }, [removeHint])
 
-  const [sideTasks, setSideTasks] = useState<VideoTask[]>([])
-  const taskNumbers = taskNumberMap(sideTasks)
+  // 侧栏只展示最近 6 条，但编号必须按全部任务算，否则侧栏编号会从 1 重来。
+  const [allSideTasks, setAllSideTasks] = useState<VideoTask[]>([])
+  const sideTasks = allSideTasks.slice(0, 6)
+  const taskNumbers = taskNumberMap(allSideTasks)
   // 复用模式：记住被复用的任务 id 和编号，提交时覆盖原任务而不是新建。
   const [reuseId, setReuseId] = useState('')
   const [reuseNo, setReuseNo] = useState(0)
@@ -921,7 +923,7 @@ function CreatePage({
   async function loadSideTasks() {
     try {
       const result = await window.video2.api.tasks()
-      setSideTasks(result.tasks.slice(0, 6))
+      setAllSideTasks(result.tasks)
     } catch {
       // 侧栏任务只是辅助信息，失败不打扰主流程。
     }
@@ -1642,13 +1644,16 @@ function CreatePage({
                       )}
                     </>
                   )}
-                  {task.status === 'failed' && (
-                    task.provider_task_id ? (
-                      <button className="secondary side-task-btn" onClick={onOpenTasks}>去手动捞回</button>
-                    ) : (
-                      <button className="secondary side-task-btn" onClick={() => onReuse(task, taskNumbers[task.id])}>复用</button>
-                    )
+                  {task.status === 'failed' && task.provider_task_id && (
+                    <button className="secondary side-task-btn" onClick={onOpenTasks}>去手动捞回</button>
                   )}
+                  <button
+                    className="secondary side-task-btn"
+                    onClick={() => onReuse(task, taskNumbers[task.id])}
+                    title="把提示词和素材填回创作页，提交会覆盖这条任务并重新排队，编号不变"
+                  >
+                    复用
+                  </button>
                 </div>
               </article>
             ))}
@@ -1926,15 +1931,18 @@ function TasksPage({
             {task.error && <div className="error">{task.error}</div>}
             <div className="task-actions">
               <button className="secondary" onClick={() => setDetailTask(task)}>详情</button>
-              {task.status === 'failed' && (
-                task.provider_task_id ? (
-                  <button className="secondary" onClick={() => recover(task.id)} disabled={recovering === task.id}>
-                    {recovering === task.id ? '捞回中…' : '手动捞回'}
-                  </button>
-                ) : (
-                  <button className="secondary" onClick={() => onReuse(task, taskNo[task.id])}>复用</button>
-                )
+              {task.status === 'failed' && task.provider_task_id && (
+                <button className="secondary" onClick={() => recover(task.id)} disabled={recovering === task.id}>
+                  {recovering === task.id ? '捞回中…' : '手动捞回'}
+                </button>
               )}
+              <button
+                className="secondary"
+                onClick={() => onReuse(task, taskNo[task.id])}
+                title="把提示词和素材填回创作页，提交会覆盖这条任务并重新排队，编号不变"
+              >
+                复用
+              </button>
               {task.status === 'succeeded' && (
                 <>
                   <button className="secondary" onClick={() => showPreview(task.id)} disabled={previewing === task.id}>
@@ -2809,11 +2817,20 @@ export default function App() {
   const markDownloaded = (taskId: string, path: string) => {
     setDownloaded((current) => ({ ...current, [taskId]: path }))
   }
-  // 复用：把失败任务内容填进创作页表单（编号保持不变，提交即覆盖原任务）。
+  // 复用：把任务内容填进创作页表单（编号保持不变，提交即覆盖原任务）。
   const [reuseTarget, setReuseTarget] = useState<{ task: VideoTask; number: number } | null>(null)
   // 设置页保存或启用模型后递增，通知创作页重新拉取模型下拉。
   const [modelsVersion, setModelsVersion] = useState(0)
   const startReuse = (task: VideoTask, number: number) => {
+    // 覆盖后旧产物就作废了，清掉这条任务的下载记录，避免重新生成后还显示旧文件。
+    if (task.status === 'succeeded') {
+      setDownloaded((current) => {
+        if (!(task.id in current)) return current
+        const next = { ...current }
+        delete next[task.id]
+        return next
+      })
+    }
     setReuseTarget({ task, number })
     setTab('create')
   }
