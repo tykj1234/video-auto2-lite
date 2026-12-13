@@ -212,7 +212,9 @@ function renderPromptHtml(
   videos: ReferenceImage[],
   audios: ReferenceImage[],
 ): string {
-  return escapeHtml(value).replace(
+  // 换行必须转成 <br>：contentEditable 里裸 \n 会被当成普通空白折叠，
+  // 重启恢复草稿、复用任务后原本的分段格式就没了。
+  return escapeHtml(value.replace(/\r\n?/g, '\n')).replace(
     /@?(图片|视频|音频)\s*(\d{1,2})/g,
     (match: string, kind: string, num: string) => {
       const index = Number(num) - 1
@@ -225,7 +227,7 @@ function renderPromptHtml(
       const icon = kind === '图片' ? '🖼' : kind === '视频' ? '🎬' : '🎵'
       return `<span class="prompt-token" contenteditable="false" data-token="${label}"><span class="prompt-token-icon">${icon}</span>${label}</span>`
     },
-  )
+  ).replace(/\n/g, '<br>')
 }
 
 function serializePrompt(root: HTMLElement): string {
@@ -1536,6 +1538,7 @@ function CreatePage({
               >
                 {item.preview && <img src={item.preview} alt={`图片${index + 1}`} />}
                 <span>图片{index + 1}</span>
+                <small className="reference-name">{item.filename}</small>
                 <button onClick={() => askRemove('图片', index)}>移除</button>
                 {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
               </div>
@@ -1568,6 +1571,7 @@ function CreatePage({
                 {audios.map((item, index) => (
                   <div className="reference-item" key={item.reference_id} title={item.filename}>
                     <span>音频{index + 1}</span>
+                    <small className="reference-name">{item.filename}</small>
                     <button onClick={() => askRemove('音频', index)}>移除</button>
                     {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
                   </div>
@@ -1598,6 +1602,7 @@ function CreatePage({
                 {videos.map((item, index) => (
                   <div className="reference-item" key={item.reference_id} title={item.filename}>
                     <span>视频{index + 1}</span>
+                    <small className="reference-name">{item.filename}</small>
                     <button onClick={() => askRemove('视频', index)}>移除</button>
                     {removeHint?.id === item.reference_id && <em className="item-error">{removeHint.text}</em>}
                   </div>

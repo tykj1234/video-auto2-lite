@@ -229,7 +229,14 @@ export class LiteApi {
     try {
       const image = nativeImage.createFromPath(filePath)
       if (!image.isEmpty()) {
-        preview = image.resize({ width: 180 }).toDataURL()
+        // 按最长边缩到 400：只看宽度的话横屏图会被压到 180 宽，
+        // 铺到卡片里（还要留出 2 倍屏和悬停放大的余量）就糊了。
+        const { width, height } = image.getSize()
+        const longest = Math.max(width, height)
+        const ratio = longest > 400 ? 400 / longest : 1
+        preview = ratio < 1
+          ? image.resize({ width: Math.round(width * ratio), height: Math.round(height * ratio) }).toDataURL()
+          : image.toDataURL()
       } else {
         // createFromPath 对大图/特殊格式可能返回空，改用系统缩略图接口兜底。
         const thumb = await nativeImage.createThumbnailFromPath(filePath, {
