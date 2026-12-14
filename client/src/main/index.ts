@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron'
 import { join } from 'node:path'
 import { LiteApi } from './api'
 import { BackendManager } from './backend'
@@ -24,6 +24,13 @@ function registerIpc() {
   ipcMain.handle('app:version', () => app.getVersion())
   ipcMain.handle('app:logPath', () => getClientLogPath())
   ipcMain.handle('app:openLogs', () => shell.openPath(openLogDirectory()))
+  // 清除渲染层缓存并重载界面：升级后界面像旧版时，用户可自助处理，不用重装。
+  ipcMain.handle('app:clearCache', async () => {
+    await session.defaultSession.clearCache()
+    await session.defaultSession.clearCodeCaches({})
+    mainWindow?.webContents.reload()
+    return true
+  })
   ipcMain.handle('app:showInFolder', (_event, filePath: string) => shell.showItemInFolder(filePath))
   ipcMain.handle('app:openReleases', () =>
     shell.openExternal('https://github.com/tykj1234/video-auto2-lite/releases'),

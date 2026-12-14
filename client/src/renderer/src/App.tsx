@@ -2693,9 +2693,21 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
           </label>
           <div className="actions">
             <button className="secondary" onClick={() => window.video2.app.openLogs()}>打开日志目录</button>
+            <button
+              className="secondary"
+              onClick={async () => {
+                if (!window.confirm('清除界面缓存并重新加载？不会删除任务、草稿和设置。')) return
+                await window.video2.app.clearCache()
+              }}
+            >
+              清除界面缓存
+            </button>
           </div>
           <div className="notice">
             客户端和服务端日志默认写入安装目录的 logs 文件夹；安装目录不可写时会回退到用户数据目录。提交任务失败时，请保留任务 ID 和日志。
+          </div>
+          <div className="notice">
+            升级后如果界面看起来还是旧版（例如新功能没出现），点「清除界面缓存」会清掉渲染层缓存并重新加载界面，任务、草稿和设置都不受影响。
           </div>
         </div>
 

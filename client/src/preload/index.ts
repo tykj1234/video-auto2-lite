@@ -25,6 +25,7 @@ const video2 = {
     version: () => ipcRenderer.invoke('app:version') as Promise<string>,
     logPath: () => ipcRenderer.invoke('app:logPath') as Promise<string>,
     openLogs: () => ipcRenderer.invoke('app:openLogs') as Promise<string>,
+    clearCache: () => ipcRenderer.invoke('app:clearCache') as Promise<boolean>,
     showInFolder: (filePath: string) => ipcRenderer.invoke('app:showInFolder', filePath) as Promise<void>,
     openReleases: () => ipcRenderer.invoke('app:openReleases') as Promise<void>,
     getUpdateDownloadLinks: () =>
