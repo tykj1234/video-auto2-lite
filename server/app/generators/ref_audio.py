@@ -10,6 +10,132 @@ from generators.ref_video import probe_video
 
 logger = logging.getLogger("video2.ref_audio")
 
+
+def _wav_seconds(fh) -> float:
+    fh.seek(12)
+    byte_rate = 0
+    while True:
+        chunk = fh.read(8)
+        if len(chunk) < 8:
+            return 0.0
+        chunk_id, chunk_size = chunk[:4], int.from_bytes(chunk[4:8], "little")
+        if chunk_id == b"fmt ":
+            fmt = fh.read(chunk_size)
+            if len(fmt) < 12:
+                return 0.0
+            byte_rate = int.from_bytes(fmt[8:12], "little")
+        elif chunk_id == b"data":
+            return chunk_size / byte_rate if byte_rate > 0 else 0.0
+        else:
+            fh.seek(chunk_size + (chunk_size & 1), 1)
+
+
+def _mp4_seconds(fh, size: int) -> float:
+    def scan(start: int, end: int) -> float:
+        pos = start
+        while pos + 8 <= end:
+            fh.seek(pos)
+            head = fh.read(8)
+            if len(head) < 8:
+                return 0.0
+            box_size = int.from_bytes(head[:4], "big")
+            box_type = head[4:8]
+            if box_size == 1:
+                box_size = int.from_bytes(fh.read(8), "big")
+                body = pos + 16
+            else:
+                body = pos + 8
+            if box_size <= 0:
+                return 0.0
+            if box_type == b"moov":
+                return scan(body, min(pos + box_size, end))
+            if box_type == b"mvhd":
+                data = fh.read(min(32, pos + box_size - body))
+                if not data:
+                    return 0.0
+                if data[0] == 1 and len(data) >= 32:
+                    timescale = int.from_bytes(data[20:24], "big")
+                    duration = int.from_bytes(data[24:32], "big")
+                elif len(data) >= 20:
+                    timescale = int.from_bytes(data[12:16], "big")
+                    duration = int.from_bytes(data[16:20], "big")
+                else:
+                    return 0.0
+                return duration / timescale if timescale else 0.0
+            pos += box_size
+        return 0.0
+
+    return scan(0, size)
+
+
+def _mp3_seconds(fh, size: int) -> float:
+    head = fh.read(10)
+    offset = 0
+    if head[:3] == b"ID3" and len(head) >= 10:
+        tag_size = ((head[6] & 0x7F) << 21) | ((head[7] & 0x7F) << 14) \
+            | ((head[8] & 0x7F) << 7) | (head[9] & 0x7F)
+        offset = 10 + tag_size
+    fh.seek(offset)
+    buf = fh.read(8192)
+    index = 0
+    while index < len(buf) - 4:
+        if buf[index] == 0xFF and (buf[index + 1] & 0xE0) == 0xE0:
+            break
+        index += 1
+    else:
+        return 0.0
+
+    version = (buf[index + 1] >> 3) & 0x03   # 3=MPEG1, 2=MPEG2, 0=MPEG2.5
+    layer = (buf[index + 1] >> 1) & 0x03
+    bitrate_index = (buf[index + 2] >> 4) & 0x0F
+    rate_index = (buf[index + 2] >> 2) & 0x03
+    padding = (buf[index + 2] >> 1) & 0x01
+    if layer != 1:
+        return 0.0
+    v1 = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+    v2 = [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160]
+    rates = {3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000]}
+    bitrate = (v1 if version == 3 else v2)[bitrate_index] * 1000
+    sample_rate = rates.get(version, [0, 0, 0])[rate_index]
+    if not bitrate or not sample_rate:
+        return 0.0
+    samples = 1152 if version == 3 else 576
+    frame_len = int(samples / 8 * bitrate / sample_rate) + padding
+
+    fh.seek(offset + index)
+    body = fh.read(max(frame_len, 200))
+    tag_pos = body.find(b"Xing")
+    if tag_pos < 0:
+        tag_pos = body.find(b"Info")
+    if tag_pos >= 0 and len(body) >= tag_pos + 12:
+        flags = int.from_bytes(body[tag_pos + 4:tag_pos + 8], "big")
+        if flags & 0x0001:
+            frames = int.from_bytes(body[tag_pos + 8:tag_pos + 12], "big")
+            if frames:
+                return frames * samples / sample_rate
+    return (size - offset) * 8 / bitrate
+
+
+def probe_audio_seconds(path: Path) -> float:
+    """不依赖 ffmpeg 读取音频时长（wav/mp3/m4a）；识别不了返回 0.0。"""
+    duration, _, _ = probe_video(path)
+    if duration:
+        return duration
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as fh:
+            head = fh.read(12)
+            if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+                return _wav_seconds(fh)
+            if head[4:8] == b"ftyp":
+                return _mp4_seconds(fh, size)
+            if head[:4] in (b"OggS", b"fLaC"):
+                return 0.0
+            fh.seek(0)
+            return _mp3_seconds(fh, size)
+    except Exception:
+        return 0.0
+
 MAX_AUDIO_FILES = 3
 MAX_TOTAL_SEC = 15.0
 MAX_PER_FILE_SEC = 15.0
@@ -81,11 +207,17 @@ def build_items(
         path = Path(str(src or "")).expanduser()
         if not path.is_file():
             raise RefAudioError(f"参考音频文件不存在：{src}")
-        duration, _, _ = probe_video(path)
-        if duration and not (MIN_PER_FILE_SEC <= duration <= max_per_file_sec):
+        duration = probe_audio_seconds(path)
+        logger.info("参考音频 %d/%d %s 时长 %.2fs", index, len(paths), path.name, duration)
+        if duration and duration > max_per_file_sec:
             raise RefAudioError(
-                f"参考音频 {path.name} 时长 {duration:.1f}s，要求 "
-                f"{MIN_PER_FILE_SEC:g}–{max_per_file_sec:g}s"
+                f"参考音频 {path.name} 时长 {duration:.1f}s，超过上限 {max_per_file_sec:g}s"
+            )
+        if duration and duration < MIN_PER_FILE_SEC:
+            # 短音效上游未必拒绝，只提示不拦截
+            logger.warning(
+                "参考音频 %s 时长 %.2fs 低于建议下限 %gs，仍会提交",
+                path.name, duration, MIN_PER_FILE_SEC,
             )
         if duration:
             total += duration
