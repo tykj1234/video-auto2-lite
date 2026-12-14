@@ -1,6 +1,6 @@
 {
   "name": "video-auto2-lite",
-  "version": "0.1.64",
+  "version": "0.1.65",
   "description": "卧龙AI - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",
@@ -78,6 +78,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "卧龙AI",
       "include": "build/installer.nsh",
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
       "artifactName": "VideoAuto2-${version}-${arch}-setup.${ext}"
     },
     "publish": {
