@@ -17,12 +17,36 @@ import type {
   WorkerSettings,
 } from '../shared/types'
 
+// 服务端 422 的字段名是英文字段，翻成中文后用户才知道该改哪里。
+const FIELD_LABELS: Record<string, string> = {
+  base_url: '中转地址',
+  api_key: 'API Key',
+  provider_name: '供应商名称',
+  provider_type: '供应商类型',
+  model_ids: '模型列表',
+  ref_mode: '参考模式',
+  prompt: '提示词',
+  model: '模型',
+  concurrency: '并发数',
+}
+
+function validationError(item: { loc?: unknown[]; msg?: string; type?: string }): string {
+  const field = (item.loc || []).filter((part) => part !== 'body').join('.')
+  const label = FIELD_LABELS[field] || field
+  if (item.type === 'string_too_short' || item.type === 'too_short') return `${label}不能为空`
+  if (item.type === 'missing') return `缺少${label}`
+  return label ? `${label}：${item.msg || '格式不正确'}` : item.msg || '格式不正确'
+}
+
 function responseError(status: number, text: string): Error {
   try {
     const parsed = JSON.parse(text)
     if (typeof parsed?.detail === 'string') return new Error(parsed.detail)
     if (Array.isArray(parsed?.detail)) {
-      return new Error(parsed.detail.map((item: { msg?: string }) => item.msg).filter(Boolean).join('；'))
+      const messages = parsed.detail
+        .map((item: { loc?: unknown[]; msg?: string; type?: string }) => validationError(item))
+        .filter(Boolean)
+      if (messages.length > 0) return new Error(messages.join('；'))
     }
   } catch {
     // 非 JSON 错误体按原文返回。
@@ -82,7 +106,12 @@ export class LiteApi {
         headers: { ...this.headers(), ...(init?.headers || {}) },
       })
       if (!response.ok) {
-        throw responseError(response.status, await response.text())
+        const text = await response.text()
+        // 401 基本都是本地后端和客户端令牌没对齐，直接告诉用户怎么修。
+        if (response.status === 401) {
+          throw new Error('访问令牌无效：本地后端和客户端令牌不一致，请到设置页点「重置本地令牌」后重试')
+        }
+        throw responseError(response.status, text)
       }
       return (await response.json()) as T
     } catch (error) {

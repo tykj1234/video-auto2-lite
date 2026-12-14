@@ -20,6 +20,8 @@ import { parseDraft, serializeDraft, type CreateDraft, type DraftMedia } from '.
 
 // 创作页草稿常驻：存在本地，重新挂载、切页或重启都不会丢。
 const CREATE_DRAFT_KEY = 'video2:create-draft:v1'
+// 官方默认中转，添供应商时地址默认就填好，不用客户自己想。
+const DEFAULT_PROVIDER_BASE_URL = 'https://122.51.215.66'
 
 function restoredMedia(items: DraftMedia[] | undefined): ReferenceImage[] {
   return (items || []).map((item) => ({ ...item, size: item.size ?? 0 }))
@@ -2214,7 +2216,7 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
 
   function applyProvider(provider: ProviderProfile | null) {
     setEditingId(provider?.id || null)
-    setRelayBaseUrl(provider?.base_url || '')
+    setRelayBaseUrl(provider?.base_url || DEFAULT_PROVIDER_BASE_URL)
     setRelayApiKey('')
     setProviderName(provider?.provider_name || '')
     setProviderType(provider?.provider_type || 'newapi')
@@ -2316,14 +2318,44 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
     }
   }
 
-  async function saveProvider(silent = false): Promise<ProviderProfile | null> {
+  async function resetToken() {
+    if (!window.confirm('会生成新的本地令牌并重启内置后端，正在跑的任务不受影响。继续吗？')) return
     setBusy(true)
+    setClientMessage('')
+    try {
+      const result = await window.video2.settings.resetAccessToken()
+      const saved = await window.video2.settings.get()
+      setSettings(saved)
+      if (result.restarted) {
+        setClientMessage('本地令牌已重置，内置后端已重启，可以正常使用了')
+        await loadProviders().catch(() => undefined)
+      } else {
+        setClientMessage('本地令牌已重置，请手动重启后端后再使用')
+      }
+    } catch (error) {
+      setClientMessage(errorText(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function saveProvider(silent = false): Promise<ProviderProfile | null> {
     if (!silent) setRelayMessage('')
+    const cleanBase = relayBaseUrl.trim()
+    if (!cleanBase) {
+      if (!silent) setRelayMessage('请先填写中转地址，例如 https://api.xxx.com，再保存')
+      return null
+    }
+    if (!editingId && !relayApiKey.trim()) {
+      if (!silent) setRelayMessage('请先填写这个供应商的 API Key，再保存')
+      return null
+    }
+    setBusy(true)
     try {
       await persistClient()
       const payload = {
-        base_url: relayBaseUrl,
-        api_key: relayApiKey,
+        base_url: cleanBase,
+        api_key: relayApiKey.trim(),
         model_ids: selectedModels,
         ref_mode: editingProvider?.ref_mode || 'multi',
         provider_name: providerName,
@@ -2447,6 +2479,8 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
 
   function startNewProvider() {
     applyProvider(null)
+    // 多数客户只是换一家的 Key，地址沿用当前启用的那个，没有就用官方默认。
+    setRelayBaseUrl(activeProvider?.base_url || DEFAULT_PROVIDER_BASE_URL)
     setRelayMessage('')
   }
 
@@ -2484,6 +2518,7 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
             <span>访问令牌</span>
             <input type="password" value={settings.accessToken} onChange={(event) => setSettings({ ...settings, accessToken: event.target.value })} />
           </label>
+          <div className="path-hint">遇到「访问令牌无效」时点下面的「重置本地令牌」，会自动换新令牌并重启内置后端。</div>
           <label className="field">
             <span>输出目录</span>
             <div className="inline-actions">
@@ -2494,6 +2529,7 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
           <div className="path-hint">视频会保存到：输出目录\日期\任务ID\任务ID.mp4</div>
           <div className="actions">
             <button className="secondary" onClick={test} disabled={busy}>测试 Lite 连接</button>
+            <button className="secondary" onClick={resetToken} disabled={busy}>重置本地令牌</button>
             <button className="primary" onClick={save} disabled={busy}>保存客户端设置</button>
           </div>
           {clientMessage && <div className="message">{clientMessage}</div>}

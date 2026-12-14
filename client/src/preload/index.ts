@@ -19,6 +19,8 @@ const video2 = {
     get: () => ipcRenderer.invoke('settings:get') as Promise<ClientSettings>,
     save: (value: ClientSettings) => ipcRenderer.invoke('settings:save', value) as Promise<ClientSettings>,
     selectDownloadDir: () => ipcRenderer.invoke('settings:selectDownloadDir') as Promise<string | null>,
+    resetAccessToken: () =>
+      ipcRenderer.invoke('settings:resetAccessToken') as Promise<{ token: string; restarted: boolean }>,
   },
   app: {
     pathForFile: (file: File) => webUtils.getPathForFile(file),

@@ -21,6 +21,8 @@ function registerIpc() {
     return settings.store
   })
   ipcMain.handle('settings:selectDownloadDir', () => selectDownloadDir(settings.get('downloadDir')))
+  // 令牌不一致时换新令牌并重启内置后端，客户不用手动改配置。
+  ipcMain.handle('settings:resetAccessToken', () => backend.resetAccessToken())
   ipcMain.handle('app:version', () => app.getVersion())
   ipcMain.handle('app:logPath', () => getClientLogPath())
   ipcMain.handle('app:openLogs', () => shell.openPath(openLogDirectory()))

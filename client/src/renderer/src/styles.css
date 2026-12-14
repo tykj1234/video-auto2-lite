@@ -230,8 +230,12 @@ button { cursor: pointer; }
   display: block; font-size: 12px; line-height: 1.4; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-/* 文件名只在 hover 提示里出现，避免把卡片撑宽 */
-.mention-popover .mention-name { display: none; }
+/* 文件名在缩略图下方小字显示，单行省略，不会把卡片撑宽 */
+.mention-popover .mention-name {
+  display: block; max-width: 100%; margin-top: 2px;
+  color: #8b95ab; font-size: 11px; line-height: 1.3;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .prompt-refs { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .prompt-ref {
   display: inline-flex; align-items: center; gap: 6px;
