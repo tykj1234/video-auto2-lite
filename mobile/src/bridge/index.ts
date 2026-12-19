@@ -170,13 +170,28 @@ interface FileOpenPlugin {
   openDownloaded(options: { name: string }): Promise<void>
 }
 
+interface LogExportPlugin {
+  exportLogs(): Promise<{ file: string; name: string; size: number }>
+}
+
 const FileOpen = registerPlugin<FileOpenPlugin>('FileOpen')
+const LogExport = registerPlugin<LogExportPlugin>('LogExport')
 
 const app: Video2Api['app'] = {
   pathForFile: (file) => registerPickedFile(file),
   version: async () => APP_VERSION,
-  logPath: async () => '（移动端日志输出在系统日志）',
-  openLogs: async () => '',
+  logPath: async () => '系统日志 logcat（点击「导出/分享日志」生成文本文件）',
+  openLogs: async () => {
+    if (!Capacitor.isNativePlatform()) return ''
+    try {
+      const result = await LogExport.exportLogs()
+      return result.file
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      window.alert(message || '导出日志失败')
+      return ''
+    }
+  },
   clearCache: async () => {
     window.location.reload()
     return true

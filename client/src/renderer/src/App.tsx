@@ -2919,14 +2919,16 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
         <div className="card form-card">
           <div className="section-title">
             <strong>运行日志</strong>
-            <span>报错时会自动写入文件</span>
+            <span>{isMobileClient() ? '可导出为文本文件保存或分享' : '报错时会自动写入文件'}</span>
           </div>
           <label className="field">
             <span>客户端日志</span>
             <input value={logPath} readOnly />
           </label>
           <div className="actions">
-            <button className="secondary" onClick={() => window.video2.app.openLogs()}>打开日志目录</button>
+            <button className="secondary" onClick={() => window.video2.app.openLogs()}>
+              {isMobileClient() ? '导出/分享日志' : '打开日志目录'}
+            </button>
             <button
               className="secondary"
               onClick={async () => {
@@ -2938,7 +2940,9 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
             </button>
           </div>
           <div className="notice">
-            客户端和服务端日志默认写入安装目录的 logs 文件夹；安装目录不可写时会回退到用户数据目录。提交任务失败时，请保留任务 ID 和日志。
+            {isMobileClient()
+              ? '安卓端日志写入系统日志（logcat）；点「导出/分享日志」会生成日志文本并弹出分享面板，可保存或发送给开发者排查。提交任务失败时，请保留任务 ID 和日志。'
+              : '客户端和服务端日志默认写入安装目录的 logs 文件夹；安装目录不可写时会回退到用户数据目录。提交任务失败时，请保留任务 ID 和日志。'}
           </div>
           <div className="notice">
             升级后如果界面看起来还是旧版（例如新功能没出现），点「清除界面缓存」会清掉渲染层缓存并重新加载界面，任务、草稿和设置都不受影响。

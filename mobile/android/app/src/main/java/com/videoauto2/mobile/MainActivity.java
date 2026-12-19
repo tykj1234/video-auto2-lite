@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LocalTranscribePlugin.class);
         registerPlugin(KeepAlivePlugin.class);
         registerPlugin(FileOpenPlugin.class);
+        registerPlugin(LogExportPlugin.class);
         super.onCreate(savedInstanceState);
         // 系统返回键/侧滑返回优先交给前端处理：二级页返回、Tab 页回首页；
         // 前端返回 false 时再走系统默认（最小化 App）。
