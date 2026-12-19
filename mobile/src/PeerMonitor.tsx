@@ -3,7 +3,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from './icons'
 import type { PeerView, SubRoute } from './routes'
 import {
+  estimatePeerChatCost,
   formatChargedCents,
+  formatChatCostEstimate,
   formatCount,
   formatDuration,
   formatPublishTime,
@@ -1123,6 +1125,13 @@ function PeerDetail({
     onCreateWithText(value)
   }
 
+  const proofreadEstimateText = text.trim()
+    ? formatChatCostEstimate(estimatePeerChatCost('proofread', text))
+    : ''
+  const rewriteEstimateText = text.trim()
+    ? formatChatCostEstimate(estimatePeerChatCost('rewrite', text, rwCount))
+    : ''
+
   if (loading) {
     return (
       <div className="m-page m-peer">
@@ -1271,10 +1280,12 @@ function PeerDetail({
             disabled={proofreading || transcribing || !text.trim()}
           >
             <Icon name="magic" size={16} />
-            {proofreading ? 'AI 校对中，请稍候…' : 'AI 校对（修正同音字 / 错别字 / 标点）'}
+            {proofreading ? 'AI 校对中…' : 'AI 校对'}
           </button>
         </div>
-        {proofreading && <p className="p-hint">正在请求中转对话模型校对，约 5~20 秒，请稍候…</p>}
+        {proofreading
+          ? <p className="p-hint">正在请求中转对话模型校对，约 5~20 秒，请稍候…</p>
+          : proofreadEstimateText && <p className="p-hint">{proofreadEstimateText}</p>}
 
         <div className="p-btn-grid">
           <button className="secondary" onClick={fillDesc} disabled={!video.desc_text}>
@@ -1305,7 +1316,9 @@ function PeerDetail({
             {rewriting ? '改写中…' : 'AI 改写'}
           </button>
         </div>
-        {rewriting && <p className="p-hint">正在请求中转模型生成改写，约 10~40 秒，请稍候…</p>}
+        {rewriting
+          ? <p className="p-hint">正在请求中转模型生成改写，约 10~40 秒，请稍候…</p>
+          : rewriteEstimateText && <p className="p-hint">{rewriteEstimateText}</p>}
         {error && <div className="p-error">{error}</div>}
         {rewrites.map((rewrite) => (
           <div className="p-rw-card" key={rewrite.id}>

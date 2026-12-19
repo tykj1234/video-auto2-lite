@@ -19,6 +19,8 @@ import {
   parsePublishTime,
   parseRewriteResponse,
   cleanProofreadContent,
+  estimateTokensForText,
+  formatChatCostEstimate,
   pickChatModel,
   relayDataError,
   shouldRunDailySync,
@@ -224,6 +226,24 @@ check('整段兜底改写结果', plainRewrite.length === 1 && plainRewrite[0].c
 
 check('AI 校对：去掉代码块与前缀', cleanProofreadContent('```text\n校对后的文案：大家好，今天聊聊剪辑。\n```') === '大家好，今天聊聊剪辑。')
 check('AI 校对：去掉包裹引号', cleanProofreadContent('“今天天气不错。”') === '今天天气不错。')
+check('token 估算：中文按字折算', estimateTokensForText('你好世界') === 3)
+check(
+  'AI 费用预估文案',
+  formatChatCostEstimate({
+    model: 'deepseek-v4.1-flash', price_1k: 0.001, currency: 'CNY',
+    input_tokens: 400, output_tokens: 600, estimated_cost: 0.001,
+  }).includes('¥0.0010') && formatChatCostEstimate({
+    model: 'deepseek-v4.1-flash', price_1k: 0.001, currency: 'CNY',
+    input_tokens: 400, output_tokens: 600, estimated_cost: 0.001,
+  }).includes('1000 tokens'),
+)
+check(
+  'AI 费用预估：无价格时说明按 token 计费',
+  formatChatCostEstimate({
+    model: 'deepseek-v4.1-flash', price_1k: null, currency: 'CNY',
+    input_tokens: 10, output_tokens: 10, estimated_cost: null,
+  }).includes('按 token 计费'),
+)
 
 check(
   '对话模型优先选 chat 模型并排除视频模型',

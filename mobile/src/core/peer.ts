@@ -3,6 +3,7 @@
 import { dbDelete, dbGet, dbGetAll, dbPut } from './db'
 import { httpRequest } from './http'
 import { getActiveProvider } from './providers'
+import { pricingForModel } from './catalog'
 import { fetchModels, normalizeBaseUrl } from './relayClient'
 
 const DATA_WORKS_ENDPOINT = '/v1/data/douyin/account/works'
@@ -1221,6 +1222,67 @@ async function resolveChatModel(base: string, key: string, fallbackIds: string[]
     // 拉模型列表失败时用供应商已保存的模型兜底。
   }
   return pickChatModel(fallbackIds.map((id) => ({ id })))
+}
+
+/** 粗估文本 token 数（中文约 0.75 token/字，其他字符约 0.35）。 */
+export function estimateTokensForText(text: string): number {
+  const value = String(text || '')
+  if (!value) return 0
+  let cjk = 0
+  let other = 0
+  for (const ch of value) {
+    if (/[\u4e00-\u9fff]/.test(ch)) cjk += 1
+    else other += 1
+  }
+  return Math.max(1, Math.ceil(cjk * 0.75 + other * 0.35))
+}
+
+export interface ChatCostEstimate {
+  model: string
+  price_1k: number | null
+  currency: string
+  input_tokens: number
+  output_tokens: number
+  estimated_cost: number | null
+}
+
+/** 估算 AI 校对/改写费用（按当前启用供应商的对话模型与目录 price_1k，实际以中转账单为准）。 */
+export function estimatePeerChatCost(mode: 'proofread' | 'rewrite', text: string, count = 3): ChatCostEstimate {
+  const provider = getActiveProvider()
+  const base = provider ? normalizeBaseUrl(provider.base_url) : ''
+  const savedIds = provider?.model_ids || []
+  const model = pickChatModel(savedIds.map((id) => ({ id }))) || ''
+  const pricing = model ? pricingForModel(model, base) : null
+  const rawPrice = Number(pricing?.price_1k)
+  const price1k = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : null
+  const textTokens = estimateTokensForText(text)
+  const inputTokens = textTokens + 180
+  const times = Math.max(1, Math.min(3, Math.trunc(Number(count) || 3)))
+  const outputTokens = mode === 'rewrite'
+    ? Math.max(120, Math.min(600, textTokens + 60)) * times
+    : textTokens + 16
+  const estimated = price1k === null
+    ? null
+    : Number((((inputTokens + outputTokens) / 1000) * price1k).toFixed(4))
+  return {
+    model,
+    price_1k: price1k,
+    currency: pricing?.currency || 'CNY',
+    input_tokens: inputTokens,
+    output_tokens: outputTokens,
+    estimated_cost: estimated,
+  }
+}
+
+/** 费用预估展示文案。 */
+export function formatChatCostEstimate(est: ChatCostEstimate): string {
+  if (est.estimated_cost === null) {
+    if (!est.model) return '未找到可用对话模型，请先配置中转对话模型'
+    return '费用按 token 计费，实际以中转账单为准'
+  }
+  const cost = est.estimated_cost
+  const costText = cost >= 0.01 ? `¥${cost.toFixed(2)}` : `¥${cost.toFixed(4)}`
+  return `预计约 ${costText}（${est.model}，约 ${est.input_tokens + est.output_tokens} tokens，实际以中转账单为准）`
 }
 
 /** 清理 AI 校对返回：去掉 Markdown 代码块、常见前缀和包裹引号。 */
