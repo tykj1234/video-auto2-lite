@@ -28,6 +28,12 @@ function restoredMedia(items: DraftMedia[] | undefined): ReferenceImage[] {
 }
 
 type Tab = 'create' | 'tasks' | 'settings' | 'about' | 'rights'
+
+// 安卓客户端：UA 为 Android，或由移动端入口（mobile/src/main.tsx）显式打标。
+function isMobileClient(): boolean {
+  if (/Android/i.test(navigator.userAgent)) return true
+  return Boolean((window as unknown as { __wolongMobile?: boolean }).__wolongMobile)
+}
 /** 模型计费方式筛选：全部 / 按次 / 按秒 / 按 Token。 */
 type BillingFilter = 'all' | 'per_request' | 'per_second' | 'token'
 /** 常用模型快捷胶囊：点一下等于往搜索框里填对应关键词。 */
@@ -56,6 +62,13 @@ function taskNumberMap(tasks: VideoTask[]): Record<string, number> {
     map[task.id] = index + 1
   })
   return map
+}
+
+/** 建议口播字数：按 15 秒约 110 字等比换算（5 秒约 37 字、10 秒约 73 字、30 秒约 220 字）。 */
+function suggestedNarrationWords(duration: number): number {
+  const seconds = Number(duration)
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0
+  return Math.round((seconds * 110) / 15)
 }
 
 /** created_at（2026-12-13 23:40:05）压成 12/13 23:40。 */
@@ -720,8 +733,74 @@ function modelCapabilitiesText(info: ModelInfo | undefined) {
   return parts.join(' · ')
 }
 
-function CreatePage({
+/** 复制纯文本到剪贴板（原生 WebView / 浏览器通用）。 */
+async function copyPlainText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // 回退到 execCommand。
+  }
+  try {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.style.position = 'fixed'
+    area.style.left = '-9999px'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
+/** 根据常见中转/上游错误给出排查提示。 */
+function taskErrorHint(message: string): string {
+  const text = String(message || '')
+  if (/upstream_rejected|Request rejected by upstream/i.test(text)) {
+    return '上游拒绝了本次请求参数：常见原因是模型不支持所选时长/清晰度、参考素材数量或格式不符、提示词内容被拦截。可调整参数后点「复用」重新提交。'
+  }
+  if (/insufficient_quota|余额|额度|quota/i.test(text)) return '账户余额或额度不足，请到设置里检查供应商余额。'
+  if (/rate_limit|too many requests|429/i.test(text)) return '请求过于频繁，请稍等片刻再试。'
+  if (/timeout|超时|502|503|504/i.test(text)) return '上游或网络暂时不稳定，可稍后点「手动捞回」或复用重试。'
+  return ''
+}
+
+/** 任务详情里的失败原因块：完整错误码 + 可复制 + 排查提示。 */
+function TaskErrorBlock({ message }: { message: string }) {
+  const [copied, setCopied] = useState(false)
+  const hint = taskErrorHint(message)
+  return (
+    <div className="detail-error">
+      <div className="detail-error-head">
+        <strong>失败原因 / 错误码</strong>
+        <button
+          type="button"
+          className="link-button"
+          onClick={() => {
+            void copyPlainText(message).then((ok) => {
+              if (!ok) return
+              setCopied(true)
+              window.setTimeout(() => setCopied(false), 1500)
+            })
+          }}
+        >
+          {copied ? '已复制' : '复制错误'}
+        </button>
+      </div>
+      <p className="detail-error-text">{message}</p>
+      {hint && <p className="detail-error-hint">{hint}</p>}
+    </div>
+  )
+}
+
+export function CreatePage({
   onOpenTasks,
+  onBack,
   downloaded,
   onDownloaded,
   reuseTarget,
@@ -730,6 +809,8 @@ function CreatePage({
   modelsVersion = 0,
 }: {
   onOpenTasks?: () => void
+  /** 安卓端：创作页顶部返回按钮（回到首页）。 */
+  onBack?: () => void
   downloaded: Record<string, string>
   onDownloaded: (taskId: string, path: string) => void
   reuseTarget: { task: VideoTask; number: number } | null
@@ -771,6 +852,44 @@ function CreatePage({
   const [dragActive, setDragActive] = useState(false)
   const dragDepth = useRef(0)
   const [dropUploading, setDropUploading] = useState(0)
+  // 提交成功后锁定 5 秒，按钮显示倒计时，防止连点重复提交。
+  const [submitCooldown, setSubmitCooldown] = useState(0)
+  const submitLockRef = useRef(false)
+
+  useEffect(() => {
+    if (submitCooldown <= 0) return
+    const timer = window.setTimeout(() => {
+      setSubmitCooldown((value) => Math.max(0, value - 1))
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [submitCooldown])
+
+  // 草稿只存了素材元数据（本地存储超限时预览图会被裁掉）时，启动后从本机素材库补回参考图预览。
+  useEffect(() => {
+    const missing = references.filter((item) => !item.preview)
+    if (!missing.length) return
+    let alive = true
+    void Promise.all(
+      missing.map((item) => window.video2.api.referenceMedia(item.reference_id).catch(() => null)),
+    ).then((loaded) => {
+      if (!alive) return
+      const previews = new Map<string, string>()
+      for (const item of loaded) {
+        if (item?.preview) previews.set(item.reference_id, item.preview)
+      }
+      if (!previews.size) return
+      setReferences((current) =>
+        current.map((item) =>
+          !item.preview && previews.has(item.reference_id)
+            ? { ...item, preview: previews.get(item.reference_id) as string }
+            : item,
+        ),
+      )
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   const generator = generators.find((item) => item.kind === generatorKind) || generators[0]
   const modelInfo = generator?.models.find((item) => item.value === model)
@@ -1297,6 +1416,7 @@ function CreatePage({
   }
 
   async function submit() {
+    if (submitLockRef.current || submitCooldown > 0) return
     if (!prompt.trim()) {
       setMessage('请先填写画面描述')
       return
@@ -1309,6 +1429,7 @@ function CreatePage({
       ? duration
       : nearestDuration(durationOptions, duration)
     if (submitDuration !== duration) setDuration(submitDuration)
+    submitLockRef.current = true
     setBusy(true)
     setMessage('')
     try {
@@ -1328,14 +1449,16 @@ function CreatePage({
         : await window.video2.api.createTask(payload)
       // 提交后保留提示词和参考素材，方便连续微调、批量出片。
       setMessage(reuseId
-        ? `已覆盖任务 #${reuseNo} 并重新排队，编号不变。`
-        : `任务已提交：${created.task_id}。可以直接继续提交下一条。`)
+        ? `已覆盖任务 #${reuseNo} 并重新排队，编号不变。5 秒后可再次提交。`
+        : `任务已提交：${created.task_id}。5 秒后可再次提交下一条。`)
       setReuseId('')
+      setSubmitCooldown(5)
       void loadSideTasks()
     } catch (error) {
       setMessage(errorText(error))
     } finally {
       setBusy(false)
+      submitLockRef.current = false
     }
   }
 
@@ -1352,6 +1475,12 @@ function CreatePage({
           <strong>松开即可上传素材</strong>
           <span>图片、视频、音频会自动分类；不支持或超出数量的文件会单独提示</span>
         </div>
+      )}
+      {isMobileClient() && onBack && (
+        <button type="button" className="m-create-back" onClick={onBack}>
+          <span aria-hidden="true">‹</span>
+          返回首页
+        </button>
       )}
       <div className="page-head">
         <div>
@@ -1510,7 +1639,12 @@ function CreatePage({
             <label className="field">
               <span>时长</span>
               <div className="duration-slider">
-                <div className="duration-value"><strong>{duration}</strong><span>秒</span></div>
+                <div className="duration-value">
+                  <strong>{duration}</strong><span>秒</span>
+                  {isMobileClient() && (
+                    <em className="duration-words">建议口播约 {suggestedNarrationWords(duration)} 字</em>
+                  )}
+                </div>
                 <input
                   type="range"
                   min={0}
@@ -1692,8 +1826,16 @@ function CreatePage({
             </div>
           )}
           {message && <div className="message"><MessageText text={message} /></div>}
-          <button className="primary submit" onClick={submit} disabled={busy || !model}>
-            {busy ? '处理中…' : reuseId ? `生成（覆盖任务 #${reuseNo}）` : '提交生成'}
+          <button
+            className={`primary submit${busy ? ' is-busy' : ''}${submitCooldown > 0 ? ' is-cooldown' : ''}`}
+            onClick={submit}
+            disabled={busy || !model || submitCooldown > 0}
+          >
+            {busy
+              ? '正在提交，请稍候…'
+              : submitCooldown > 0
+                ? `已提交 ✓ ${submitCooldown} 秒后可再次提交`
+                : reuseId ? `生成（覆盖任务 #${reuseNo}）` : '提交生成'}
           </button>
         </div>
 
@@ -1708,7 +1850,12 @@ function CreatePage({
           <div className="side-task-list">
             {sideTasks.length === 0 && <div className="side-task-empty">还没有任务，先提交一条试试</div>}
             {sideTasks.map((task) => (
-              <article className="side-task" key={task.id}>
+              <article
+                className="side-task"
+                key={task.id}
+                onClick={() => setSideDetail(task)}
+                title="点击查看任务详情"
+              >
                 <div className="side-task-top">
                   <span className="task-no">#{taskNumbers[task.id]}</span>
                   <span className={`status status-${task.status}`}>{STATUS_TEXT[task.status]}</span>
@@ -1718,7 +1865,7 @@ function CreatePage({
                 <div className="side-task-meta">
                   {task.duration}s · {task.aspect_ratio} · {shortTime(task.created_at)}
                 </div>
-                <div className="side-task-actions">
+                <div className="side-task-actions" onClick={(event) => event.stopPropagation()}>
                   {task.status === 'succeeded' && (
                     <>
                       <button
@@ -1778,6 +1925,7 @@ function CreatePage({
               <strong>任务 #{taskNumbers[sideDetail.id]} 详情</strong>
               <button className="secondary" onClick={() => setSideDetail(null)}>关闭</button>
             </div>
+            {sideDetail.error && <TaskErrorBlock message={sideDetail.error} />}
             <div className="detail-grid">
               <span>状态</span><strong>{STATUS_TEXT[sideDetail.status]}</strong>
               <span>模型</span><strong>{sideDetail.model}</strong>
@@ -1791,7 +1939,6 @@ function CreatePage({
               <span>提示词</span>
               <textarea className="detail-prompt" value={sideDetail.prompt} readOnly rows={12} />
             </label>
-            {sideDetail.error && <div className="error">{sideDetail.error}</div>}
           </div>
         </div>
       )}
@@ -1877,7 +2024,7 @@ function CreatePage({
   )
 }
 
-function TasksPage({
+export function TasksPage({
   downloaded,
   onDownloaded,
   onReuse,
@@ -2064,7 +2211,12 @@ function TasksPage({
 
       <div className="task-list">
         {tasks.map((task) => (
-          <article className="card task-card" key={task.id}>
+          <article
+            className="card task-card"
+            key={task.id}
+            onClick={() => setDetailTask(task)}
+            title="点击查看任务详情"
+          >
             <div className="task-top">
               <div className="task-title">
                 <span className="task-no">#{taskNo[task.id]}</span>
@@ -2086,7 +2238,7 @@ function TasksPage({
               {Number(task.attempts || 0) > 1 && <span>第 {task.attempts} 次尝试</span>}
             </div>
             {task.error && <div className="error">{task.error}</div>}
-            <div className="task-actions">
+            <div className="task-actions" onClick={(event) => event.stopPropagation()}>
               <button className="secondary" onClick={() => setDetailTask(task)}>详情</button>
               {task.status === 'failed' && task.provider_task_id && (
                 <button className="secondary" onClick={() => recover(task.id)} disabled={recovering === task.id}>
@@ -2151,6 +2303,7 @@ function TasksPage({
               <strong>任务详情</strong>
               <button className="secondary" onClick={() => setDetailTask(null)}>关闭</button>
             </div>
+            {detailTask.error && <TaskErrorBlock message={detailTask.error} />}
             <div className="detail-grid">
               <span>任务 ID</span>
               <div><code>{detailTask.id}</code><button className="link-button" onClick={() => copyText(detailTask.id, '任务 ID')}>复制</button></div>
@@ -2210,7 +2363,6 @@ function TasksPage({
               <span>提示词</span>
               <textarea className="detail-prompt" value={detailTask.prompt} readOnly rows={4} />
             </label>
-            {detailTask.error && <div className="error">{detailTask.error}</div>}
             <div className="detail-usage">
               <span>usage</span>
               <pre>{JSON.stringify(detailTask.usage || {}, null, 2)}</pre>
@@ -2222,7 +2374,7 @@ function TasksPage({
   )
 }
 
-function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
+export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
   const [settings, setSettings] = useState<ClientSettings>({ serverUrl: '', accessToken: '', downloadDir: '' })
   const [providers, setProviders] = useState<ProviderProfile[]>([])
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -2534,16 +2686,19 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
     if (path) setSettings((current) => ({ ...current, downloadDir: path }))
   }
 
+  // 安卓端没有本地 Lite 后端，隐藏后端地址/令牌/输出目录卡片，只保留供应商、并发与缓存。
+  const isMobileApp = isMobileClient()
   return (
     <section className="page narrow">
       <div className="page-head">
         <div>
           <h1>设置</h1>
-          <p>配置 Lite 服务、供应商和下载目录。</p>
+          <p>{isMobileApp ? '配置供应商、并发任务与缓存。' : '配置 Lite 服务、供应商和下载目录。'}</p>
         </div>
       </div>
 
       <div className="settings-stack">
+        {!isMobileApp && (
         <div className="card form-card">
           <div className="section-title">
             <strong>本地后端（Lite 服务）</strong>
@@ -2573,6 +2728,7 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
           </div>
           {clientMessage && <div className="message">{clientMessage}</div>}
         </div>
+        )}
 
         <div className="card form-card">
           <div className="section-title">
@@ -2791,7 +2947,7 @@ function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
   )
 }
 
-function RightsPage() {
+export function RightsPage() {
   return (
     <section className="page narrow">
       <div className="page-head">
@@ -2832,13 +2988,14 @@ function RightsPage() {
   )
 }
 
-function AboutPage() {
+export function AboutPage() {
   const [version, setVersion] = useState('')
   const [status, setStatus] = useState<UpdateStatus | null>(null)
   const [downloadLinks, setDownloadLinks] = useState<UpdateDownloadLink[]>([])
   const [linksLoading, setLinksLoading] = useState(false)
   const [manualUrl, setManualUrl] = useState('')
   const [sourceMessage, setSourceMessage] = useState('')
+  const isMobileApp = isMobileClient()
 
   useEffect(() => {
     window.video2.app.version().then(setVersion)
@@ -2874,9 +3031,84 @@ function AboutPage() {
       <div className="page-head">
         <div>
           <h1>关于与更新</h1>
-          <p>启动后自动检查并下载更新，下载完成后确认安装重启。</p>
+          <p>{isMobileApp ? '启动后自动检查更新，下载完成后调起系统安装器覆盖安装。' : '启动后自动检查并下载更新，下载完成后确认安装重启。'}</p>
         </div>
       </div>
+      {isMobileApp ? (
+        <div className="card form-card">
+          <div className="about-row"><span>当前版本</span><strong>v{version || '…'}</strong></div>
+          <div className="about-row"><span>最新版本</span><strong>{status?.version || '—'}</strong></div>
+          {!status?.error && (
+            <div className="path-hint" style={{ marginTop: 8 }}>
+              {status?.installing
+                ? '正在调起系统安装器…'
+                : status?.downloaded
+                  ? `v${status.version} 已下载，点击“安装更新”即可覆盖安装`
+                  : status?.downloading
+                    ? `正在下载 v${status.version || ''}${status.progress ? ` ${status.progress.percent.toFixed(0)}%` : ''}…`
+                    : status?.checking
+                      ? '正在检查更新…'
+                      : status?.available
+                        ? `发现新版本 v${status.version}，准备下载…`
+                        : status?.version
+                          ? `当前已是最新版本 v${status.version}`
+                          : '尚未检查更新'}
+            </div>
+          )}
+          {status?.progress && (
+            <div className="progress-block">
+              <div className="progress-meta">
+                <span>
+                  {formatBytes(status.progress.transferred)} / {formatBytes(status.progress.total)}
+                </span>
+                <span>{formatBytes(status.progress.bytesPerSecond)}/s</span>
+              </div>
+              <div className="progress">
+                <div style={{ width: `${status.progress.percent}%` }} />
+              </div>
+            </div>
+          )}
+          {status?.available && status?.releaseNotes && (
+            <div className="path-hint" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>
+              {status.releaseNotes}
+            </div>
+          )}
+          {status?.error && <div className="error">{updateErrorText(status.error)}</div>}
+          <div className="actions">
+            <button
+              className="secondary"
+              onClick={() => window.video2.updater.check()}
+              disabled={status?.checking || status?.downloading || status?.installing}
+            >
+              {status?.checking ? '检查中…' : '检查更新'}
+            </button>
+            {status?.available && !status.downloaded && !status.downloading && (
+              <button
+                className="primary"
+                onClick={() => window.video2.updater.download()}
+                disabled={status?.checking}
+              >
+                下载更新
+              </button>
+            )}
+            {status?.downloaded && (
+              <button
+                className="primary"
+                onClick={() => window.video2.updater.install()}
+                disabled={status?.installing}
+              >
+                {status?.installing ? '正在安装…' : '安装更新'}
+              </button>
+            )}
+            <button className="secondary" onClick={() => window.video2.app.openReleases()}>打开发布页</button>
+            {manualUrl && <button className="secondary" onClick={() => openDownload(manualUrl)}>国内镜像下载</button>}
+          </div>
+          <div className="notice">
+            安卓版独立运行：供应商 Key、任务与素材都保存在本机。更新通过发布仓库的最新版本清单（latest-android.yml）检查，下载后调起系统安装器覆盖安装，本地数据不会丢失。
+          </div>
+        </div>
+      ) : (
+      <>
       <div className="card form-card">
         <div className="about-row"><span>当前版本</span><strong>v{version || '…'}</strong></div>
         <div className="about-row"><span>最新版本</span><strong>{status?.version || '—'}</strong></div>
@@ -3008,6 +3240,8 @@ function AboutPage() {
         </div>
         {sourceMessage && <div className="message">{sourceMessage}</div>}
       </div>
+      </>
+      )}
 
     </section>
   )

@@ -1,0 +1,16 @@
+/// <reference types="vite/client" />
+
+import type { Video2Api } from '../../client/src/preload'
+import type { PeerApi } from './core/peer'
+import type { LocalAsrApi } from './core/localTranscribe'
+import type { KeepAliveApi } from './core/keepAlive'
+
+declare global {
+  interface Window {
+    video2: Video2Api & { peer: PeerApi; localAsr: LocalAsrApi; keepAlive: KeepAliveApi }
+    /** 移动端入口打标：让复用的设置/关于页始终按安卓端分支渲染。 */
+    __wolongMobile?: boolean
+  }
+}
+
+export {}
