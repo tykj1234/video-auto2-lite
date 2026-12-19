@@ -903,6 +903,7 @@ function PeerDetail({
   const [text, setText] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [proofreading, setProofreading] = useState(false)
   const [rewriting, setRewriting] = useState(false)
   const [rwCount, setRwCount] = useState(3)
   const [error, setError] = useState('')
@@ -1052,6 +1053,35 @@ function PeerDetail({
     onToast(ok ? `${label}已复制` : '复制失败，请长按手动复制')
   }
 
+  async function doProofread() {
+    if (proofreading) return
+    if (!text.trim()) {
+      onToast('请先提取或填写文案，再点 AI 校对')
+      return
+    }
+    setProofreading(true)
+    setError('')
+    try {
+      const result = await withKeepAlive('peer-proofread', '正在 AI 校对文案…', () => window.video2.peer.proofread(text.trim()))
+      const corrected = String(result.text || '').trim()
+      setText(corrected)
+      try {
+        const saved = await window.video2.peer.saveTranscript(awemeId, corrected)
+        setTranscript(saved)
+        setVideo((current) => (current ? { ...current, transcript_status: 'done' } : current))
+      } catch {
+        // 自动保存失败不影响展示，用户可手动点保存。
+      }
+      onToast(`AI 校对完成（模型 ${result.model}），已自动保存`)
+    } catch (err) {
+      const message = errorText(err)
+      setError(message)
+      onToast(message)
+    } finally {
+      setProofreading(false)
+    }
+  }
+
   async function doRewrite() {
     if (!text.trim()) {
       onToast('请先填写或提取文案，再点 AI 改写')
@@ -1162,7 +1192,7 @@ function PeerDetail({
           onChange={(event) => setText(event.target.value)}
         />
         <p className="p-hint">
-          本机离线转写：视频在本机下载、抽音频、本地识别，不上传中转、不扣数据接口费用；识别后可先校对再 AI 改写。
+          本机离线转写：视频在本机下载、抽音频、本地识别，不上传中转、不扣数据接口费用；识别后可先点「AI 校对」修正同音字和标点，再 AI 改写。
         </p>
 
         {model && !model.supported && (
@@ -1233,6 +1263,18 @@ function PeerDetail({
             )}
           </div>
         )}
+
+        <div className="p-local-ops">
+          <button
+            className="secondary p-full-btn"
+            onClick={() => void doProofread()}
+            disabled={proofreading || transcribing || !text.trim()}
+          >
+            <Icon name="magic" size={16} />
+            {proofreading ? 'AI 校对中，请稍候…' : 'AI 校对（修正同音字 / 错别字 / 标点）'}
+          </button>
+        </div>
+        {proofreading && <p className="p-hint">正在请求中转对话模型校对，约 5~20 秒，请稍候…</p>}
 
         <div className="p-btn-grid">
           <button className="secondary" onClick={fillDesc} disabled={!video.desc_text}>

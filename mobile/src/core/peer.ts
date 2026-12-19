@@ -182,6 +182,7 @@ export interface PeerApi {
   markRead(accountId: string): Promise<{ ok: boolean }>
   detail(awemeId: string): Promise<{ video: PeerWork; transcript: PeerTranscript | null; rewrites: PeerRewrite[] }>
   saveTranscript(awemeId: string, text: string): Promise<PeerTranscript>
+  proofread(text: string): Promise<{ text: string; model: string }>
   rewrite(awemeId: string, options?: { count?: number }): Promise<{ items: PeerRewrite[]; model: string }>
   search(keyword: string, options?: PeerSearchOptions): Promise<PeerSearchResult>
   stats(): Promise<{ accounts: number; works: number; new_works: number }>
@@ -1220,6 +1221,92 @@ async function resolveChatModel(base: string, key: string, fallbackIds: string[]
     // 拉模型列表失败时用供应商已保存的模型兜底。
   }
   return pickChatModel(fallbackIds.map((id) => ({ id })))
+}
+
+/** 清理 AI 校对返回：去掉 Markdown 代码块、常见前缀和包裹引号。 */
+export function cleanProofreadContent(raw: string): string {
+  let text = String(raw || '').trim()
+  text = text.replace(/^```(?:text|markdown|md)?\s*/i, '').replace(/```$/, '').trim()
+  text = text.replace(/^(校对后的文案|校对结果|校对后文案|校对后|文案)[:：]\s*/, '').trim()
+  if (
+    (text.startsWith('"') && text.endsWith('"')) ||
+    (text.startsWith('“') && text.endsWith('”'))
+  ) {
+    text = text.slice(1, -1).trim()
+  }
+  return text
+}
+
+/** 用当前中转对话模型校对语音识别文案（修同音字/错别字/标点，不改写风格、不扩写）。 */
+export async function proofreadPeerText(text: string): Promise<{ text: string; model: string }> {
+  const source = String(text || '').trim()
+  if (!source) throw new Error('请先提取或填写文案，再点 AI 校对')
+  const provider = getActiveProvider()
+  if (!provider || !provider.api_key) {
+    throw new Error('请先在「我的 → 供应商与模型」配置中转供应商和 API Key')
+  }
+  const base = normalizeBaseUrl(provider.base_url)
+  const key = String(provider.api_key || '').trim()
+  const model = await resolveChatModel(base, key, provider.model_ids || [])
+  if (!model) {
+    throw new Error('当前供应商没有可用的对话模型，请在「我的 → 供应商与模型」勾选对话模型（如 deepseek / qwen / gpt）')
+  }
+  const system = [
+    '你是短视频口播文案校对助手。',
+    '用户给的是语音识别得到的口播文案，可能存在同音字、错别字、漏字、重复词和标点缺失。',
+    '请在尽量保留原意、原句式和口语风格的前提下修正：1) 同音字和错别字；2) 补齐标点与断句；3) 去掉无意义的重复语气词（如嗯嗯、啊啊）；4) 不要扩写、不要改成书面语、不要添加原文没有的信息。',
+    '只输出校对后的纯文本，不要输出解释、编号或 Markdown 代码块。',
+  ].join('\n')
+  const user = `需要校对的文案：\n${source}`
+
+  let response
+  try {
+    response = await httpRequest({
+      url: `${base}/v1/chat/completions`,
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+      },
+      body: {
+        model,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: user },
+        ],
+        temperature: 0.2,
+        stream: false,
+      },
+      timeoutMs: 60000,
+    })
+  } catch (error) {
+    throw new Error(`AI 校对请求失败：${error instanceof Error ? error.message : String(error)}`)
+  }
+
+  if (response.status === 401 || response.status === 403) {
+    throw new Error('中转 API Key 无效或未授权，请检查「我的 → 供应商与模型」')
+  }
+  if (response.status >= 400) {
+    let detail = response.text.slice(0, 200)
+    try {
+      const payload = JSON.parse(response.text) as Record<string, unknown>
+      const err = payload.error as Record<string, unknown> | undefined
+      detail = String(err?.message || payload.message || detail)
+    } catch {
+      // 保留原文截断。
+    }
+    throw new Error(`AI 校对失败（HTTP ${response.status}）：${detail}`)
+  }
+
+  let payload: unknown
+  try {
+    payload = JSON.parse(response.text)
+  } catch {
+    throw new Error('中转返回的不是合法 JSON')
+  }
+  const corrected = cleanProofreadContent(chatContent(payload))
+  if (!corrected) throw new Error('AI 未返回校对内容，请重试')
+  return { text: corrected, model }
 }
 
 const REWRITE_ANGLES = ['痛点开场', '场景故事', '对比测评', '悬念提问', '数据实锤', '老板口吻']

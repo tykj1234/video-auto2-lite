@@ -18,6 +18,7 @@ import {
   parseDouyinInput,
   parsePublishTime,
   parseRewriteResponse,
+  cleanProofreadContent,
   pickChatModel,
   relayDataError,
   shouldRunDailySync,
@@ -220,6 +221,9 @@ const listRewrite = parseRewriteResponse('1. 【悬念提问】你知道吗？�
 check('解析编号列表改写结果', listRewrite.length === 2 && listRewrite[0].angle === '悬念提问' && listRewrite[1].angle === '老板口吻', listRewrite)
 const plainRewrite = parseRewriteResponse('这是一段没有编号的改写文案，内容足够长。', 3)
 check('整段兜底改写结果', plainRewrite.length === 1 && plainRewrite[0].content.includes('改写文案'), plainRewrite)
+
+check('AI 校对：去掉代码块与前缀', cleanProofreadContent('```text\n校对后的文案：大家好，今天聊聊剪辑。\n```') === '大家好，今天聊聊剪辑。')
+check('AI 校对：去掉包裹引号', cleanProofreadContent('“今天天气不错。”') === '今天天气不错。')
 
 check(
   '对话模型优先选 chat 模型并排除视频模型',

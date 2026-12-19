@@ -10,6 +10,15 @@
   body {
     -webkit-tap-highlight-color: transparent;
   }
+  /* 全局按钮点击反馈：按下时缩小并提亮，避免点了不知道有没有点到 */
+  button {
+    -webkit-tap-highlight-color: rgba(94, 234, 212, 0.16);
+    transition: transform 0.08s ease, filter 0.08s ease, opacity 0.08s ease;
+  }
+  button:not(:disabled):active {
+    transform: scale(0.96);
+    filter: brightness(1.18);
+  }
   .app-shell {
     flex-direction: column;
     min-height: 100dvh;
