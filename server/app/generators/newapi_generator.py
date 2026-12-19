@@ -305,7 +305,11 @@ def _extract_error_text(body: dict) -> str:
         return str(err.get("message") or err.get("code") or err)
     if isinstance(err, str):
         return err
-    return str(body.get("message") or body.get("status") or body)[:300]
+    for key in ("fail_reason", "failReason", "error_message", "message"):
+        val = body.get(key)
+        if val:
+            return str(val)[:300]
+    return str(body.get("status") or body)[:300]
 
 
 def _extract_video_url(body: dict, base_url: str = "") -> str:
@@ -815,6 +819,8 @@ class NewApiVideoGenerator:
                                 model_id, dur, len(out.data or b""))
                     return out
                 if status in _FAILED_MARKERS:
+                    logger.warning("[中转] task=%s 上游失败原始响应: %s",
+                                   task_id, json_safe(data)[:500])
                     raise RuntimeError(f"[中转] 任务失败: {_extract_error_text(data)}")
             raise RuntimeError(
                 f"[中转] 轮询超时（{_POLL_TIMEOUT_SEC // 60} 分钟）task={task_id}；"
