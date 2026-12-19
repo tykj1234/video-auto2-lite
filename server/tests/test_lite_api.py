@@ -740,6 +740,20 @@ def test_dynamic_catalog_pricing_is_preferred():
     assert h3_caps_wrong[0]["resolutions"][0] in {"480p", "768p", "1088p", "1440p"}
     assert ui[0]["resolutions"] == ["720p", "1080p"]
 
+    # 中转 capabilities 把 768p 归一成 720p，与 pricing 的 768p 是同档别名，不能并成 5 档。
+    h3_caps_alias = ui_models(
+        ["m-minimax-h3-high"],
+        {
+            "m-minimax-h3-high": {
+                "pricing": {"by_resolution": {"1088p": 0.08, "1440p": 0.09, "480p": 0.06, "768p": 0.07}},
+                "capabilities": {"resolutions": ["480p", "720p", "1088p", "1440p"]},
+            }
+        },
+    )
+    assert h3_caps_alias[0]["resolutions"] == ["480p", "768p", "1088p", "1440p"]
+    from generators.newapi_generator import _clamp_resolution
+    assert _clamp_resolution("720p", ["480p", "768p", "1088p", "1440p"]) == "768p"
+
 
 def test_megaai_v1_flat_and_video_url_in_fail_reason():
     from generators.newapi_generator import _extract_video_url

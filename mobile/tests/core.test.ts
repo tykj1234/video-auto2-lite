@@ -7,7 +7,7 @@ import {
 } from '../src/core/prompt'
 import { probeAudioSeconds, probeVideoSeconds } from '../src/core/uploads'
 import { costFromPricing, pricingFor } from '../src/core/pricing'
-import { DEFAULT_MODEL, isVideoModel, specFor } from '../src/core/models'
+import { DEFAULT_MODEL, isVideoModel, specFor, uiModels } from '../src/core/models'
 import { clampResolution, sizeFor, arkBindRefs } from '../src/core/generator'
 import {
   buildSearchRequest,
@@ -145,6 +145,18 @@ check('按 Token 估算 5s = 0.8', Boolean(tokenPricing && tokenPricing.estimate
 check('默认模型可用', Boolean(DEFAULT_MODEL) && isVideoModel(DEFAULT_MODEL))
 check('Seedance 2.0 mini 走 ark_content', specFor('doubao-seedance-2-0-mini').param_style === 'ark_content', specFor('doubao-seedance-2-0-mini'))
 check('清晰度兜底 720p', clampResolution('1080p', ['720p', '480p']) === '720p')
+check('旧 720p 档位映射到 768p', clampResolution('720p', ['480p', '768p', '1088p', '1440p']) === '768p')
+const h3Model = uiModels(['m-minimax-h3-high'], {
+  'm-minimax-h3-high': {
+    pricing: { mode: 'per_second', by_resolution: { '1088p': 0.08, '1440p': 0.09, '480p': 0.06, '768p': 0.07 } },
+    capabilities: { resolutions: ['480p', '720p', '1088p', '1440p'] },
+  },
+})
+check(
+  'H3 分辨率按同档去重为 4 档',
+  JSON.stringify(h3Model[0]?.resolutions) === JSON.stringify(['480p', '768p', '1088p', '1440p']),
+  h3Model[0]?.resolutions,
+)
 check('9:16 720p 尺寸', JSON.stringify(sizeFor('9:16', '720p')) === JSON.stringify([720, 1280]))
 check('ark 引用绑定 @图片1', arkBindRefs('图片1 中的人物') === '@图片1 中的人物')
 

@@ -1,6 +1,7 @@
 // 从 server/app/generators/newapi_models.py 迁移：模型表、能力解析、前端下拉项。
 // 模型表与后端保持同一份口径，后续调整模型只改这里。
 import type { ModelInfo, ModelPricing } from '../../../client/src/shared/types'
+import { mergeResolutions, sortResolutions } from '../../../client/src/shared/modelResolution'
 
 export interface ModelSpec {
   label?: string
@@ -317,12 +318,12 @@ export function uiModels(
     const capResolutions = Array.isArray(dynamicCaps.resolutions)
       ? dynamicCaps.resolutions.map((value) => String(value).trim().toLowerCase()).filter(Boolean)
       : []
-    let resolutions = [...pricingResolutions]
-    for (const value of capResolutions) {
-      if (!resolutions.includes(value)) resolutions.push(value)
-    }
+    // pricing 优先，caps 同档别名（720p/768p 等）去重，避免 H3 出现 5 个档位。
+    let resolutions = mergeResolutions(pricingResolutions, capResolutions)
     if (resolutions.length === 0) {
-      resolutions = (spec.resolutions || ['720p']).map((value) => String(value).trim().toLowerCase()).filter(Boolean)
+      resolutions = sortResolutions(
+        (spec.resolutions || ['720p']).map((value) => String(value).trim().toLowerCase()).filter(Boolean),
+      )
     }
 
     const durationMin = toPositiveInt(dynamicCaps.duration_min)

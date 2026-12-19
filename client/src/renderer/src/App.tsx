@@ -17,6 +17,7 @@ import { matchModelQuery, normalizeModelText } from '../../shared/modelSearch'
 import { durationOptionsFor, nearestDuration } from '../../shared/modelDuration'
 import { planMaterialDrop, type MaterialKind } from '../../shared/materialDrop'
 import { parseDraft, serializeDraft, type CreateDraft, type DraftMedia } from '../../shared/draft'
+import { aliasResolution } from '../../shared/modelResolution'
 
 // 创作页草稿常驻：存在本地，重新挂载、切页或重启都不会丢。
 const CREATE_DRAFT_KEY = 'video2:create-draft:v1'
@@ -964,7 +965,9 @@ export function CreatePage({
   // 避免下拉显示 720p、实际提交的仍是旧 1080p。
   useEffect(() => {
     if (!resolutionOptions.length || resolutionOptions.includes(resolution)) return
-    setResolution(resolutionOptions[0])
+    // 旧草稿或旧缓存里的 720p 等同档别名优先映射（如 720p → 768p），避免直接掉到 480p。
+    const mapped = aliasResolution(resolution, resolutionOptions)
+    setResolution(mapped || resolutionOptions[0])
   }, [modelInfo, resolution, resolutionOptions])
 
   function applyGenerators(models: GeneratorInfo[]) {

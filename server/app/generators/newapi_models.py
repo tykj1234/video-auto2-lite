@@ -290,6 +290,47 @@ def spec_for(model_id: str) -> Dict:
     return base
 
 
+# 同档别名（与中转目录/客户端一致）：目录把 768p 归一为 720p 展示，合并时按同档去重。
+_RESOLUTION_TWINS = {
+    "720p": "768p", "768p": "720p",
+    "1080p": "1088p", "1088p": "1080p",
+    "1440p": "2k", "2k": "1440p",
+    "2160p": "4k", "4k": "2160p",
+}
+_RESOLUTION_RANK = {
+    "480p": 1, "512p": 2, "608p": 3, "720p": 4, "768p": 5,
+    "1080p": 6, "1088p": 7, "1440p": 8, "2k": 9, "2160p": 10, "4k": 11,
+}
+
+
+def _resolution_twin(value: str) -> str:
+    return _RESOLUTION_TWINS.get(str(value or "").strip().lower(), "")
+
+
+def sort_resolutions(values: List[str]) -> List[str]:
+    return sorted(values, key=lambda item: (_RESOLUTION_RANK.get(item, 99), item))
+
+
+def merge_resolutions(primary: List[str], extra: List[str]) -> List[str]:
+    """合并 pricing 与 capabilities 分辨率：pricing 优先，同档别名去重，按清晰度升序。"""
+    out: List[str] = []
+
+    def add(raw: str) -> None:
+        value = str(raw or "").strip().lower()
+        if not value or value in out:
+            return
+        twin = _resolution_twin(value)
+        if twin and twin in out:
+            return
+        out.append(value)
+
+    for item in primary or []:
+        add(item)
+    for item in extra or []:
+        add(item)
+    return sort_resolutions(out)
+
+
 def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = None) -> List[Dict]:
     """生成前端 ``models[]`` 项（与 VideoGeneratorProfile.describe() 同形）。
 
@@ -321,20 +362,13 @@ def ui_models(model_ids: List[str] = None, catalog: Optional[Dict[str, dict]] = 
             for value in (dynamic_caps.get("resolutions") or [])
             if str(value).strip()
         ]
-        resolutions = [
-            str(value).strip().lower()
-            for value in pricing_resolutions
-            if str(value).strip()
-        ]
-        for value in cap_resolutions:
-            if value not in resolutions:
-                resolutions.append(value)
+        resolutions = merge_resolutions(pricing_resolutions, cap_resolutions)
         if not resolutions:
-            resolutions = [
+            resolutions = sort_resolutions([
                 str(value).strip().lower()
                 for value in (spec.get("resolutions") or ["720p"])
                 if str(value).strip()
-            ]
+            ])
         try:
             duration_min = int(dynamic_caps.get("duration_min") or 0)
             duration_max = int(dynamic_caps.get("duration_max") or 0)

@@ -3,6 +3,7 @@
 import { httpRequest } from './http'
 import { getActiveProvider } from './providers'
 import { normalizeBaseUrl } from './relayClient'
+import { mergeResolutions, resolutionTwin } from '../../../client/src/shared/modelResolution'
 import {
   DEFAULT_MODEL,
   REF_IMAGE_CAP,
@@ -95,6 +96,8 @@ export function clampResolution(resolution: string, allowed?: string[]): string 
   const raw = String(resolution || '').trim().toLowerCase()
   const normalized = RESOLUTION_ALIASES[raw] || raw
   if (list.includes(normalized)) return normalized
+  const twin = resolutionTwin(normalized)
+  if (twin && list.includes(twin)) return twin
   return list.includes('720p') ? '720p' : list[0]
 }
 
@@ -437,13 +440,12 @@ export class MobileVideoGenerator {
     const submitPath = String(spec.submit_path || '/v2/video/generations')
 
     const priceRes = asRecord(dynamicPricing.by_resolution)
-    let allowedRes = Object.keys(priceRes).map((r) => r.trim().toLowerCase()).filter(Boolean)
     const capRes = Array.isArray(dynamicCaps.resolutions) ? dynamicCaps.resolutions : []
-    for (const value of capRes) {
-      const normalized = String(value).trim().toLowerCase()
-      if (normalized && !allowedRes.includes(normalized)) allowedRes.push(normalized)
-    }
-    if (!allowedRes.length) allowedRes = (spec.resolutions || ['720p']).map((r) => String(r).toLowerCase())
+    let allowedRes = mergeResolutions(
+      Object.keys(priceRes),
+      capRes.map((value) => String(value)),
+    )
+    if (!allowedRes.length) allowedRes = mergeResolutions(spec.resolutions || ['720p'], [])
     const resValue = clampResolution(String(params.resolution || '720p'), allowedRes)
     const [w, h] = sizeFor(String(params.aspectRatio || '9:16'), resValue, params.width, params.height)
 

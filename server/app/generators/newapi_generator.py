@@ -47,7 +47,7 @@ import httpx
 
 from interfaces.video_output import VideoOutput
 from generators.newapi_models import (
-    DEFAULT_MODEL, REF_IMAGE_CAP, is_video_model, spec_for,
+    DEFAULT_MODEL, REF_IMAGE_CAP, is_video_model, merge_resolutions, spec_for,
 )
 
 logger = logging.getLogger("newapi_generator")
@@ -105,10 +105,17 @@ _RESOLUTION_ALIASES = {
     "480": "480p", "512": "512p", "720": "720p", "768": "768p",
     "1080": "1080p", "2k": "2k", "4k": "4k",
 }
+# 同档别名：旧草稿/旧缓存里的 720p 优先映射到 768p，而不是掉到 480p。
+_RESOLUTION_TWINS = {
+    "720p": "768p", "768p": "720p",
+    "1080p": "1088p", "1088p": "1080p",
+    "1440p": "2k", "2k": "1440p",
+    "2160p": "4k", "4k": "2160p",
+}
 
 
 def _clamp_resolution(resolution, allowed=None) -> str:
-    """按模型白名单规范化分辨率；不在白名单的值降级到 720p/第一个允许档。"""
+    """按模型白名单规范化分辨率；不在白名单的值降级到同档别名/720p/第一个允许档。"""
     allowed_norm = [str(a or "").strip().lower() for a in (allowed or ["720p"])]
     if not allowed_norm:
         allowed_norm = ["720p"]
@@ -116,6 +123,9 @@ def _clamp_resolution(resolution, allowed=None) -> str:
     r = _RESOLUTION_ALIASES.get(r, r)
     if r in allowed_norm:
         return r
+    twin = _RESOLUTION_TWINS.get(r, "")
+    if twin and twin in allowed_norm:
+        return twin
     if r:
         logger.warning("[中转] 分辨率 %r 不在模型白名单 %s 内，降级", resolution, allowed_norm)
     return "720p" if "720p" in allowed_norm else allowed_norm[0]
@@ -591,13 +601,9 @@ class NewApiVideoGenerator:
             list(_dynamic_pricing.get("by_resolution") or {})
             if isinstance(_dynamic_pricing, dict) else []
         )
-        _allowed_res = [str(r).strip().lower() for r in _price_res if str(r).strip()]
-        for r in (dynamic_caps.get("resolutions") or []):
-            normalized = str(r).strip().lower()
-            if normalized and normalized not in _allowed_res:
-                _allowed_res.append(normalized)
+        _allowed_res = merge_resolutions(_price_res, dynamic_caps.get("resolutions") or [])
         if not _allowed_res:
-            _allowed_res = list(spec.get("resolutions") or ["720p"])
+            _allowed_res = merge_resolutions(spec.get("resolutions") or ["720p"], [])
         res_value = _clamp_resolution(resolution, _allowed_res)
         w, h = _size_for(aspect_ratio, res_value, fallback_w=width, fallback_h=height)
         # 时长优先按当前清晰度的分档规则，其次上游动态 min/max，最后模型规格。
