@@ -1883,7 +1883,7 @@ export function CreatePage({
                           className="secondary side-task-btn"
                           onClick={() => window.video2.app.showInFolder(downloaded[task.id])}
                         >
-                          打开文件夹
+                          {isMobileClient() ? '打开视频' : '打开文件夹'}
                         </button>
                       ) : (
                         <button
@@ -2187,7 +2187,7 @@ export function TasksPage({
       </div>
       {message && <div className="message"><MessageText text={message} /></div>}
 
-      {tasks.some((task) => task.status === 'succeeded') && (
+      {!isMobileClient() && tasks.some((task) => task.status === 'succeeded') && (
         <div className="gallery card">
           <div className="gallery-head">
             <div>
@@ -2275,7 +2275,7 @@ export function TasksPage({
                       className="secondary"
                       onClick={() => window.video2.app.showInFolder(downloaded[task.id])}
                     >
-                      打开文件夹
+                      {isMobileClient() ? '打开视频' : '打开文件夹'}
                     </button>
                   )}
                 </>

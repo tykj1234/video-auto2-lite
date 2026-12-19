@@ -75,6 +75,7 @@ import {
   syncPeerAccount,
   type PeerApi,
 } from '../core/peer'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { localAsrApi } from '../core/localTranscribe'
 import { keepAliveApi } from '../core/keepAlive'
 
@@ -165,6 +166,12 @@ const settings: Video2Api['settings'] = {
   resetAccessToken: async () => ({ token: '', restarted: false }),
 }
 
+interface FileOpenPlugin {
+  openDownloaded(options: { name: string }): Promise<void>
+}
+
+const FileOpen = registerPlugin<FileOpenPlugin>('FileOpen')
+
 const app: Video2Api['app'] = {
   pathForFile: (file) => registerPickedFile(file),
   version: async () => APP_VERSION,
@@ -174,7 +181,15 @@ const app: Video2Api['app'] = {
     window.location.reload()
     return true
   },
-  showInFolder: async () => undefined,
+  showInFolder: async (path) => {
+    if (!Capacitor.isNativePlatform()) return
+    try {
+      await FileOpen.openDownloaded({ name: String(path || '') })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      window.alert(message || '打开视频失败')
+    }
+  },
   openReleases: async () => {
     window.open('https://github.com/tykj1234/video-auto2-lite/releases', '_blank')
   },
