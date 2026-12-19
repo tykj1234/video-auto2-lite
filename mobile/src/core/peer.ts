@@ -3,7 +3,8 @@
 import { dbDelete, dbGet, dbGetAll, dbPut } from './db'
 import { httpRequest } from './http'
 import { getActiveProvider } from './providers'
-import { pricingForModel } from './catalog'
+import { modelsForBase, pricingForModel } from './catalog'
+import type { CatalogModelEntry } from './models'
 import { fetchModels, normalizeBaseUrl } from './relayClient'
 
 const DATA_WORKS_ENDPOINT = '/v1/data/douyin/account/works'
@@ -1246,14 +1247,38 @@ export interface ChatCostEstimate {
   estimated_cost: number | null
 }
 
+/**
+ * 估算用对话模型：优先从目录缓存（/v1/models 全量模型，含对话模型）里挑；
+ * 供应商 model_ids 只保存视频模型，所以缓存为空时才回退到已保存模型。
+ */
+export function pickEstimateChatModel(
+  catalog: Record<string, CatalogModelEntry>,
+  savedIds: string[] = [],
+): string {
+  const entries = Object.values(catalog || {}).filter((item) => item && item.id)
+  if (entries.length) {
+    const picked = pickChatModel(
+      entries.map((item) => ({
+        id: String(item.id || ''),
+        is_video: Boolean(item.is_video),
+        recommended: Boolean(item.recommended),
+        recommend_rank: item.recommend_rank ?? null,
+      })),
+    )
+    if (picked) return picked
+  }
+  return pickChatModel((savedIds || []).map((id) => ({ id })))
+}
+
 /** 估算 AI 校对/改写费用（按当前启用供应商的对话模型与目录 price_1k，实际以中转账单为准）。 */
 export function estimatePeerChatCost(mode: 'proofread' | 'rewrite', text: string, count = 3): ChatCostEstimate {
   const provider = getActiveProvider()
   const base = provider ? normalizeBaseUrl(provider.base_url) : ''
-  const savedIds = provider?.model_ids || []
-  const model = pickChatModel(savedIds.map((id) => ({ id }))) || ''
+  const catalog = base ? modelsForBase(base) : {}
+  const model = pickEstimateChatModel(catalog, provider?.model_ids || [])
   const pricing = model ? pricingForModel(model, base) : null
-  const rawPrice = Number(pricing?.price_1k)
+  const tokenAmount = pricing && String(pricing.mode || '') === 'token' ? Number(pricing.amount) : NaN
+  const rawPrice = Number(pricing?.price_1k ?? tokenAmount)
   const price1k = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : null
   const textTokens = estimateTokensForText(text)
   const inputTokens = textTokens + 180
@@ -1274,14 +1299,19 @@ export function estimatePeerChatCost(mode: 'proofread' | 'rewrite', text: string
   }
 }
 
+/** 金额短格式：小于 0.01 元显示 4 位小数，否则 2 位。 */
+export function formatChatCostAmount(cost: number): string {
+  const value = Number(cost || 0)
+  return value >= 0.01 ? `¥${value.toFixed(2)}` : `¥${value.toFixed(4)}`
+}
+
 /** 费用预估展示文案。 */
 export function formatChatCostEstimate(est: ChatCostEstimate): string {
   if (est.estimated_cost === null) {
     if (!est.model) return '未找到可用对话模型，请先配置中转对话模型'
     return '费用按 token 计费，实际以中转账单为准'
   }
-  const cost = est.estimated_cost
-  const costText = cost >= 0.01 ? `¥${cost.toFixed(2)}` : `¥${cost.toFixed(4)}`
+  const costText = formatChatCostAmount(est.estimated_cost)
   return `预计约 ${costText}（${est.model}，约 ${est.input_tokens + est.output_tokens} tokens，实际以中转账单为准）`
 }
 

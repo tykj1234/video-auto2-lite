@@ -5,6 +5,7 @@ import type { PeerView, SubRoute } from './routes'
 import {
   estimatePeerChatCost,
   formatChargedCents,
+  formatChatCostAmount,
   formatChatCostEstimate,
   formatCount,
   formatDuration,
@@ -1125,11 +1126,16 @@ function PeerDetail({
     onCreateWithText(value)
   }
 
-  const proofreadEstimateText = text.trim()
-    ? formatChatCostEstimate(estimatePeerChatCost('proofread', text))
+  const hasText = Boolean(text.trim())
+  const proofreadEstimate = hasText ? estimatePeerChatCost('proofread', text) : null
+  const rewriteEstimate = hasText ? estimatePeerChatCost('rewrite', text, rwCount) : null
+  const proofreadEstimateText = proofreadEstimate ? formatChatCostEstimate(proofreadEstimate) : ''
+  const rewriteEstimateText = rewriteEstimate ? formatChatCostEstimate(rewriteEstimate) : ''
+  const proofreadCostTag = proofreadEstimate && proofreadEstimate.estimated_cost !== null
+    ? `约${formatChatCostAmount(proofreadEstimate.estimated_cost)}`
     : ''
-  const rewriteEstimateText = text.trim()
-    ? formatChatCostEstimate(estimatePeerChatCost('rewrite', text, rwCount))
+  const rewriteCostTag = rewriteEstimate && rewriteEstimate.estimated_cost !== null
+    ? `约${formatChatCostAmount(rewriteEstimate.estimated_cost)}`
     : ''
 
   if (loading) {
@@ -1280,12 +1286,16 @@ function PeerDetail({
             disabled={proofreading || transcribing || !text.trim()}
           >
             <Icon name="magic" size={16} />
-            {proofreading ? 'AI 校对中…' : 'AI 校对'}
+            {proofreading ? 'AI 校对中…' : proofreadCostTag ? `AI 校对 · ${proofreadCostTag}` : 'AI 校对'}
           </button>
         </div>
-        {proofreading
-          ? <p className="p-hint">正在请求中转对话模型校对，约 5~20 秒，请稍候…</p>
-          : proofreadEstimateText && <p className="p-hint">{proofreadEstimateText}</p>}
+        {proofreading ? (
+          <p className="p-cost">正在请求中转对话模型校对，约 5~20 秒，请稍候…</p>
+        ) : proofreadEstimateText ? (
+          <p className="p-cost">{proofreadEstimateText}</p>
+        ) : (
+          <p className="p-cost muted">提取或填写文案后显示费用预估</p>
+        )}
 
         <div className="p-btn-grid">
           <button className="secondary" onClick={fillDesc} disabled={!video.desc_text}>
@@ -1313,12 +1323,16 @@ function PeerDetail({
           </select>
           <button className="primary" onClick={() => void doRewrite()} disabled={rewriting}>
             <Icon name="magic" size={16} />
-            {rewriting ? '改写中…' : 'AI 改写'}
+            {rewriting ? '改写中…' : rewriteCostTag ? `AI 改写 · ${rewriteCostTag}` : 'AI 改写'}
           </button>
         </div>
-        {rewriting
-          ? <p className="p-hint">正在请求中转模型生成改写，约 10~40 秒，请稍候…</p>
-          : rewriteEstimateText && <p className="p-hint">{rewriteEstimateText}</p>}
+        {rewriting ? (
+          <p className="p-cost">正在请求中转模型生成改写，约 10~40 秒，请稍候…</p>
+        ) : rewriteEstimateText ? (
+          <p className="p-cost">{rewriteEstimateText}</p>
+        ) : (
+          <p className="p-cost muted">提取或填写文案后显示费用预估</p>
+        )}
         {error && <div className="p-error">{error}</div>}
         {rewrites.map((rewrite) => (
           <div className="p-rw-card" key={rewrite.id}>

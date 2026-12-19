@@ -50,6 +50,7 @@ export function saveCatalogResult(
     if (!modelId) continue
     models[modelId] = {
       id: modelId,
+      is_video: Boolean(item.is_video),
       display_name: item.display_name || '',
       status: '',
       pricing: item.pricing ?? null,

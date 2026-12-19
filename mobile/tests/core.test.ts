@@ -20,8 +20,10 @@ import {
   parseRewriteResponse,
   cleanProofreadContent,
   estimateTokensForText,
+  formatChatCostAmount,
   formatChatCostEstimate,
   pickChatModel,
+  pickEstimateChatModel,
   relayDataError,
   shouldRunDailySync,
   type PeerSettings,
@@ -255,6 +257,22 @@ check(
   ]) === 'deepseek-v4.1-flash',
 )
 check('无可用对话模型返回空', pickChatModel([{ id: 'doubao-seedance-2-5', is_video: true }]) === '')
+check(
+  '费用预估：从目录缓存挑对话模型（model_ids 只有视频模型）',
+  pickEstimateChatModel(
+    {
+      'doubao-seedance-2-5': { id: 'doubao-seedance-2-5', is_video: true },
+      'deepseek-v4.1-flash': { id: 'deepseek-v4.1-flash', recommended: true },
+      'qwen-plus': { id: 'qwen-plus' },
+    },
+    ['doubao-seedance-2-5'],
+  ) === 'deepseek-v4.1-flash',
+)
+check(
+  '费用预估：目录为空时回退已保存模型',
+  pickEstimateChatModel({}, ['deepseek-v4.1-flash']) === 'deepseek-v4.1-flash',
+)
+check('费用预估金额短格式', formatChatCostAmount(0.001) === '¥0.0010' && formatChatCostAmount(0.12) === '¥0.12')
 
 check('发布时间解析', parsePublishTime('2026-12-18 12:30:00') > 0 && parsePublishTime('bad') === 0)
 check('数量格式化', formatCount(12345) === '1.2万' && formatCount(9800) === '9800')

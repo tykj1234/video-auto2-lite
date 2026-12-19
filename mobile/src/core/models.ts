@@ -17,6 +17,7 @@ export interface ModelSpec {
 
 export interface CatalogModelEntry {
   id?: string
+  is_video?: boolean
   display_name?: string
   status?: string
   pricing?: ModelPricing | null
