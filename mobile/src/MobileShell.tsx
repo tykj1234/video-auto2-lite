@@ -10,7 +10,7 @@ import {
   TasksPage,
 } from '../../client/src/renderer/src/App'
 import { parseDraft, serializeDraft, type CreateDraft } from '../../client/src/shared/draft'
-import type { VideoTask } from '../../client/src/shared/types'
+import type { UpdateStatus, VideoTask } from '../../client/src/shared/types'
 import PeerMonitor from './PeerMonitor'
 import { Icon } from './icons'
 import { HOME_SECTIONS, ME_MENU, type HomeAction } from './homeSections'
@@ -24,6 +24,13 @@ const NAV_ITEMS: Array<{ tab: Tab; label: string; icon: string }> = [
   { tab: 'tasks', label: '作品', icon: 'film' },
   { tab: 'me', label: '我的', icon: 'user' },
 ]
+
+function formatSize(bytes: number): string {
+  const n = Number(bytes || 0)
+  if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`
+  return `${n} B`
+}
 
 function emptyDraft(): CreateDraft {
   return {
@@ -44,6 +51,8 @@ export default function MobileShell() {
   const [version, setVersion] = useState('')
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | undefined>(undefined)
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
+  const [ignoredVersion, setIgnoredVersion] = useState('')
 
   // 复用桌面端创作页/任务页所需的状态（与 App.tsx 同契约）。
   const [downloaded, setDownloaded] = useState<Record<string, string>>({})
@@ -55,13 +64,21 @@ export default function MobileShell() {
   const [stats, setStats] = useState({ accounts: 0, works: 0, tasks: 0 })
 
   const sub = stack.length ? stack[stack.length - 1] : null
+  const updateVersion = updateStatus?.version || ''
+  const updateVisible = Boolean(
+    updateStatus?.available && updateVersion && updateVersion !== ignoredVersion,
+  )
 
-  // 系统返回键/侧滑返回：二级页逐级返回，Tab 页回到首页，首页再交给系统最小化。
-  const backStateRef = useRef({ stack, tab })
-  backStateRef.current = { stack, tab }
+  // 系统返回键/侧滑返回：更新弹窗先关闭，二级页逐级返回，Tab 页回到首页，首页再交给系统最小化。
+  const backStateRef = useRef({ stack, tab, updateVisible, updateVersion })
+  backStateRef.current = { stack, tab, updateVisible, updateVersion }
   useEffect(() => {
     const handler = () => {
       const current = backStateRef.current
+      if (current.updateVisible) {
+        setIgnoredVersion(current.updateVersion)
+        return true
+      }
       if (current.stack.length > 0) {
         setStack((items) => items.slice(0, -1))
         return true
@@ -93,6 +110,30 @@ export default function MobileShell() {
   useEffect(() => {
     window.video2.app.version().then(setVersion).catch(() => undefined)
   }, [])
+
+  // 监听自动更新状态：启动后自动检查并下载，有新版本时弹窗提示安装。
+  useEffect(() => {
+    let alive = true
+    window.video2.updater.status()
+      .then((next) => {
+        if (alive) setUpdateStatus(next)
+      })
+      .catch(() => undefined)
+    const off = window.video2.updater.onStatus((next) => {
+      if (alive) setUpdateStatus(next)
+    })
+    return () => {
+      alive = false
+      off?.()
+    }
+  }, [])
+
+  function dismissUpdate() {
+    if (!updateVersion) return
+    setIgnoredVersion(updateVersion)
+    if (updateStatus?.downloading) showToast('更新包在后台继续下载，可在「关于与更新」里安装')
+    else if (updateStatus?.downloaded) showToast('本次已忽略，可在「关于与更新」里安装')
+  }
 
   // 有视频生成任务进行中时开启前台保活服务，切后台/锁屏也能继续等结果。
   useEffect(() => {
@@ -393,6 +434,72 @@ export default function MobileShell() {
             </button>
           ))}
         </nav>
+      )}
+
+      {updateVisible && updateStatus && (
+        <div className="m-update-mask">
+          <div className="m-update-dialog" role="dialog" aria-modal="true" aria-label="应用更新">
+            <div className="m-update-head">
+              <span className="m-update-badge">发现新版本</span>
+              <h3>v{updateStatus.version}</h3>
+              <p>当前版本 v{version || '…'}，覆盖安装不会丢失本地数据</p>
+            </div>
+            {updateStatus.releaseNotes && (
+              <div className="m-update-notes">{updateStatus.releaseNotes}</div>
+            )}
+            {updateStatus.downloading && updateStatus.progress && (
+              <div className="m-update-progress">
+                <div className="m-update-progress-meta">
+                  <span>{updateStatus.progress.percent.toFixed(0)}%</span>
+                  <span>
+                    {formatSize(updateStatus.progress.transferred)} / {formatSize(updateStatus.progress.total)}
+                    {updateStatus.progress.bytesPerSecond > 0
+                      ? ` · ${formatSize(updateStatus.progress.bytesPerSecond)}/s`
+                      : ''}
+                  </span>
+                </div>
+                <div className="m-update-progress-bar">
+                  <span style={{ width: `${Math.max(2, updateStatus.progress.percent)}%` }} />
+                </div>
+              </div>
+            )}
+            <p className={`m-update-state${updateStatus.error ? ' is-error' : ''}`}>
+              {updateStatus.error
+                ? updateStatus.error
+                : updateStatus.installing
+                  ? '正在调起系统安装器…'
+                  : updateStatus.downloaded
+                    ? '安装包已下载完成，点击「安装更新」即可覆盖安装。'
+                    : updateStatus.downloading
+                      ? '正在自动下载更新安装包，请稍候…'
+                      : '准备下载更新安装包…'}
+            </p>
+            <div className="m-update-actions">
+              {updateStatus.downloaded ? (
+                <button
+                  className="primary"
+                  disabled={Boolean(updateStatus.installing)}
+                  onClick={() => void window.video2.updater.install()}
+                >
+                  {updateStatus.installing ? '正在安装…' : '安装更新'}
+                </button>
+              ) : updateStatus.downloading ? (
+                <button className="primary is-busy" disabled>
+                  下载中{updateStatus.progress ? ` ${updateStatus.progress.percent.toFixed(0)}%` : '…'}
+                </button>
+              ) : (
+                <button className="primary" onClick={() => void window.video2.updater.download()}>
+                  {updateStatus.error ? '重试下载' : '立即更新'}
+                </button>
+              )}
+              {!updateStatus.installing && (
+                <button className="secondary" onClick={dismissUpdate}>
+                  本次忽略
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {toast && <div className="m-toast">{toast}</div>}

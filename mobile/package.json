@@ -1,6 +1,6 @@
 {
   "name": "video-auto2-mobile",
-  "version": "0.1.85",
+  "version": "0.1.86",
   "private": true,
   "description": "卧龙AI 安卓客户端（Capacitor + React，复用 client 渲染层）",
   "scripts": {
