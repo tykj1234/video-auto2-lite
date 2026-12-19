@@ -1149,6 +1149,7 @@ export function CreatePage({
 
   async function downloadSideTask(taskId: string) {
     setSideDownloading(taskId)
+    setMessage(isMobileClient() ? '正在准备视频，请稍候…' : '正在下载视频…')
     try {
       const path = await window.video2.api.downloadTask(taskId)
       onDownloaded(taskId, path)
@@ -2046,6 +2047,7 @@ export function TasksPage({
   const [preview, setPreview] = useState<{ taskId: string; url: string } | null>(null)
   const [detailTask, setDetailTask] = useState<VideoTask | null>(null)
   const [recovering, setRecovering] = useState('')
+  const [downloading, setDownloading] = useState('')
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [thumbsBusy, setThumbsBusy] = useState(false)
 
@@ -2081,12 +2083,17 @@ export function TasksPage({
   }, [active])
 
   async function download(taskId: string) {
+    if (downloading === taskId) return
+    setDownloading(taskId)
+    setMessage(isMobileClient() ? '正在准备视频，请稍候…' : '正在下载视频…')
     try {
       const path = await window.video2.api.downloadTask(taskId)
       onDownloaded(taskId, path)
       setMessage(`已下载：${path}`)
     } catch (error) {
       setMessage(errorText(error))
+    } finally {
+      setDownloading('')
     }
   }
 
@@ -2260,7 +2267,13 @@ export function TasksPage({
                   <button className="secondary" onClick={() => showPreview(task.id)} disabled={previewing === task.id}>
                     {previewing === task.id ? '加载中…' : '预览'}
                   </button>
-                  <button className="primary" onClick={() => download(task.id)}>下载视频</button>
+                  <button
+                    className={`primary${downloading === task.id ? ' is-busy' : ''}`}
+                    onClick={() => download(task.id)}
+                    disabled={downloading === task.id}
+                  >
+                    {downloading === task.id ? '下载中…' : '下载视频'}
+                  </button>
                   {task.video_url && !videoUrlExpired(task.video_url) && (
                     <button
                       className="secondary"

@@ -301,7 +301,10 @@ textarea { resize: vertical; line-height: 1.7; }
   opacity: 1;
   cursor: progress;
 }
-.submit.is-busy:disabled {
+.submit.is-busy:disabled,
+.primary.is-busy:disabled {
+  opacity: 1;
+  cursor: progress;
   animation: submit-pulse 1s ease-in-out infinite;
 }
 .submit.is-cooldown:disabled {
