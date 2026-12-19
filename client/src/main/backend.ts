@@ -13,6 +13,7 @@ const execFileAsync = promisify(execFile)
 
 export class BackendManager {
   private child: ChildProcess | null = null
+  private expectedExit = new WeakSet<ChildProcess>()
 
   constructor(private readonly settings: SettingsStore) {}
 
@@ -150,7 +151,7 @@ export class BackendManager {
     mkdirSync(dataDir, { recursive: true })
     clientLog.info('backend', `starting ${exe} data=${dataDir}`)
 
-    this.child = spawn(exe, [], {
+    const child = spawn(exe, [], {
       cwd: join(process.resourcesPath, 'server'),
       windowsHide: true,
       env: {
@@ -165,18 +166,26 @@ export class BackendManager {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+    this.child = child
 
-    this.child.stdout?.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       clientLog.info('backend', chunk.toString().trimEnd())
     })
-    this.child.stderr?.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       clientLog.warn('backend', chunk.toString().trimEnd())
     })
-    this.child.on('exit', (code, signal) => {
-      clientLog.warn('backend', `exited code=${code} signal=${signal}`)
-      this.child = null
+    child.on('exit', (code, signal) => {
+      // 主动 stop() 触发的退出记 INFO；其余（崩溃/被系统或外部强杀）记 WARN。
+      const expected = this.expectedExit.has(child)
+      this.expectedExit.delete(child)
+      if (expected) {
+        clientLog.info('backend', `exited code=${code} signal=${signal}`)
+      } else {
+        clientLog.warn('backend', `exited code=${code} signal=${signal}`)
+      }
+      if (this.child === child) this.child = null
     })
-    this.child.on('error', (error) => {
+    child.on('error', (error) => {
       clientLog.error('backend', error, 'spawn failed')
     })
 
@@ -215,6 +224,7 @@ export class BackendManager {
   stop(): void {
     if (!this.child) return
     clientLog.info('backend', 'stopping')
+    this.expectedExit.add(this.child)
     try {
       this.child.kill()
     } catch (error) {
