@@ -169,6 +169,50 @@ def test_relay_model_sync_filters_video_models(monkeypatch):
         assert values == ["doubao-seedance-2-0-mini"]
 
 
+def test_refresh_models_forces_catalog_update(monkeypatch):
+    import relay_client
+    from relay_config import save_runtime_relay_config
+
+    save_runtime_relay_config(
+        base_url="https://relay.example",
+        api_key="test-relay-key",
+        model_ids=["doubao-seedance-2-0-mini"],
+        ref_mode="multi",
+    )
+
+    async def fake_fetch(base_url, api_key):
+        return {
+            "ok": True,
+            "base_url": base_url,
+            "latency_ms": 8,
+            "model_count": 1,
+            "video_model_count": 1,
+            "models": [
+                {
+                    "id": "doubao-seedance-2-0-mini",
+                    "owned_by": "api-relay",
+                    "is_video": True,
+                    "pricing": {
+                        "mode": "per_request",
+                        "currency": "CNY",
+                        "unit": "次",
+                        "amount": 9,
+                        "label": "¥9.00/次",
+                    },
+                }
+            ],
+            "video_models": [],
+        }
+
+    monkeypatch.setattr(relay_client, "fetch_models", fake_fetch)
+    with TestClient(app) as client:
+        response = client.post("/api/v1/models/refresh", headers=HEADERS)
+        assert response.status_code == 200, response.text
+        models = response.json()["models"][0]["models"]
+        assert models[0]["value"] == "doubao-seedance-2-0-mini"
+        assert models[0]["pricing"]["label"] == "¥9.00/次"
+
+
 def test_relay_auth_error_messages_are_actionable():
     assert "待平台审核" in _auth_error_message(403, "key_pending", "pending approval")
     assert "IP 白名单" in _auth_error_message(403, "ip_not_allowed", "")
@@ -811,3 +855,45 @@ def test_seedance25_audio_standalone_and_ref_video_limits(monkeypatch):
     assert relay_ref_audio_cap("m-T3-seedance-2.5") == 10
     assert relay_ref_audio_cap("doubao-seedance-2-0-mini-jy") == 0
     assert relay_ref_audio_cap("unknown-model") == 0
+
+
+def test_ref_image_cap_follows_dynamic_capabilities(monkeypatch):
+    """上游动态 ref_image_cap（如 2.5 模型 30 张）优先，缺失才回退本地静态表。"""
+    import model_catalog
+    from storage.database import create_reference
+
+    catalog = {
+        "m-T3-seedance-2.5": {"capabilities": {"ref_image_cap": 30}},
+        "yx-seedance2.5-jw": {"capabilities": {"ref_image_cap": 30}},
+        "doubao-seedance-2-0-mini": {"capabilities": {}},
+    }
+    monkeypatch.setattr(model_catalog, "models_for_active", lambda: catalog)
+
+    assert model_catalog.ref_image_cap_for_active("m-T3-seedance-2.5") == 30
+    assert model_catalog.ref_image_cap_for_active("yx-seedance2.5-jw") == 30
+    # 上游未给动态值时回退本地静态表
+    assert model_catalog.ref_image_cap_for_active("doubao-seedance-2-0-mini") == 9
+    assert model_catalog.ref_image_cap_for_active("yx-other-model") == 10
+
+    monkeypatch.setattr(NewApiVideoGenerator, "generate_single_video", _fake_generate)
+    ref_ids = [
+        create_reference(f"ref{i}.png", f"/tmp/ref{i}.png", "image/png", 10)
+        for i in range(10)
+    ]
+    payload = {
+        "prompt": "图片1到图片10依次出现",
+        "model": "m-T3-seedance-2.5",
+        "duration": 5,
+        "aspect_ratio": "9:16",
+        "resolution": "720p",
+        "reference_ids": ref_ids,
+    }
+    with TestClient(app) as client:
+        accepted = client.post("/api/v1/video-tasks", headers=HEADERS, json=payload)
+        assert accepted.status_code == 202, accepted.text
+
+        # 无动态能力时仍按静态 9 张拦截
+        monkeypatch.setattr(model_catalog, "models_for_active", lambda: {})
+        rejected = client.post("/api/v1/video-tasks", headers=HEADERS, json=payload)
+        assert rejected.status_code == 400
+        assert "最多支持 9 张" in rejected.json()["detail"]

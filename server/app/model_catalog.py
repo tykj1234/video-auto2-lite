@@ -267,6 +267,26 @@ def prompt_max_chars_for_active(model_id: str) -> int:
     return value if value > 0 else DEFAULT_PROMPT_MAX_CHARS
 
 
+def ref_image_cap_for_active(model_id: str, fallback: int = 0) -> int:
+    """按上游 capabilities.ref_image_cap 返回参考图上限，缺失回退本地 spec。
+
+    与 ui_models 展示同口径：上游动态值（如 Seedance 2.5 的 30 张）优先，
+    否则前端显示 30 张而后端按静态 9 张拦截/截断。
+    """
+    entry = models_for_active().get(str(model_id or "").strip()) or {}
+    caps = entry.get("capabilities") if isinstance(entry.get("capabilities"), dict) else {}
+    try:
+        value = int(caps.get("ref_image_cap") or 0)
+    except (TypeError, ValueError):
+        value = 0
+    if value > 0:
+        return value
+    if fallback > 0:
+        return fallback
+    from generators.newapi_models import REF_IMAGE_CAP, spec_for
+    return int(spec_for(model_id).get("ref_image_cap") or REF_IMAGE_CAP)
+
+
 def catalog_for_active() -> dict:
     from relay_config import get_api_key, get_base_url
     entry = _entry(get_base_url(), get_api_key())

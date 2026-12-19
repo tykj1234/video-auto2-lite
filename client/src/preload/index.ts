@@ -40,6 +40,7 @@ const video2 = {
   api: {
     health: () => ipcRenderer.invoke('api:health'),
     models: () => ipcRenderer.invoke('api:models'),
+    refreshModels: () => ipcRenderer.invoke('api:refreshModels'),
     relaySettings: () => ipcRenderer.invoke('api:relaySettings') as Promise<RelaySettings>,
     workerSettings: () => ipcRenderer.invoke('api:workerSettings') as Promise<WorkerSettings>,
     saveWorkerSettings: (concurrency: number) =>

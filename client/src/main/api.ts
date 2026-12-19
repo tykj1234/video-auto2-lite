@@ -128,6 +128,12 @@ export class LiteApi {
     return this.request<{ models: GeneratorInfo[] }>('/api/v1/models')
   }
 
+  refreshModels() {
+    return this.request<{ models: GeneratorInfo[] }>('/api/v1/models/refresh', {
+      method: 'POST',
+    })
+  }
+
   relaySettings() {
     return this.request<RelaySettings>('/api/v1/settings/relay')
   }

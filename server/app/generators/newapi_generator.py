@@ -494,9 +494,11 @@ class NewApiVideoGenerator:
         ref_mode = _ref_mode()
         # 剪映渠道（-jy）：上游只接受公网 http(s) 图片地址，本地图先走 upload-url。
         _is_jy = str(model_id or "").endswith("-jy")
-        # 上限按模型；只有显式 single 才强制回到 1 张。
+        # 上限按模型：上游动态能力优先（与前端展示同口径），缺失回退本地 spec；
+        # 只有显式 single 才强制回到 1 张。
+        from model_catalog import ref_image_cap_for_active
         cap = (REF_IMAGE_CAP if ref_mode == "single"
-               else int(spec.get("ref_image_cap") or REF_IMAGE_CAP))
+               else ref_image_cap_for_active(model_id, int(spec.get("ref_image_cap") or REF_IMAGE_CAP)))
         if len(refs) > cap:
             logger.warning("[中转] 参考图 %d 张超过模型 %s 上限 %d，只保留前 %d 张",
                            len(refs), model_id, cap, cap)

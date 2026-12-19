@@ -751,6 +751,9 @@ function CreatePage({
   const [providers, setProviders] = useState<ProviderProfile[]>([])
   const [activeProviderId, setActiveProviderId] = useState('')
   const [busy, setBusy] = useState(false)
+  const [modelRefreshing, setModelRefreshing] = useState(false)
+  const modelRefreshingRef = useRef(false)
+  const startupRefreshDone = useRef(false)
   const [message, setMessage] = useState('')
   // 提示词放大编辑弹层：草稿确认后才写回创作页。
   const [expandedPrompt, setExpandedPrompt] = useState(false)
@@ -845,24 +848,44 @@ function CreatePage({
     setResolution(resolutionOptions[0])
   }, [modelInfo, resolution, resolutionOptions])
 
+  function applyGenerators(models: GeneratorInfo[]) {
+    setGenerators(models)
+    const first = models[0]
+    const available = new Set(
+      models.flatMap((item: GeneratorInfo) => item.models.map((entry) => entry.value)),
+    )
+    setGeneratorKind(first?.kind || 'newapi')
+    // 已有草稿时保留用户选的模型：仅当它不在新列表里才回落到默认，避免提交失效模型。
+    setModel((current) => (current && available.has(current) ? current : first?.models[0]?.value || ''))
+    if (!restoredDraft) {
+      setDuration(first?.models[0]?.durations?.[0] || first?.duration_steps?.[0] || 5)
+      setAspectRatio(first?.aspect_ratios?.[0] || '9:16')
+      setResolution(first?.models[0]?.resolutions?.[0] || first?.resolutions?.[0] || '720p')
+    }
+  }
+
   async function loadGenerators() {
     try {
       const result = await window.video2.api.models()
-      setGenerators(result.models)
-      const first = result.models[0]
-      const available = new Set(
-        result.models.flatMap((item: GeneratorInfo) => item.models.map((entry) => entry.value)),
-      )
-      setGeneratorKind(first?.kind || 'newapi')
-      // 已有草稿时保留用户选的模型：仅当它不在新列表里才回落到默认，避免提交失效模型。
-      setModel((current) => (current && available.has(current) ? current : first?.models[0]?.value || ''))
-      if (!restoredDraft) {
-        setDuration(first?.models[0]?.durations?.[0] || first?.duration_steps?.[0] || 5)
-        setAspectRatio(first?.aspect_ratios?.[0] || '9:16')
-        setResolution(first?.models[0]?.resolutions?.[0] || first?.resolutions?.[0] || '720p')
-      }
+      applyGenerators(result.models)
     } catch (error) {
       setMessage(errorText(error))
+    }
+  }
+
+  async function refreshModelInfo(silent = false) {
+    if (modelRefreshingRef.current) return
+    modelRefreshingRef.current = true
+    setModelRefreshing(true)
+    try {
+      const result = await window.video2.api.refreshModels()
+      applyGenerators(result.models)
+      if (!silent) setMessage('模型信息已更新')
+    } catch (error) {
+      if (!silent) setMessage(errorText(error))
+    } finally {
+      modelRefreshingRef.current = false
+      setModelRefreshing(false)
     }
   }
 
@@ -905,6 +928,13 @@ function CreatePage({
       })
       .catch((error) => setMessage(errorText(error)))
   }, [modelsVersion])
+
+  // 启动时后台强制刷新一次模型价格/能力，成功后静默更新下拉，不打扰正常使用。
+  useEffect(() => {
+    if (startupRefreshDone.current) return
+    startupRefreshDone.current = true
+    void refreshModelInfo(true)
+  }, [])
 
   useEffect(() => {
     if (!removeHint) return
@@ -1373,6 +1403,15 @@ function CreatePage({
             <div className="field-head">
               <span>模型</span>
               <div className="billing-filter">
+                <button
+                  type="button"
+                  className="model-refresh"
+                  onClick={() => void refreshModelInfo()}
+                  disabled={modelRefreshing}
+                  title="从上游重新获取模型价格、能力、清晰度与时长"
+                >
+                  {modelRefreshing ? '更新中…' : '更新模型信息'}
+                </button>
                 {([
                   ['all', '全部'],
                   ['per_request', '按次'],

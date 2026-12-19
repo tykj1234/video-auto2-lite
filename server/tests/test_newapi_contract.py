@@ -421,3 +421,69 @@ def test_spec_for_routes_yx_and_m_channels_to_flat_endpoint():
     assert normal["param_style"] == "ark_content"
     # 内置模型不带 submit_path，提交时默认回落 /v2（见 newapi_generator）
     assert (normal.get("submit_path") or "/v2/video/generations") == "/v2/video/generations"
+
+
+def test_dynamic_ref_image_cap_not_truncated(monkeypatch, tmp_path):
+    """上游给 30 张参考图时，生成阶段不能再按本地静态 9 张截断。"""
+    import model_catalog
+
+    captured = {}
+    _install_mocks(
+        monkeypatch,
+        _upload_handler(captured, "/v1/video/generations", "task-ref30"),
+        tmp_path,
+    )
+    monkeypatch.setattr(
+        model_catalog, "models_for_active",
+        lambda: {"m-T3-seedance-2.5": {"capabilities": {"ref_image_cap": 30}}},
+    )
+    images = []
+    for i in range(12):
+        path = tmp_path / f"ref{i}.png"
+        path.write_bytes(b"fake-image")
+        images.append(str(path))
+
+    asyncio.run(
+        NewApiVideoGenerator().generate_single_video(
+            prompt="图片1到图片12依次出现",
+            reference_image_paths=images,
+            duration_sec=5,
+            aspect_ratio="9:16",
+            resolution="720p",
+            model="m-T3-seedance-2.5",
+        )
+    )
+    assert len(captured["payload"]["reference_images"]) == 12
+
+
+def test_profile_ref_cap_and_build_request_follow_dynamic_cap(monkeypatch, tmp_path):
+    """Profile 层的 ref_cap_for / build_request 与前端展示同口径，不截断 30 张模型。"""
+    import model_catalog
+    from generators import relay_upload
+    from generators.profiles.newapi_profile import NewApiProfile
+
+    monkeypatch.setattr(
+        model_catalog, "models_for_active",
+        lambda: {"m-T3-seedance-2.5": {"capabilities": {"ref_image_cap": 30}}},
+    )
+    monkeypatch.setattr(
+        relay_upload, "upload_image",
+        lambda path: f"https://files.example/{Path(path).name}",
+    )
+    profile = NewApiProfile()
+    assert profile.ref_cap_for("m-T3-seedance-2.5") == 30
+    images = []
+    for i in range(12):
+        path = tmp_path / f"img{i}.png"
+        path.write_bytes(b"fake-image")
+        images.append(str(path))
+
+    body = profile.build_request(
+        prompt="图片1到图片12依次出现",
+        duration=5,
+        aspect="9:16",
+        resolution="720p",
+        refs={"image": images},
+        model="m-T3-seedance-2.5",
+    )
+    assert len(body["content"]) == 12

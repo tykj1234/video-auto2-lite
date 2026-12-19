@@ -63,20 +63,16 @@ class NewApiProfile(Seedance2Profile):
         return ui_models(get_model_ids(), models_for_active())
 
     def ref_cap_for(self, model: str = "") -> int:
-        """按模型取参考图上限；模型不在当前下拉（model_ids 覆盖）时用内置表兜底。
+        """按模型取参考图上限：上游动态能力优先，缺失回退内置表。
 
-        `models` 可能只包含用户同步的 6 个模型，而调用方仍可能按内置模型 id
-        询问上限（例如测试/旧任务续跑），不能因此错误回落到 1 张。
+        与前端展示（ui_models）同口径，避免上游标 30 张、后端按静态 9 张截断。
         """
-        m = (model or "").strip()
-        for item in self.models:
-            if str(item.get("value", "")).strip() == m:
-                cap = item.get("ref_image_cap")
-                if cap:
-                    return int(cap)
         from generators.newapi_models import REF_IMAGE_CAP, spec_for
+        from model_catalog import ref_image_cap_for_active
+
+        m = (model or "").strip()
         spec = spec_for(m)
-        return int(spec.get("ref_image_cap") or REF_IMAGE_CAP)
+        return ref_image_cap_for_active(m, int(spec.get("ref_image_cap") or REF_IMAGE_CAP))
 
     def model_supports_ref_video(self, model: str = "") -> bool:
         """参考视频按中转动态能力判断（capabilities.ref_video_cap > 0）。
@@ -167,7 +163,8 @@ class NewApiProfile(Seedance2Profile):
             # Kling 1080p 会被降级）。
             "resolution": _res,
         }
-        cap = int(_spec.get("ref_image_cap") or REF_IMAGE_CAP)
+        from model_catalog import ref_image_cap_for_active
+        cap = ref_image_cap_for_active(model_id, int(_spec.get("ref_image_cap") or REF_IMAGE_CAP))
         try:
             from generators.newapi_generator import _ref_mode
             if _ref_mode() == "single":

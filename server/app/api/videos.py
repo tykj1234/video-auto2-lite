@@ -55,7 +55,11 @@ def _validate_references(reference_ids: list[str], cap: int) -> None:
 
 def _validate_submit_body(body: CreateVideoTaskRequest) -> dict:
     spec = spec_for(body.model)
-    from model_catalog import prompt_max_chars_for_active, resolution_duration_options
+    from model_catalog import (
+        prompt_max_chars_for_active,
+        ref_image_cap_for_active,
+        resolution_duration_options,
+    )
     # 提示词上限按模型能力走（网关 prompt_max_chars），缺字段按 30000。
     prompt_cap = prompt_max_chars_for_active(body.model)
     if len(body.prompt) > prompt_cap:
@@ -78,7 +82,10 @@ def _validate_submit_body(body: CreateVideoTaskRequest) -> dict:
                 f"当前清晰度可选时长：{supported} 秒"
             ),
         )
-    _validate_references(body.reference_ids, int(spec.get("ref_image_cap") or 1))
+    _validate_references(
+        body.reference_ids,
+        ref_image_cap_for_active(body.model, int(spec.get("ref_image_cap") or 1)),
+    )
 
     capabilities = get_capabilities()
     if body.reference_video_ids:

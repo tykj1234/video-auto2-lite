@@ -166,6 +166,7 @@ button { cursor: pointer; }
 .model-presets button.active {
   background: #1d2c46; border-color: #3b5b8a; color: #cfe0ff; font-weight: 600;
 }
+.billing-filter button:disabled { opacity: 0.55; cursor: default; }
 .prompt-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .prompt-count { flex: 0 0 auto; color: #7f8aa3; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .prompt-count.over { color: #ff8f8f; font-weight: 600; }
