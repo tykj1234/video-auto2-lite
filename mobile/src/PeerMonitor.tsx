@@ -8,10 +8,12 @@ import {
   formatChatCostAmount,
   formatChatCostEstimate,
   formatChatUsage,
+  formatChatUsageLine,
   formatCount,
   formatDuration,
   formatPublishTime,
   toInt,
+  type ChatUsage,
   type PeerAccount,
   type PeerAccountStatus,
   type PeerResolveResult,
@@ -909,6 +911,8 @@ function PeerDetail({
   const [saving, setSaving] = useState(false)
   const [proofreading, setProofreading] = useState(false)
   const [rewriting, setRewriting] = useState(false)
+  const [proofreadActual, setProofreadActual] = useState<{ text: string; usage: ChatUsage | null; cost: number | null; model: string } | null>(null)
+  const [rewriteActual, setRewriteActual] = useState<{ source: string; usage: ChatUsage | null; cost: number | null; model: string } | null>(null)
   const [rwCount, setRwCount] = useState(3)
   const [error, setError] = useState('')
   const [model, setModel] = useState<LocalModelStatus | null>(null)
@@ -1076,6 +1080,7 @@ function PeerDetail({
       } catch {
         // 自动保存失败不影响展示，用户可手动点保存。
       }
+      setProofreadActual({ text: corrected, usage: result.usage, cost: result.cost, model: result.model })
       const usageText = formatChatUsage(result.usage, result.cost)
       onToast(`AI 校对完成（${result.model}${usageText ? `，${usageText}` : ''}），已自动保存`)
     } catch (err) {
@@ -1094,12 +1099,14 @@ function PeerDetail({
     }
     setRewriting(true)
     setError('')
+    const sourceText = text
     try {
       // 先把当前文案落库，避免改写基于旧文案。
       if (text.trim() !== (transcript?.corrected_text || '')) {
         await window.video2.peer.saveTranscript(awemeId, text.trim())
       }
       const result = await withKeepAlive('peer-rewrite', '正在 AI 改写文案…', () => window.video2.peer.rewrite(awemeId, { count: rwCount }))
+      setRewriteActual({ source: sourceText, usage: result.usage, cost: result.cost, model: result.model })
       const usageText = formatChatUsage(result.usage, result.cost)
       onToast(`改写完成：${result.items.length} 条（${result.model}${usageText ? `，${usageText}` : ''}）`)
       await load(true)
@@ -1139,6 +1146,12 @@ function PeerDetail({
     : ''
   const rewriteCostTag = rewriteEstimate && rewriteEstimate.estimated_cost !== null
     ? `约${formatChatCostAmount(rewriteEstimate.estimated_cost)}`
+    : ''
+  const proofreadActualLine = proofreadActual && proofreadActual.text === text
+    ? formatChatUsageLine(proofreadActual.usage, proofreadActual.cost, proofreadActual.model)
+    : ''
+  const rewriteActualLine = rewriteActual && rewriteActual.source === text
+    ? formatChatUsageLine(rewriteActual.usage, rewriteActual.cost, rewriteActual.model)
     : ''
 
   if (loading) {
@@ -1294,6 +1307,8 @@ function PeerDetail({
         </div>
         {proofreading ? (
           <p className="p-cost">正在请求供应商对话模型校对，约 5~20 秒，请稍候…</p>
+        ) : proofreadActualLine ? (
+          <p className="p-cost actual">{proofreadActualLine}</p>
         ) : proofreadEstimateText ? (
           <p className="p-cost">{proofreadEstimateText}</p>
         ) : (
@@ -1331,6 +1346,8 @@ function PeerDetail({
         </div>
         {rewriting ? (
           <p className="p-cost">正在请求供应商模型生成改写，约 10~40 秒，请稍候…</p>
+        ) : rewriteActualLine ? (
+          <p className="p-cost actual">{rewriteActualLine}</p>
         ) : rewriteEstimateText ? (
           <p className="p-cost">{rewriteEstimateText}</p>
         ) : (

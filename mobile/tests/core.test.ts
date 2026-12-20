@@ -25,6 +25,7 @@ import {
   formatChatCostAmount,
   formatChatCostEstimate,
   formatChatUsage,
+  formatChatUsageLine,
   pickChatModel,
   pickEstimateChatModel,
   relayDataError,
@@ -287,6 +288,14 @@ check(
     && formatChatUsage(actualUsage, 0.0004).includes('389 tokens')
     && formatChatUsage(actualUsage, 0.0004).includes('供应商账单'),
   actualUsage,
+)
+check(
+  '动态说明显示本次实际 tokens 与金额',
+  formatChatUsageLine(actualUsage, 0.0004, 'deepseek-v4.1-flash').includes('本次实际：389 tokens')
+    && formatChatUsageLine(actualUsage, 0.0004, 'deepseek-v4.1-flash').includes('¥0.0004')
+    && formatChatUsageLine(actualUsage, 0.0004, 'deepseek-v4.1-flash').includes('供应商账单')
+    && formatChatUsageLine(null, null, '') === '',
+  formatChatUsageLine(actualUsage, 0.0004, 'deepseek-v4.1-flash'),
 )
 
 check('发布时间解析', parsePublishTime('2026-12-18 12:30:00') > 0 && parsePublishTime('bad') === 0)

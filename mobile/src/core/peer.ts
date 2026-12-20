@@ -1360,6 +1360,14 @@ export function formatChatUsage(usage: ChatUsage | null, cost: number | null): s
   return `本次 ${usage.total_tokens} tokens${costText}，以供应商账单为准`
 }
 
+/** 按钮下方动态说明：展示上游返回的本次实际 tokens 与金额。 */
+export function formatChatUsageLine(usage: ChatUsage | null, cost: number | null, model = ''): string {
+  if (!usage) return ''
+  const costText = cost === null ? '' : `，约 ${formatChatCostAmount(cost)}`
+  const modelText = model ? `，${model}` : ''
+  return `本次实际：${usage.total_tokens} tokens${costText}${modelText}，以供应商账单为准`
+}
+
 /** 金额短格式：小于 0.01 元显示 4 位小数，否则 2 位。 */
 export function formatChatCostAmount(cost: number): string {
   const value = Number(cost || 0)
