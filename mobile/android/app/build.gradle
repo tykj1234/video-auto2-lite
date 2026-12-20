@@ -8,8 +8,8 @@ android {
         applicationId "com.videoauto2.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 21
-        versionName "0.1.89"
+        versionCode 22
+        versionName "0.1.90"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // 本机语音模型只支持 64 位 ARM，只保留 arm64-v8a，避免 APK 塞入多套原生库。
         ndk {

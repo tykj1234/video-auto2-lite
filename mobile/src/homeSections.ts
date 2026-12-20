@@ -96,6 +96,15 @@ export const HOME_SECTIONS: HomeSection[] = [
         action: { type: 'sub', route: { name: 'peer', view: 'search' } },
       },
       {
+        id: 'peer-rewrite',
+        label: '爆款改写',
+        desc: '粘贴抖音链接，提取文案校对改写',
+        icon: 'magic',
+        badge: 'NEW',
+        tint: 'amber',
+        action: { type: 'sub', route: { name: 'peer', view: 'rewrite' } },
+      },
+      {
         id: 'peer-accounts',
         label: '监控账号',
         desc: '同步作品、管理已监控账号',
@@ -186,6 +195,13 @@ export const ME_MENU: MeMenuGroup[] = [
         desc: '按关键词搜抖音热门作品',
         icon: 'search',
         action: { type: 'sub', route: { name: 'peer', view: 'search' } },
+      },
+      {
+        id: 'peer-rewrite',
+        label: '爆款改写',
+        desc: '粘贴抖音链接，提取文案校对改写',
+        icon: 'magic',
+        action: { type: 'sub', route: { name: 'peer', view: 'rewrite' } },
       },
       {
         id: 'peer-accounts',

@@ -1774,6 +1774,550 @@ function PeerSearch({
   )
 }
 
+// ---------- 爆款改写（粘贴抖音链接 → 解析 → 本机提取文案 → AI 校对 → AI 改写） ----------
+
+function PeerRewritePage({
+  onBack,
+  onCreateWithText,
+  onToast,
+}: {
+  onBack: () => void
+  onCreateWithText: (text: string) => void
+  onToast: (message: string) => void
+}) {
+  const [input, setInput] = useState('')
+  const [resolving, setResolving] = useState(false)
+  const [work, setWork] = useState<PeerWork | null>(null)
+  const [transcript, setTranscript] = useState<PeerTranscript | null>(null)
+  const [rewrites, setRewrites] = useState<PeerRewrite[]>([])
+  const [text, setText] = useState('')
+  const [loadingDetail, setLoadingDetail] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [proofreading, setProofreading] = useState(false)
+  const [rewriting, setRewriting] = useState(false)
+  const [proofreadActual, setProofreadActual] = useState<{ text: string; usage: ChatUsage | null; cost: number | null; model: string } | null>(null)
+  const [rewriteActual, setRewriteActual] = useState<{ source: string; usage: ChatUsage | null; cost: number | null; model: string } | null>(null)
+  const [rwCount, setRwCount] = useState(3)
+  const [error, setError] = useState('')
+  const [model, setModel] = useState<LocalModelStatus | null>(null)
+  const [modelProgress, setModelProgress] = useState<LocalProgress | null>(null)
+  const [downloadingModel, setDownloadingModel] = useState(false)
+  const [transcribing, setTranscribing] = useState(false)
+  const [transcribeProgress, setTranscribeProgress] = useState<LocalProgress | null>(null)
+  const [localError, setLocalError] = useState('')
+
+  const awemeId = work?.aweme_id || ''
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        setModel(await window.video2.localAsr.status())
+      } catch {
+        // 读取本机模型状态失败时按未安装处理。
+      }
+    })()
+  }, [])
+
+  async function pasteFromClipboard() {
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const value = await navigator.clipboard.readText()
+        if (value && value.trim()) {
+          setInput(value.trim())
+          onToast('已粘贴剪贴板内容')
+          return
+        }
+        onToast('剪贴板为空，请先在抖音复制分享链接')
+        return
+      }
+    } catch {
+      // 无剪贴板权限时提示手动粘贴。
+    }
+    onToast('无法读取剪贴板，请长按输入框手动粘贴')
+  }
+
+  async function parseLink() {
+    const link = input.trim()
+    if (!link) {
+      setError('请先粘贴抖音视频分享链接')
+      return
+    }
+    setResolving(true)
+    setError('')
+    try {
+      const result = await window.video2.peer.resolve(link)
+      const resolvedId = String(result.work?.aweme_id || result.source_video_id || '').trim()
+      if (result.kind !== 'video' || !resolvedId) {
+        setError('请粘贴抖音视频分享链接/分享口令（账号或主页链接无法改写）')
+        return
+      }
+      const fallback: PeerWork = {
+        aweme_id: resolvedId,
+        account_id: '',
+        account_nickname: result.card.nickname || '',
+        desc_text: '',
+        cover_url: '',
+        video_url: `https://www.douyin.com/video/${resolvedId}`,
+        duration_ms: 0,
+        create_time: 0,
+        digg_count: 0,
+        comment_count: 0,
+        collect_count: 0,
+        share_count: 0,
+        is_image: false,
+        is_new: false,
+        transcript_status: 'none',
+        synced_at: '',
+      }
+      const imported = await window.video2.peer.importWork(result.work || fallback)
+      setWork(imported)
+      setRewrites([])
+      setProofreadActual(null)
+      setRewriteActual(null)
+      setLocalError('')
+      setLoadingDetail(true)
+      try {
+        const detail = await window.video2.peer.detail(imported.aweme_id)
+        setTranscript(detail.transcript)
+        setRewrites(detail.rewrites)
+        setText(detail.transcript?.corrected_text || detail.video.desc_text || '')
+      } finally {
+        setLoadingDetail(false)
+      }
+      onToast(result.work?.desc_text ? '解析成功，可开始提取文案' : '解析成功')
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setResolving(false)
+    }
+  }
+
+  async function downloadModel() {
+    if (downloadingModel) return
+    setDownloadingModel(true)
+    setLocalError('')
+    setModelProgress(null)
+    try {
+      const status = await window.video2.localAsr.downloadModel(undefined, (next) => setModelProgress(next))
+      setModel(status)
+      onToast('离线语音包已就绪，可开始本机提取文案')
+    } catch (err) {
+      const hint = localErrorHint(errorText(err))
+      setLocalError(hint)
+      onToast(`下载离线语音包失败：${hint}`)
+    } finally {
+      setDownloadingModel(false)
+      setModelProgress(null)
+    }
+  }
+
+  async function extractLocal() {
+    if (!work || transcribing) return
+    if (work.is_image) {
+      onToast('图文作品没有音轨，可直接用作品描述作为文案')
+      return
+    }
+    if (!model?.installed) {
+      onToast('请先下载离线语音包（约 240MB）')
+      return
+    }
+    setTranscribing(true)
+    setLocalError('')
+    setTranscribeProgress(null)
+    try {
+      const result = await window.video2.localAsr.transcribe(work.video_url, awemeId, (next) => setTranscribeProgress(next))
+      const textValue = String(result.text || '').trim()
+      setText(textValue)
+      try {
+        const saved = await window.video2.peer.saveTranscript(awemeId, textValue)
+        setTranscript(saved)
+        setWork((current) => (current ? { ...current, transcript_status: 'done' } : current))
+      } catch {
+        // 自动保存失败不影响展示，用户可手动点保存。
+      }
+      onToast(localResultSummary(result))
+    } catch (err) {
+      const hint = localErrorHint(errorText(err))
+      setLocalError(hint)
+      onToast(hint)
+    } finally {
+      setTranscribing(false)
+      setTranscribeProgress(null)
+    }
+  }
+
+  function fillDesc() {
+    const desc = work?.desc_text || ''
+    const result = appendWorkDesc(text, desc)
+    if (result.action === 'empty') {
+      onToast('这条作品没有作品描述')
+      return
+    }
+    if (result.action === 'skip') {
+      onToast('作品描述已在文案中')
+      return
+    }
+    setText(result.text)
+    onToast(result.action === 'append' ? '已追加到文案末尾（未覆盖原文案）' : '已带入作品描述')
+  }
+
+  async function cancelLocal() {
+    try {
+      await window.video2.localAsr.cancel()
+      onToast('正在取消本机转写…')
+    } catch {
+      // 忽略取消失败。
+    }
+  }
+
+  async function saveText() {
+    if (!awemeId) return
+    if (!text.trim()) {
+      onToast('文案不能为空')
+      return
+    }
+    setSaving(true)
+    try {
+      const saved = await window.video2.peer.saveTranscript(awemeId, text.trim())
+      setTranscript(saved)
+      setWork((current) => (current ? { ...current, transcript_status: 'done' } : current))
+      onToast('文案已保存')
+    } catch (err) {
+      onToast(`保存失败：${errorText(err)}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function doCopy(content: string, label: string) {
+    if (!content.trim()) {
+      onToast('没有可复制的内容')
+      return
+    }
+    const ok = await copyText(content)
+    onToast(ok ? `${label}已复制` : '复制失败，请长按手动复制')
+  }
+
+  async function doProofread() {
+    if (proofreading) return
+    if (!text.trim()) {
+      onToast('请先提取或填写文案，再点 AI 校对')
+      return
+    }
+    setProofreading(true)
+    setError('')
+    try {
+      const result = await withKeepAlive('peer-proofread', '正在 AI 校对文案…', () => window.video2.peer.proofread(text.trim()))
+      const corrected = String(result.text || '').trim()
+      setText(corrected)
+      try {
+        const saved = await window.video2.peer.saveTranscript(awemeId, corrected)
+        setTranscript(saved)
+        setWork((current) => (current ? { ...current, transcript_status: 'done' } : current))
+      } catch {
+        // 自动保存失败不影响展示，用户可手动点保存。
+      }
+      setProofreadActual({ text: corrected, usage: result.usage, cost: result.cost, model: result.model })
+      const usageText = formatChatUsage(result.usage, result.cost)
+      onToast(`AI 校对完成（${result.model}${usageText ? `，${usageText}` : ''}），已自动保存`)
+    } catch (err) {
+      const message = errorText(err)
+      setError(message)
+      onToast(message)
+    } finally {
+      setProofreading(false)
+    }
+  }
+
+  async function doRewrite() {
+    if (!awemeId) return
+    if (!text.trim()) {
+      onToast('请先提取或填写文案，再点 AI 改写')
+      return
+    }
+    setRewriting(true)
+    setError('')
+    const sourceText = text
+    try {
+      if (text.trim() !== (transcript?.corrected_text || '')) {
+        await window.video2.peer.saveTranscript(awemeId, text.trim())
+      }
+      const result = await withKeepAlive('peer-rewrite', '正在 AI 改写文案…', () => window.video2.peer.rewrite(awemeId, { count: rwCount }))
+      setRewriteActual({ source: sourceText, usage: result.usage, cost: result.cost, model: result.model })
+      const usageText = formatChatUsage(result.usage, result.cost)
+      onToast(`改写完成：${result.items.length} 条（${result.model}${usageText ? `，${usageText}` : ''}）`)
+      const detail = await window.video2.peer.detail(awemeId)
+      setRewrites(detail.rewrites)
+    } catch (err) {
+      const message = errorText(err)
+      setError(message)
+      onToast(message)
+    } finally {
+      setRewriting(false)
+    }
+  }
+
+  async function makeVideo(content: string, saveFirst: boolean) {
+    const value = content.trim()
+    if (!value) {
+      onToast('文案为空，无法带入创作页')
+      return
+    }
+    if (saveFirst && awemeId) {
+      try {
+        const saved = await window.video2.peer.saveTranscript(awemeId, value)
+        setTranscript(saved)
+      } catch {
+        // 保存失败不阻断带入创作页。
+      }
+    }
+    onCreateWithText(value)
+  }
+
+  const hasText = Boolean(text.trim())
+  const proofreadEstimate = hasText ? estimatePeerChatCost('proofread', text) : null
+  const rewriteEstimate = hasText ? estimatePeerChatCost('rewrite', text, rwCount) : null
+  const proofreadEstimateText = proofreadEstimate ? formatChatCostEstimate(proofreadEstimate) : ''
+  const rewriteEstimateText = rewriteEstimate ? formatChatCostEstimate(rewriteEstimate) : ''
+  const proofreadCostTag = proofreadEstimate && proofreadEstimate.estimated_cost !== null
+    ? `约${formatChatCostAmount(proofreadEstimate.estimated_cost)}`
+    : ''
+  const rewriteCostTag = rewriteEstimate && rewriteEstimate.estimated_cost !== null
+    ? `约${formatChatCostAmount(rewriteEstimate.estimated_cost)}`
+    : ''
+  const proofreadActualLine = proofreadActual && proofreadActual.text === text
+    ? formatChatUsageLine(proofreadActual.usage, proofreadActual.cost, proofreadActual.model)
+    : ''
+  const rewriteActualLine = rewriteActual && rewriteActual.source === text
+    ? formatChatUsageLine(rewriteActual.usage, rewriteActual.cost, rewriteActual.model)
+    : ''
+
+  return (
+    <div className="m-page m-peer">
+      <PeerHeader title="爆款改写" subtitle="粘贴抖音链接 · 提取文案 · AI 校对 · 改写" onBack={onBack} />
+
+      <div className="m-card p-form">
+        <label className="p-label">抖音视频分享链接 / 分享口令</label>
+        <div className="p-input-wrap">
+          <textarea
+            rows={3}
+            value={input}
+            placeholder="在抖音点分享 → 复制链接，回来粘贴到这里，例如：https://v.douyin.com/xxxx/"
+            onChange={(event) => setInput(event.target.value)}
+          />
+          <button className="p-paste-btn" onClick={() => void pasteFromClipboard()}>
+            <Icon name="copy" size={14} />
+            一键粘贴
+          </button>
+        </div>
+        <button className="primary p-full-btn" onClick={() => void parseLink()} disabled={resolving || transcribing}>
+          {resolving ? '解析中…' : work ? '重新解析链接' : '解析链接'}
+        </button>
+        {error && <div className="p-error">{error}</div>}
+        <p className="p-hint">解析走供应商作品详情接口（未收录不扣费）；解析成功后可本机提取文案，再 AI 校对、AI 改写。</p>
+      </div>
+
+      {!work && !loadingDetail && (
+        <EmptyState
+          icon="magic"
+          title="粘贴链接开始改写"
+          desc="复制抖音视频分享链接粘贴到上方，解析后本机提取口播文案，再一键 AI 校对与改写。"
+        />
+      )}
+
+      {loadingDetail && <div className="p-loading">正在读取作品文案…</div>}
+
+      {work && !loadingDetail && (
+        <>
+          <div className="m-card p-detail-info">
+            <div className="p-detail-account">
+              <strong>{work.account_nickname || '来源作品'}</strong>
+              <span>
+                {work.aweme_id}
+                {work.duration_ms > 0 ? ` · 时长 ${formatDuration(work.duration_ms)}` : ''}
+              </span>
+            </div>
+            <p className="p-desc-text">{work.desc_text || '（作品没有文字描述）'}</p>
+            <div className="p-detail-ops">
+              <button className="secondary" onClick={() => void doCopy(work.video_url, '作品链接')}>
+                <Icon name="link" size={15} />复制链接
+              </button>
+              <button className="secondary" onClick={() => void window.video2.app.openExternal(work.video_url)}>
+                <Icon name="external" size={15} />看原视频
+              </button>
+            </div>
+          </div>
+
+          <div className="m-card p-detail-block">
+            <div className="p-block-head">
+              <strong>文案提取与校对</strong>
+              <span className={`p-chip ${transcript ? 'ok' : ''}`}>{transcript ? '已提取' : '未提取'}</span>
+            </div>
+            <textarea
+              className="p-textarea"
+              rows={6}
+              value={text}
+              placeholder="点下方「本机提取文案」自动识别口播，或粘贴/带入作品描述作为改写基础"
+              onChange={(event) => setText(event.target.value)}
+            />
+            <p className="p-hint">
+              本机离线转写：视频在本机下载、抽音频、本地识别，不上传到供应商、不扣数据接口费用；识别后可先点「AI 校对」修正同音字和标点，再 AI 改写。
+            </p>
+
+            {model && !model.supported && (
+              <p className="p-hint">本机离线转写仅在安卓 App 可用；当前环境可手动粘贴或带入作品描述作为文案。</p>
+            )}
+
+            {model?.supported && !model.installed && (
+              <div className="p-model-box">
+                <div className="p-model-info">
+                  <strong>离线语音包未安装</strong>
+                  <span>SenseVoice 中文模型约 240MB，一次下载长期可用；视频与音频都在本机处理，不上传到供应商。</span>
+                </div>
+                {downloadingModel ? (
+                  <div className="p-progress">
+                    <div className="p-progress-head">
+                      <span>{modelProgress ? localProgressText(modelProgress) : '正在下载离线语音包…'}</span>
+                      <span>{Math.round(modelProgress?.percent || 0)}%</span>
+                    </div>
+                    <div className="p-progress-bar">
+                      <span style={{ width: `${Math.max(0, Math.min(100, Math.round(modelProgress?.percent || 0)))}%` }} />
+                    </div>
+                    <p className="p-hint">建议在 WiFi 下下载；中断后再次点击可断点续传。</p>
+                  </div>
+                ) : (
+                  <button className="secondary p-full-btn" onClick={() => void downloadModel()}>
+                    <Icon name="radar" size={15} />下载离线语音包（约 240MB）
+                  </button>
+                )}
+              </div>
+            )}
+
+            {model?.supported && model.installed && (
+              <div className="p-model-box ready">
+                <div className="p-model-info">
+                  <strong>离线语音包已就绪</strong>
+                  <span>{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)} · 本机识别不上传视频</span>
+                </div>
+              </div>
+            )}
+
+            {work.is_image && (
+              <p className="p-hint">图文作品没有音轨，可直接点「带入作品描述」作为文案。</p>
+            )}
+
+            {transcribing && (
+              <div className="p-progress">
+                <div className="p-progress-head">
+                  <span>{transcribeProgress ? localProgressText(transcribeProgress) : '准备本机转写…'}</span>
+                  <span>{Math.round(transcribeProgress?.percent || 0)}%</span>
+                </div>
+                <div className="p-progress-bar">
+                  <span style={{ width: `${Math.max(0, Math.min(100, Math.round(transcribeProgress?.percent || 0)))}%` }} />
+                </div>
+                <p className="p-hint">全在本机处理，不消耗供应商流量；长视频耗时略久，请保持页面在前台。</p>
+              </div>
+            )}
+
+            {localError && <div className="p-error">{localError}</div>}
+
+            {model?.supported && model.installed && !work.is_image && (
+              <div className="p-local-ops">
+                {transcribing ? (
+                  <button className="secondary p-full-btn" onClick={() => void cancelLocal()}>取消本机转写</button>
+                ) : (
+                  <button className="primary p-full-btn" onClick={() => void extractLocal()} disabled={downloadingModel || saving}>
+                    <Icon name="magic" size={16} />本机提取文案（离线，不耗流量）
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="p-local-ops">
+              <button
+                className="secondary p-full-btn"
+                onClick={() => void doProofread()}
+                disabled={proofreading || transcribing || !text.trim()}
+              >
+                <Icon name="magic" size={16} />
+                {proofreading ? 'AI 校对中…' : proofreadCostTag ? `AI 校对 · ${proofreadCostTag}` : 'AI 校对'}
+              </button>
+            </div>
+            {proofreading ? (
+              <p className="p-cost">正在请求供应商对话模型校对，约 5~20 秒，请稍候…</p>
+            ) : proofreadActualLine ? (
+              <p className="p-cost actual">{proofreadActualLine}</p>
+            ) : proofreadEstimateText ? (
+              <p className="p-cost">{proofreadEstimateText}</p>
+            ) : (
+              <p className="p-cost muted">提取或填写文案后显示费用预估</p>
+            )}
+
+            <div className="p-btn-grid">
+              <button className="secondary" onClick={fillDesc} disabled={!work.desc_text}>
+                {text.trim() && !text.includes((work.desc_text || '').trim()) ? '追加作品描述' : '带入作品描述'}
+              </button>
+              <button className="secondary" onClick={() => void doCopy(text, '文案')}>复制文案</button>
+              <button className="secondary" onClick={() => void makeVideo(text, true)}>制作视频</button>
+              <button className="primary" onClick={() => void saveText()} disabled={saving}>
+                {saving ? '保存中…' : '保存文案'}
+              </button>
+            </div>
+          </div>
+
+          <div className="m-card p-detail-block">
+            <div className="p-block-head">
+              <strong>AI 改写</strong>
+              <span className="p-chip">供应商模型</span>
+            </div>
+            <p className="p-hint">基于上方文案生成改写变体，使用当前启用供应商的对话模型。</p>
+            <div className="p-rewrite-ops">
+              <select value={rwCount} onChange={(event) => setRwCount(Number(event.target.value))} disabled={rewriting}>
+                <option value={1}>1 条</option>
+                <option value={2}>2 条</option>
+                <option value={3}>3 条</option>
+              </select>
+              <button className="primary" onClick={() => void doRewrite()} disabled={rewriting}>
+                <Icon name="magic" size={16} />
+                {rewriting ? '改写中…' : rewriteCostTag ? `AI 改写 · ${rewriteCostTag}` : 'AI 改写'}
+              </button>
+            </div>
+            {rewriting ? (
+              <p className="p-cost">正在请求供应商模型生成改写，约 10~40 秒，请稍候…</p>
+            ) : rewriteActualLine ? (
+              <p className="p-cost actual">{rewriteActualLine}</p>
+            ) : rewriteEstimateText ? (
+              <p className="p-cost">{rewriteEstimateText}</p>
+            ) : (
+              <p className="p-cost muted">提取或填写文案后显示费用预估</p>
+            )}
+            {rewrites.map((rewrite) => (
+              <div className="p-rw-card" key={rewrite.id}>
+                <div className="p-rw-head">
+                  <span className="p-chip accent">{rewrite.angle || '改写'}</span>
+                  <span className="p-rw-time">{rewrite.created_at}</span>
+                </div>
+                <p className="p-rw-content">{rewrite.content}</p>
+                <div className="p-rw-ops">
+                  <button className="p-op" onClick={() => void doCopy(rewrite.content, '改写稿')}>
+                    <Icon name="copy" size={14} />复制
+                  </button>
+                  <button className="p-op accent" onClick={() => void makeVideo(rewrite.content, false)}>
+                    <Icon name="video" size={14} />制作视频
+                  </button>
+                </div>
+              </div>
+            ))}
+            {!rewriting && rewrites.length === 0 && (
+              <div className="p-empty-inline">还没有改写结果，点上方「AI 改写」生成。</div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 // ---------- 入口 ----------
 
 export default function PeerMonitor(props: PeerMonitorProps) {
@@ -1806,6 +2350,15 @@ export default function PeerMonitor(props: PeerMonitorProps) {
   }
   if (view === 'search') {
     return <PeerSearch onBack={props.onBack} onPush={props.onPush} onToast={props.onToast} />
+  }
+  if (view === 'rewrite') {
+    return (
+      <PeerRewritePage
+        onBack={props.onBack}
+        onCreateWithText={props.onCreateWithText}
+        onToast={props.onToast}
+      />
+    )
   }
   if (view === 'settings') {
     return (

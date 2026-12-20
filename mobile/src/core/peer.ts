@@ -184,6 +184,7 @@ export interface PeerApi {
   markRead(accountId: string): Promise<{ ok: boolean }>
   detail(awemeId: string): Promise<{ video: PeerWork; transcript: PeerTranscript | null; rewrites: PeerRewrite[] }>
   saveTranscript(awemeId: string, text: string): Promise<PeerTranscript>
+  importWork(work: PeerWork): Promise<PeerWork>
   proofread(text: string): Promise<{ text: string; model: string; usage: ChatUsage | null; cost: number | null }>
   rewrite(awemeId: string, options?: { count?: number }): Promise<{ items: PeerRewrite[]; model: string; usage: ChatUsage | null; cost: number | null }>
   search(keyword: string, options?: PeerSearchOptions): Promise<PeerSearchResult>
@@ -1110,6 +1111,36 @@ export async function savePeerTranscript(awemeId: string, text: string): Promise
   const work = await dbGet<PeerWork>('peer_works', awemeId)
   if (work) await dbPut('peer_works', { ...work, transcript_status: 'done' })
   return transcript
+}
+
+/** 把链接解析出来的作品落库（已存在的监控作品补全空字段，不覆盖已有数据），供提取文案/改写复用。 */
+export async function importPeerWork(work: PeerWork): Promise<PeerWork> {
+  const awemeId = String(work.aweme_id || '').trim()
+  if (!awemeId) throw new Error('未解析到作品 ID')
+  const existing = await dbGet<PeerWork>('peer_works', awemeId)
+  if (!existing) {
+    const saved: PeerWork = { ...work, account_id: work.account_id || `link_${awemeId}` }
+    await dbPut('peer_works', saved)
+    return saved
+  }
+  const pageUrlRe = /^https:\/\/www\.douyin\.com\/video\/\d+$/
+  const incomingVideoUrl = work.video_url && !pageUrlRe.test(work.video_url) ? work.video_url : ''
+  const merged: PeerWork = {
+    ...existing,
+    account_nickname: work.account_nickname || existing.account_nickname,
+    desc_text: work.desc_text || existing.desc_text,
+    cover_url: work.cover_url || existing.cover_url,
+    video_url: incomingVideoUrl || existing.video_url || work.video_url,
+    duration_ms: work.duration_ms || existing.duration_ms,
+    create_time: work.create_time || existing.create_time,
+    digg_count: work.digg_count || existing.digg_count,
+    comment_count: work.comment_count || existing.comment_count,
+    collect_count: work.collect_count || existing.collect_count,
+    share_count: work.share_count || existing.share_count,
+    is_image: work.is_image || existing.is_image,
+  }
+  await dbPut('peer_works', merged)
+  return merged
 }
 
 // ---------- 搜爆款（/v1/data/douyin/search 缓存档 / /v1/data/douyin/search/realtime 实时档） ----------
