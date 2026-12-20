@@ -4,7 +4,7 @@
 
 ## 产品形态
 
-- **客户端**：Electron + React，负责参考素材上传、视频生成、任务记录、设置、关于与更新。
+- **客户端**：Electron + React，负责参考素材上传、视频生成、任务记录、同行监控（对标账号作品同步、搜爆款、AI 校对/改写）、设置、关于与更新。
 - **服务端**：Python + FastAPI，提供私有 Lite API；打包版由 PyInstaller 生成 `VideoAuto2Server.exe` 并随安装包分发。
 - **打包版运行方式**：客户端启动时自动拉起内置后端，用户不需要安装 Python，只需在设置中配置自己的中转地址和 API Key。
 - **源码运行方式**：开发时仍需单独启动 Python 服务端，便于修改和调试。
@@ -19,8 +19,10 @@ video2/
 ├─ client/                 # Electron 薄客户端
 │  ├─ src/main/            # 设置、API、更新、窗口
 │  ├─ src/preload/         # IPC 桥
-│  ├─ src/renderer/        # React 界面
+│  ├─ src/shared/          # 两端共用的类型和纯逻辑（draft / modelResolution / peerPure）
+│  ├─ src/renderer/        # React 界面；App.tsx 里的页面两端共用，peer/ 只属于电脑版
 │  └─ package.json         # electron-builder / 发布配置
+├─ mobile/                 # 安卓客户端（Capacitor），只属于手机版
 ├─ server/
 │  ├─ app/
 │  │  ├─ api/              # models / uploads / video-tasks
@@ -34,6 +36,30 @@ video2/
 │  └─ requirements.txt
 └─ .github/workflows/      # Windows Release 自动构建
 ```
+
+## 两端共用的代码
+
+电脑版（`client/`）和安卓版（`mobile/`）是两个独立的 App，各自打包，装到用户设备上以后互不影响。但下面这几份文件安卓版没有自己的一份，是打包时直接从 `client/` 里拿的：
+
+| 文件 | 内容 |
+|---|---|
+| `client/src/renderer/src/App.tsx` | 创作、任务记录、设置、作品权属、关于与更新 5 个页面 |
+| `client/src/renderer/src/styles.css` | 基础样式 |
+| `client/src/shared/` | 类型定义、草稿读写（`draft.ts`）、分辨率换算（`modelResolution.ts`） |
+| `client/src/preload/index.ts` | `Video2Api` 接口定义，安卓版按它做类型检查 |
+| `client/src/renderer/src/assets/dragon-icon.png` | 图标 |
+
+影响是单向的：
+
+- 改上面这些共用文件，安卓版下次打包时会跟着变。
+- 改 `mobile/` 里的任何文件，电脑版不受影响。
+- 改 `client/` 里其它文件（`DesktopShell.tsx`、`renderer/src/peer/`、`styles-peer.css`、`styles-desktop.css` 等），安卓版不受影响。
+
+改共用文件时遵守三条：
+
+1. 只有一端才有的功能不要写进共用文件；页面里需要区分平台时，沿用文件里现有的平台判断分支。
+2. 共用页面新增的样式写进共用的 `styles.css`；只针对手机版的调整写在 `mobile/src/styles-mobile.css`。
+3. 改完在 `client/` 下执行 `npm run check:mobile`，安卓版的类型检查、单测、构建都通过才算完成。
 
 ## 已迁移资产
 
@@ -61,6 +87,9 @@ video2/
 - `GET /api/v1/video-tasks/{id}`
 - `POST /api/v1/video-tasks/{id}/retry`
 - `GET /api/v1/video-tasks/{id}/download`
+- `POST /api/v1/relay/data`（同行监控：只放行抖音数据接口白名单，供应商 Key 不出后端）
+- `POST /api/v1/relay/chat`（AI 校对/改写：转发到对话接口，不支持流式）
+- `GET /api/v1/relay/catalog`（当前供应商的模型目录缓存，含对话模型价格）
 
 所有业务接口使用 `Authorization: Bearer <VIDEO2_ACCESS_TOKEN>`。
 
@@ -220,7 +249,7 @@ Release 资源：latest.yml + VideoAuto2-x.y.z-x64-setup.exe
 - 用户注册与登录；
 - 开放 API 平台；
 - 在线支付；
-- 文案生成、账号大脑、商户卡；
+- 账号大脑、商户卡（同行监控与文案 AI 校对/改写已在 0.1.91 提供）；
 - 图片/声音/无限画布；
 - 本机素材库、素材池、活体授权；
 - 旧 Gradio 工作台；
@@ -243,9 +272,17 @@ cd D:\自动化任务\video2\server\app
 ..\.venv\Scripts\python.exe -m pytest ..\tests -q
 ```
 
+一条命令跑完全部自动检查（电脑版类型检查、单测、构建，安卓版回归，后端 pytest），全部用模拟请求，不产生供应商费用：
+
+```powershell
+cd D:\自动化任务\video2\client
+npm run check:all
+```
+
 ## 当前验证状态
 
-- 后端 Mock 集成测试：11 项通过，覆盖鉴权、上传、任务、Worker、下载、时长校验、重试/恢复保护、计价和中转配置脱敏。
+- 后端 Mock 集成测试：55 项通过，覆盖鉴权、上传、任务、Worker、下载、时长校验、重试/恢复保护、计价、中转配置脱敏、供应商余额与同行监控代理（白名单、状态码透传）。
+- 客户端单测：`cd client && npm test`（共享模块与同行监控纯函数，33 项）；类型检查：`npm run type-check`。
 - 客户端 `tsc --noEmit` 通过。
 - 客户端 `npm run build` 通过。
 - 客户端 Electron 已能启动；`electron-store` 固定为兼容 CommonJS 的 8.2.0。
@@ -272,7 +309,8 @@ cd D:\自动化任务\video2\server\app
 - 模型下拉显示 `¥/秒`、`¥/次` 或 Token 估算价格；上游 /v1/models 提供动态价格时优先使用，30 分钟缓存，未知模型显示“价格未收录”。
 - 真实中转 Key 已用于 5 秒生成：`doubao-seedance-2-0-mini-jy`，任务 `vt_e11d06921ed94faa90525acfebc87e4e`，输出约 4.8MB。
 - 多源更新已本机实测：镜像选择、更新发现、全量下载、SHA-512 校验、静默安装、内置后端启动均通过。
-- Windows NSIS 安装包构建通过，当前产物约 95MB，位于 `client/dist/VideoAuto2-0.1.70-x64-setup.exe`。
+- Windows NSIS 安装包构建通过，0.1.70 产物约 99MB，位于 `client/dist/VideoAuto2-0.1.70-x64-setup.exe`；0.1.91 尚未构建安装包，构建后位于 `client/dist/VideoAuto2-0.1.91-x64-setup.exe`。
+- 0.1.91 新增同行监控、搜爆款、爆款改写、AI 校对/改写、每日自动同步和启动更新弹窗；后端测试、客户端单测与类型检查已通过，安装包与真实供应商联调待发版前验证。
 - 当前本地构建使用 `win.signAndEditExecutable=false`，用于避开无管理员权限环境下的 winCodeSign 符号链接问题；正式发布必须配置代码签名并改回 `true`。
 
 ## 客户端下载入口（API 中转门户）

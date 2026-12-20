@@ -1,0 +1,145 @@
+// 本机转写的类型与文案工具：不碰网络和存储，供界面与单测共用。
+// 电脑版的语音识别放到下一版，这里先定好接口形状和提示文案。
+
+export interface LocalModelStatus {
+  /** 当前平台是否支持本机转写。 */
+  supported: boolean
+  installed: boolean
+  model_size: number
+  model_dir: string
+  busy: boolean
+  engine: string
+  model: string
+}
+
+export interface LocalProgress {
+  stage: 'download' | 'resolving' | 'downloading' | 'extracting' | 'transcribing' | 'done' | string
+  received?: number
+  total?: number
+  percent?: number
+  file?: string
+  chunk?: number
+  chunks?: number
+}
+
+export interface LocalSegment {
+  start_ms: number
+  end_ms: number
+  text: string
+}
+
+export interface LocalAuthor {
+  unique_id?: string
+  short_id?: string
+  platform_uid?: string
+  nickname?: string
+  avatar_url?: string
+  follower_count?: number
+}
+
+export interface LocalResult {
+  text: string
+  duration_ms: number
+  segments: LocalSegment[]
+  elapsed_ms: number
+  video_bytes: number
+  audio_ms?: number
+  extract_ms: number
+  asr_ms: number
+  model_load_ms: number
+  author?: LocalAuthor | null
+}
+
+export interface LocalAsrApi {
+  status(): Promise<LocalModelStatus>
+  downloadModel(options?: { baseUrl?: string }, onProgress?: (progress: LocalProgress) => void): Promise<LocalModelStatus>
+  deleteModel(): Promise<{ ok: boolean }>
+  transcribe(url: string, awemeId: string | undefined, onProgress?: (progress: LocalProgress) => void): Promise<LocalResult>
+  cancel(): Promise<{ ok: boolean }>
+}
+
+/** 电脑版暂不支持本机转写时的统一提示。 */
+export const LOCAL_UNSUPPORTED_TEXT = '电脑版的本机转写将在下一版支持，请先把口播文案粘贴到上方'
+
+/** 字节数转可读大小：239233841 → 228.2 MB。 */
+export function formatBytes(bytes: unknown): string {
+  const n = Number(bytes)
+  if (!Number.isFinite(n) || n <= 0) return '0 MB'
+  if (n >= 1024 * 1024 * 1024) return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  if (n >= 1024) return `${Math.round(n / 1024)} KB`
+  return `${Math.round(n)} B`
+}
+
+/** 进度事件转中文提示。 */
+export function localProgressText(progress: LocalProgress): string {
+  const pct = Math.max(0, Math.min(100, Math.round(Number(progress.percent || 0))))
+  switch (progress.stage) {
+    case 'download': {
+      const label = progress.file === 'tokens.txt' ? '词表' : '模型'
+      const size = progress.total
+        ? `（${formatBytes(progress.received || 0)} / ${formatBytes(progress.total)}）`
+        : ''
+      return `正在下载离线语音包·${label} ${pct}%${size}`
+    }
+    case 'resolving':
+      return '正在解析视频地址…'
+    case 'downloading': {
+      const total = progress.total ? ` / ${formatBytes(progress.total)}` : ''
+      return `正在本机下载视频 ${pct}%（${formatBytes(progress.received || 0)}${total}）`
+    }
+    case 'extracting':
+      return `正在抽取音频 ${pct}%`
+    case 'transcribing':
+      return progress.chunks
+        ? `正在本机转写第 ${progress.chunk || 1}/${progress.chunks} 段（${pct}%）`
+        : '正在加载本机语音模型…'
+    case 'done':
+      return '完成'
+    default:
+      return '处理中…'
+  }
+}
+
+/** 转写完成提示。 */
+export function localResultSummary(result: LocalResult): string {
+  const chars = String(result.text || '').length
+  const seconds = Math.max(0.1, Number(result.elapsed_ms || 0) / 1000)
+  return `本机转写完成：${chars} 字，用时 ${seconds.toFixed(1)} 秒（视频未上传，不耗供应商流量）`
+}
+
+export interface AppendDescResult {
+  text: string
+  action: 'empty' | 'replace' | 'append' | 'skip'
+}
+
+/** 带入作品描述：空文案直接填入，已有文案时追加到末尾，绝不覆盖用户已写/已转写的内容。 */
+export function appendWorkDesc(current: string, desc: string): AppendDescResult {
+  const incoming = String(desc || '').trim()
+  if (!incoming) return { text: current, action: 'empty' }
+  const existing = String(current || '')
+  const trimmed = existing.trim()
+  if (!trimmed) return { text: incoming, action: 'replace' }
+  if (trimmed.includes(incoming)) return { text: existing, action: 'skip' }
+  return { text: `${existing.replace(/\s+$/, '')}\n${incoming}`, action: 'append' }
+}
+
+/** 失败原因转更友好的引导文案。 */
+export function localErrorHint(message: string): string {
+  const text = String(message || '')
+  if (text.includes('电脑版')) return LOCAL_UNSUPPORTED_TEXT
+  if (text.includes('未安装') || text.includes('离线语音包')) {
+    return '请先下载离线语音包（约 240MB），再点「本机提取文案」。'
+  }
+  if (text.includes('没有可识别的音轨') || text.includes('没有识别到口播')) {
+    return '这条作品可能没有人声口播，可直接用作品描述或手动粘贴文案。'
+  }
+  if (text.includes('无法访问') || text.includes('不见了') || text.includes('已删除')) {
+    return '该作品可能已删除或仅自己可见，换一条作品试试，或手动粘贴口播文案。'
+  }
+  if (text.includes('解析视频地址失败') || text.includes('下载视频失败')) {
+    return '抖音可能更新了页面或限制了访问，可在抖音内复制口播文案后粘贴到上方；也可以稍后重试。'
+  }
+  if (text.includes('已取消')) return '已取消本次本机转写。'
+  return text || '本机转写失败，请稍后重试'
+}

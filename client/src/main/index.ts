@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { LiteApi } from './api'
 import { BackendManager } from './backend'
 import { clientLog, configureClientLogging, getClientLogPath, openLogDirectory } from './logger'
+import { followDouyinLink } from './peerLink'
 import { handleStartupRollback } from './rollback'
 import { createSettingsStore, selectDownloadDir } from './settings'
 import { UpdaterManager } from './updater/UpdaterManager'
@@ -75,6 +76,15 @@ function registerIpc() {
     api.syncProviderModels(providerId),
   )
   ipcMain.handle('api:relayBalance', (_event, force: boolean) => api.relayBalance(Boolean(force)))
+  ipcMain.handle('api:relayData', (_event, path: string, payload: Record<string, unknown>) =>
+    api.relayData(path, payload),
+  )
+  ipcMain.handle('api:relayChat', (_event, body: Record<string, unknown>) => api.relayChat(body))
+  ipcMain.handle('api:relayCatalog', () => api.relayCatalog())
+  // 抖音分享短链在主进程跟随跳转：渲染层直接请求第三方域名会被跨域拦截。
+  ipcMain.handle('peer:followLink', async (_event, url: string) => ({
+    finalUrl: await followDouyinLink(url),
+  }))
   ipcMain.handle('api:selectReferences', async () => {
     const result = await dialog.showOpenDialog({
       title: '选择参考图',

@@ -1,6 +1,6 @@
 {
   "name": "video-auto2-lite",
-  "version": "0.1.70",
+  "version": "0.1.91",
   "description": "卧龙AI - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",
@@ -9,6 +9,10 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
+    "type-check": "tsc --noEmit",
+    "test": "node --test src/shared/*.test.mjs",
+    "check:mobile": "npm --prefix ../mobile run type-check && npm --prefix ../mobile run test:core && npm --prefix ../mobile run build",
+    "check:all": "node scripts/verify-all.mjs",
     "build:win": "npm run build && electron-builder --win --x64 --publish=never && node scripts/archive-release.mjs",
     "archive:release": "node scripts/archive-release.mjs",
     "release": "npm run build && electron-builder --win --x64 --publish=always"

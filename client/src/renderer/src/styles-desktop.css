@@ -1,0 +1,52 @@
+/* 电脑版桌面壳的附加样式：全局提示条、启动更新弹窗。由 DesktopShell 引入。 */
+
+/* ---------- 全局提示条 ---------- */
+.app-toast {
+  position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 120;
+  max-width: min(80vw, 520px); padding: 11px 16px; border-radius: 12px;
+  background: #171e2b; border: 1px solid #333d52; color: #e8ecf4;
+  font-size: 13px; line-height: 1.5; text-align: center;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+  animation: app-toast-in 0.2s ease;
+}
+@keyframes app-toast-in {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ---------- 启动更新弹窗 ---------- */
+.update-mask {
+  position: fixed; inset: 0; z-index: 110; display: grid; place-items: center; padding: 30px;
+  background: rgba(4, 6, 10, 0.78); backdrop-filter: blur(6px);
+}
+.update-dialog {
+  width: min(420px, 92vw); max-height: 84vh; overflow-y: auto; padding: 22px 20px 18px;
+  border: 1px solid #2b3548; border-radius: 16px; background: #111620;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+.update-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.update-badge {
+  font-size: 11.5px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(100, 125, 255, 0.16); border: 1px solid rgba(100, 125, 255, 0.45); color: #b9c8ff;
+}
+.update-head h3 { margin: 6px 0 0; font-size: 20px; color: #e8ecf4; letter-spacing: 0.2px; }
+.update-head p { margin: 0; font-size: 12.5px; color: #8e9ab2; line-height: 1.5; }
+.update-notes {
+  margin-top: 12px; padding: 10px 12px; max-height: 26vh; overflow-y: auto;
+  border-radius: 12px; border: 1px solid #252c3b; background: #0f141d;
+  color: #c7d1e4; font-size: 12.5px; line-height: 1.65; white-space: pre-wrap; word-break: break-word;
+}
+.update-progress { margin-top: 14px; }
+.update-progress-meta {
+  display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px;
+  font-size: 12px; color: #8e9ab2; font-variant-numeric: tabular-nums;
+}
+.update-progress-bar { height: 8px; border-radius: 999px; background: #0f141d; border: 1px solid #252c3b; overflow: hidden; }
+.update-progress-bar span {
+  display: block; height: 100%; border-radius: 999px;
+  background: linear-gradient(90deg, #6759f7, #4b7cff); transition: width 0.25s ease;
+}
+.update-state { margin: 12px 0 0; font-size: 13px; line-height: 1.55; color: #aab5c9; }
+.update-state.is-error { color: #ff9bab; }
+.update-actions { display: flex; gap: 10px; margin-top: 16px; }
+.update-actions button { flex: 1; min-height: 40px; border-radius: 10px; font-size: 13.5px; }

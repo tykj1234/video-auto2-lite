@@ -15,6 +15,7 @@ import type {
   VideoTask,
   WorkerSettings,
 } from '../shared/types'
+import type { RelayCatalog, RelayProxyResult } from '../shared/peerTypes'
 
 // 服务端 422 的字段名是英文字段，翻成中文后用户才知道该改哪里。
 const FIELD_LABELS: Record<string, string> = {
@@ -243,6 +244,28 @@ export class LiteApi {
     return this.request<RelayBalanceResult>(
       `/api/v1/relay/balance${force ? '?force=true' : ''}`,
     )
+  }
+
+  // 同行监控经本地后端转发到供应商，供应商 Key 不进渲染层。
+  // 上游报错时后端仍回 200，真实状态码在 body.status 里，由界面做文案映射。
+  relayData(path: string, payload: Record<string, unknown>) {
+    return this.request<RelayProxyResult>('/api/v1/relay/data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, payload }),
+    })
+  }
+
+  relayChat(body: Record<string, unknown>) {
+    return this.request<RelayProxyResult>('/api/v1/relay/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ body }),
+    })
+  }
+
+  relayCatalog() {
+    return this.request<RelayCatalog>('/api/v1/relay/catalog')
   }
 
   private async uploadFile(filePath: string, endpoint: string): Promise<ReferenceImage> {

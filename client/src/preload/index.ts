@@ -13,6 +13,7 @@ import type {
   UpdateStatus,
   WorkerSettings,
 } from '../shared/types'
+import type { RelayCatalog, RelayProxyResult } from '../shared/peerTypes'
 
 const video2 = {
   settings: {
@@ -112,3 +113,18 @@ const video2 = {
 
 contextBridge.exposeInMainWorld('video2', video2)
 export type Video2Api = typeof video2
+
+// 同行监控专用通道。单独暴露而不并入 video2：Video2Api 的形状被移动端桥接层复用，
+// 往里加必填成员会让移动端类型检查失败。
+const video2Peer = {
+  relayData: (path: string, payload: Record<string, unknown>) =>
+    ipcRenderer.invoke('api:relayData', path, payload) as Promise<RelayProxyResult>,
+  relayChat: (body: Record<string, unknown>) =>
+    ipcRenderer.invoke('api:relayChat', body) as Promise<RelayProxyResult>,
+  relayCatalog: () => ipcRenderer.invoke('api:relayCatalog') as Promise<RelayCatalog>,
+  followLink: (url: string) =>
+    ipcRenderer.invoke('peer:followLink', url) as Promise<{ finalUrl: string }>,
+}
+
+contextBridge.exposeInMainWorld('video2Peer', video2Peer)
+export type Video2PeerApi = typeof video2Peer

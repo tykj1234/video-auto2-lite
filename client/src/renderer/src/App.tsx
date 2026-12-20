@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import dragonIcon from './assets/dragon-icon.png'
 import type {
   ClientSettings,
   GeneratorInfo,
@@ -27,8 +26,6 @@ const DEFAULT_PROVIDER_BASE_URL = 'https://122.51.215.66'
 function restoredMedia(items: DraftMedia[] | undefined): ReferenceImage[] {
   return (items || []).map((item) => ({ ...item, size: item.size ?? 0 }))
 }
-
-type Tab = 'create' | 'tasks' | 'settings' | 'about' | 'rights'
 
 // 安卓客户端：UA 为 Android，或由移动端入口（mobile/src/main.tsx）显式打标。
 function isMobileClient(): boolean {
@@ -3264,80 +3261,5 @@ export function AboutPage() {
       )}
 
     </section>
-  )
-}
-
-export default function App() {
-  const [tab, setTab] = useState<Tab>('create')
-  // 已下载任务共享给任务记录页和创作页右侧面板：任一处下载，两边都显示「打开文件夹」。
-  const [downloaded, setDownloaded] = useState<Record<string, string>>({})
-  const markDownloaded = (taskId: string, path: string) => {
-    setDownloaded((current) => ({ ...current, [taskId]: path }))
-  }
-  // 复用：把任务内容填进创作页表单（编号保持不变，提交即覆盖原任务）。
-  const [reuseTarget, setReuseTarget] = useState<{ task: VideoTask; number: number } | null>(null)
-  // 设置页保存或启用模型后递增，通知创作页重新拉取模型下拉。
-  const [modelsVersion, setModelsVersion] = useState(0)
-  const startReuse = (task: VideoTask, number: number) => {
-    // 覆盖后旧产物就作废了，清掉这条任务的下载记录，避免重新生成后还显示旧文件。
-    if (task.status === 'succeeded') {
-      setDownloaded((current) => {
-        if (!(task.id in current)) return current
-        const next = { ...current }
-        delete next[task.id]
-        return next
-      })
-    }
-    setReuseTarget({ task, number })
-    setTab('create')
-  }
-  return (
-    <div
-      className="app-shell"
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => event.preventDefault()}
-    >
-      <aside className="sidebar">
-        <div className="brand">
-          <div className="logo"><img src={dragonIcon} alt="" /></div>
-          <div><strong>卧龙AI</strong><span>AI Video</span></div>
-        </div>
-        <nav>
-          <button className={tab === 'create' ? 'active' : ''} onClick={() => setTab('create')}>视频创作</button>
-          <button className={tab === 'tasks' ? 'active' : ''} onClick={() => setTab('tasks')}>任务记录</button>
-          <button className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>设置</button>
-          <button className={tab === 'rights' ? 'active' : ''} onClick={() => setTab('rights')}>作品权属</button>
-          <button className={tab === 'about' ? 'active' : ''} onClick={() => setTab('about')}>关于与更新</button>
-        </nav>
-      </aside>
-      <main className="content">
-        {/* 创作页常驻挂载：切到其它页面时只隐藏，参考图/提示词等草稿不会丢 */}
-        <div hidden={tab !== 'create'}>
-          <CreatePage
-            onOpenTasks={() => setTab('tasks')}
-            downloaded={downloaded}
-            onDownloaded={markDownloaded}
-            reuseTarget={reuseTarget}
-            onReuseConsumed={() => setReuseTarget(null)}
-            onReuse={startReuse}
-            modelsVersion={modelsVersion}
-          />
-        </div>
-        {/* 任务页同样常驻挂载，切换页签不会丢掉筛选和列表状态 */}
-        <div hidden={tab !== 'tasks'}>
-          <TasksPage
-            active={tab === 'tasks'}
-            downloaded={downloaded}
-            onDownloaded={markDownloaded}
-            onReuse={startReuse}
-          />
-        </div>
-        {tab === 'settings' && (
-          <SettingsPage onModelsChanged={() => setModelsVersion((current) => current + 1)} />
-        )}
-        {tab === 'rights' && <RightsPage />}
-        {tab === 'about' && <AboutPage />}
-      </main>
-    </div>
   )
 }
