@@ -315,8 +315,8 @@ npm run check:all
 - 模型下拉显示 `¥/秒`、`¥/次` 或 Token 估算价格；上游 /v1/models 提供动态价格时优先使用，30 分钟缓存，未知模型显示“价格未收录”。
 - 真实中转 Key 已用于 5 秒生成：`doubao-seedance-2-0-mini-jy`，任务 `vt_e11d06921ed94faa90525acfebc87e4e`，输出约 4.8MB。
 - 多源更新已本机实测：镜像选择、更新发现、全量下载、SHA-512 校验、静默安装、内置后端启动均通过。
-- Windows NSIS 安装包构建通过：0.1.70 产物约 99MB，位于 `client/dist/VideoAuto2-0.1.70-x64-setup.exe`；0.1.91 已发布（GitHub/Gitee 双源），产物约 98.6MB（GitHub 发行版 `VideoAuto2-0.1.91-x64-setup.exe`，本地另有一次构建在 `client/dist/`）。
-- 0.1.91 新增同行监控、搜爆款、爆款改写、AI 校对/改写、每日自动同步和启动更新弹窗；后端测试 72 项、客户端单测 78 项与类型检查已通过，已完成本地安装验证并发布到 GitHub 与 Gitee 双源；真实供应商联调留待验收。
+- Windows NSIS 安装包构建通过：0.1.70 产物约 99MB，位于 `client/dist/VideoAuto2-0.1.70-x64-setup.exe`；0.1.91、0.1.92 已发布（GitHub/Gitee 双源），产物约 98.6MB（GitHub 发行版 `VideoAuto2-0.1.92-x64-setup.exe`，本地另有一次构建在 `client/dist/`）。
+- 0.1.91 新增同行监控、搜爆款、爆款改写、AI 校对/改写、每日自动同步和启动更新弹窗；0.1.92 新增兑换码充值（创作页/设置页余额旁入口、兑换码弹窗、去购买入口），电脑版与安卓版同步支持；后端测试 77 项、客户端单测 81 项与类型检查已通过，已完成本地安装验证并发布到 GitHub 与 Gitee 双源；真实供应商联调留待验收。
 - 当前本地构建使用 `win.signAndEditExecutable=false`，用于避开无管理员权限环境下的 winCodeSign 符号链接问题；正式发布必须配置代码签名并改回 `true`。
 
 ## 客户端下载入口（API 中转门户）
