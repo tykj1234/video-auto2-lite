@@ -370,6 +370,21 @@ export function relayDataError(status: number, code: string): string {
   return `数据接口请求失败（HTTP ${status}${code ? `，${code}` : ''}）`
 }
 
+/** 主进程经 IPC 抛回来的报错，前面会带一段「Error invoking remote method '…': Error: 」，界面上只显示真正的信息。 */
+export function ipcErrorText(error: unknown): string {
+  const raw = (error instanceof Error ? error.message : String(error ?? '')).trim()
+  return raw.replace(/^Error invoking remote method '[^']*':\s*(?:[A-Za-z]*Error:\s*)?/, '').trim() || raw
+}
+
+/** 同行监控请求本地后端失败时的提示：连不上本地服务给一句能看懂的话，其余（后端给出的原因）原样显示。 */
+export function relayCallErrorText(error: unknown): string {
+  const detail = ipcErrorText(error)
+  if (/fetch failed|ECONNREFUSED|ECONNRESET|socket hang up|ENOTFOUND|ETIMEDOUT/i.test(detail)) {
+    return '无法连接本地服务，请确认服务已启动后重试'
+  }
+  return detail
+}
+
 // ---------- 搜爆款请求 ----------
 
 /** 组装搜索请求：缓存档只传 keyword；实时档带 sort/days 并按白名单收敛参数。 */

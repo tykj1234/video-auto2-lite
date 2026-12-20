@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './icons'
 import { peer } from './peerApi'
-import { PEER_CHANGED_EVENT, errorText, chargedSuffix, type PeerRoute } from './peerUi'
+import { PEER_CHANGED_EVENT, notifyPeerChanged, errorText, chargedSuffix, type PeerRoute } from './peerUi'
+import { usePeerSyncState } from './usePeerSync'
 import { EmptyState } from './components/EmptyState'
 import { AccountCard } from './components/AccountCard'
 import { PeerHome } from './views/PeerHome'
@@ -36,12 +37,15 @@ export default function PeerMonitor({
   const [accounts, setAccounts] = useState<PeerAccount[]>([])
   const [relayReady, setRelayReady] = useState(true)
   const [loading, setLoading] = useState(true)
-  const [syncingId, setSyncingId] = useState('')
-  const [syncingAll, setSyncingAll] = useState(false)
   const [progress, setProgress] = useState<PeerSyncProgress | null>(null)
   const [confirmId, setConfirmId] = useState('')
   const [addOpen, setAddOpen] = useState(false)
   const [detail, setDetail] = useState<{ awemeId: string } | null>(null)
+  // 详情弹窗里保存过文案后加一，让作品列表重新读库，更新「已提取文案」标记。
+  const [worksVersion, setWorksVersion] = useState(0)
+  // 同步状态集中在一处：哪个账号在同步、是否批量中，左栏、作品页、全部同步按钮共用。
+  const syncState = usePeerSyncState()
+  const syncBusy = syncState.batch || syncState.accounts.length > 0
 
   async function load() {
     try {
@@ -67,35 +71,53 @@ export default function PeerMonitor({
     }
   }, [])
 
+  function closeDetail() {
+    setDetail(null)
+    setWorksVersion((value) => value + 1)
+  }
+
+  // Esc 关闭弹窗：详情优先，其次添加对标。
+  useEffect(() => {
+    if (!detail && !addOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      if (detail) {
+        setDetail(null)
+        setWorksVersion((value) => value + 1)
+      } else {
+        setAddOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [detail, addOpen])
+
   const activeAccount = accounts.find((item) => item.id === accountId) || null
 
   async function syncOne(id: string) {
-    setSyncingId(id)
     try {
       const result = await peer.syncAccount(id)
       if (result.ok) onToast(`同步完成：共 ${result.total || 0} 条作品（新增 ${result.inserted || 0}）${chargedSuffix(result.charged_cents)}`)
       else onToast(`同步失败：${result.error || '请稍后重试'}`)
-      await load()
+      // 左栏和总览的统计都监听这个事件，各自刷新。
+      notifyPeerChanged()
     } catch (error) {
       onToast(`同步失败：${errorText(error)}`)
-    } finally {
-      setSyncingId('')
     }
   }
 
   async function syncAll() {
-    if (!accounts.length) return
-    setSyncingAll(true)
+    if (!accounts.length || syncBusy) return
     setProgress(null)
     try {
       const result = await peer.syncAll((next) => setProgress(next))
       const charged = formatChargedCents(result.charged_cents)
-      onToast(`批量同步完成：成功 ${result.ok_count} 个，失败 ${result.fail_count} 个${charged ? `，扣费 ${charged}` : ''}`)
-      await load()
+      const firstError = result.errors && result.errors.length ? `；首个失败原因：${result.errors[0].slice(0, 60)}` : ''
+      onToast(`批量同步完成：成功 ${result.ok_count} 个，失败 ${result.fail_count} 个${charged ? `，扣费 ${charged}` : ''}${firstError}`)
+      notifyPeerChanged()
     } catch (error) {
       onToast(`全部同步失败：${errorText(error)}`)
     } finally {
-      setSyncingAll(false)
       setProgress(null)
     }
   }
@@ -105,12 +127,12 @@ export default function PeerMonitor({
       await peer.deleteAccount(id)
       setConfirmId('')
       // 右侧正显示它的作品时回到总览。
-      if (id === accountId) {
+      if (pane === 'works' && id === accountId) {
         setAccountId('')
         setPane('home')
       }
       onToast('已删除监控账号及其作品')
-      await load()
+      notifyPeerChanged()
     } catch (error) {
       onToast(`删除失败：${errorText(error)}`)
     }
@@ -160,9 +182,9 @@ export default function PeerMonitor({
           <p>监控同行爆款作品，提取文案一键改写</p>
         </div>
         <div className="m-subhead-right">
-          <button className="secondary" onClick={() => void syncAll()} disabled={syncingAll || !accounts.length}>
+          <button className="secondary" onClick={() => void syncAll()} disabled={syncBusy || !accounts.length}>
             <Icon name="sync" size={16} />
-            {syncingAll ? '同步中' : '全部同步'}
+            {syncState.batch ? '同步中' : '全部同步'}
           </button>
           <button className="primary" onClick={() => setAddOpen(true)}>
             <Icon name="plus" size={16} />
@@ -207,7 +229,7 @@ export default function PeerMonitor({
                 key={account.id}
                 account={account}
                 active={pane === 'works' && account.id === accountId}
-                busy={syncingId === account.id}
+                busy={syncState.batch || syncState.accounts.includes(account.id)}
                 onOpen={() => void push({ view: 'works', accountId: account.id })}
                 onSync={() => void syncOne(account.id)}
                 onDelete={() => setConfirmId(account.id)}
@@ -224,6 +246,7 @@ export default function PeerMonitor({
             <PeerWorks
               key={activeAccount.id}
               accountId={activeAccount.id}
+              refreshToken={worksVersion}
               onBack={back}
               onPush={push}
               onToast={onToast}
@@ -247,13 +270,13 @@ export default function PeerMonitor({
       )}
 
       {detail && (
-        <div className="peer-modal-mask" onClick={() => setDetail(null)}>
+        <div className="peer-modal-mask" onClick={closeDetail}>
           <div className="peer-modal peer-modal-wide" onClick={(event) => event.stopPropagation()}>
             <PeerDetail
               awemeId={detail.awemeId}
-              onBack={() => setDetail(null)}
+              onBack={closeDetail}
               onCreateWithText={(text) => {
-                setDetail(null)
+                closeDetail()
                 onCreateWithText(text)
               }}
               onToast={onToast}

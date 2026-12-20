@@ -1,9 +1,14 @@
 // 电脑版桌面壳：侧边栏导航 + 各页面挂载。创作、作品页常驻挂载，切页只隐藏，草稿和列表状态不丢。
-// 页面组件（创作/作品/设置/权属/关于）在 App.tsx 里，与移动端共用；本文件只属于电脑版。
+// 页面组件（创作/作品/设置/权属/关于）在 pages/ 里，与移动端共用；本文件只属于电脑版。
 import { useEffect, useRef, useState } from 'react'
 import dragonIcon from './assets/dragon-icon.png'
-import { AboutPage, CreatePage, RightsPage, SettingsPage, TasksPage } from './App'
+import { AboutPage } from './pages/AboutPage'
+import { CreatePage } from './pages/CreatePage'
+import { RightsPage } from './pages/RightsPage'
+import { SettingsPage } from './pages/SettingsPage'
+import { TasksPage } from './pages/TasksPage'
 import { parseDraft, serializeDraft, type CreateDraft } from '../../shared/draft'
+import { formatChargedCents } from '../../shared/peerPure'
 import type { VideoTask } from '../../shared/types'
 import PeerMonitor from './peer/PeerMonitor'
 import { PeerRewritePage } from './peer/views/PeerRewritePage'
@@ -90,8 +95,8 @@ export default function DesktopShell() {
     const onSynced = (event: Event) => {
       const detail = (event as CustomEvent<{ ok_count?: number; fail_count?: number; charged_cents?: number }>).detail || {}
       const fail = Number(detail.fail_count || 0)
-      const charged = Number(detail.charged_cents || 0)
-      showToast(`每日 08:00 自动同步完成：成功 ${Number(detail.ok_count || 0)} 个${fail ? `，失败 ${fail} 个` : ''}${charged > 0 ? `，扣费 ¥${(charged / 100).toFixed(2)}` : ''}`)
+      const charged = formatChargedCents(detail.charged_cents)
+      showToast(`每日 08:00 自动同步完成：成功 ${Number(detail.ok_count || 0)} 个${fail ? `，失败 ${fail} 个` : ''}${charged ? `，扣费 ${charged}` : ''}`)
     }
     window.addEventListener('video2:peer-synced', onSynced)
     return () => window.removeEventListener('video2:peer-synced', onSynced)

@@ -5,6 +5,7 @@ import { localAsrApi } from '../localAsr'
 import { peer } from '../peerApi'
 import { errorText } from '../peerUi'
 import { PeerHeader } from '../components/PeerHeader'
+import { dateText } from '../../../../shared/peerPure'
 import { formatBytes, localErrorHint, localProgressText, type LocalModelStatus, type LocalProgress } from '../../../../shared/peerTranscribe'
 
 export function PeerSettings({
@@ -91,7 +92,13 @@ export function PeerSettings({
       const saved = await peer.saveSettings({ auto_sync: next })
       setAutoSync(Boolean(saved.auto_sync))
       setLastAutoSync(saved.last_auto_sync_date || '')
-      onToast(next ? '已开启每日 08:00 自动同步（会产生少量供应商数据接口费用）' : '已关闭每日 08:00 自动同步')
+      // 当天 08:00 之后才打开开关时，当天记为已跑，实际从明天 08:00 开始，提示里说清楚。
+      const alreadyToday = saved.last_auto_sync_date === dateText(new Date())
+      onToast(next
+        ? alreadyToday
+          ? '已开启每日 08:00 自动同步：今天 08:00 已过，从明天 08:00 开始执行（会产生少量供应商数据接口费用）'
+          : '已开启每日 08:00 自动同步（会产生少量供应商数据接口费用）'
+        : '已关闭每日 08:00 自动同步')
     } catch (error) {
       setAutoSync(!next)
       onToast(`设置失败：${errorText(error)}`)

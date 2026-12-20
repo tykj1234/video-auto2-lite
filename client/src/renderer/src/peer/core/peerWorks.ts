@@ -111,26 +111,31 @@ export async function searchPeerHot(keyword: string, options: PeerSearchOptions 
     }
     items.push(item)
     // 搜到的作品落库一份（不覆盖已监控账号的作品），详情页才能继续改写/制作视频。
+    // 落库失败不影响本次搜索结果展示，只是这条作品的详情页暂时打不开。
     const existing = await dbGet<PeerWork>('peer_works', awemeId)
     if (!existing) {
-      await dbPut('peer_works', {
-        aweme_id: awemeId,
-        account_id: `hot_${item.author_uid || 'unknown'}`,
-        account_nickname: item.author_nickname,
-        desc_text: item.desc_text,
-        cover_url: item.cover_url,
-        video_url: item.video_url,
-        duration_ms: item.duration_ms,
-        create_time: item.create_time,
-        digg_count: item.digg_count,
-        comment_count: item.comment_count,
-        collect_count: item.collect_count,
-        share_count: item.share_count,
-        is_image: item.is_image,
-        is_new: false,
-        transcript_status: 'none',
-        synced_at: syncedAt,
-      })
+      try {
+        await dbPut('peer_works', {
+          aweme_id: awemeId,
+          account_id: `hot_${item.author_uid || 'unknown'}`,
+          account_nickname: item.author_nickname,
+          desc_text: item.desc_text,
+          cover_url: item.cover_url,
+          video_url: item.video_url,
+          duration_ms: item.duration_ms,
+          create_time: item.create_time,
+          digg_count: item.digg_count,
+          comment_count: item.comment_count,
+          collect_count: item.collect_count,
+          share_count: item.share_count,
+          is_image: item.is_image,
+          is_new: false,
+          transcript_status: 'none',
+          synced_at: syncedAt,
+        })
+      } catch {
+        // 本地数据库写不进去时忽略，界面照常显示搜索结果。
+      }
     }
   }
   return {

@@ -13,6 +13,7 @@
     "test": "node --test src/shared/*.test.mjs",
     "check:mobile": "npm --prefix ../mobile run type-check && npm --prefix ../mobile run test:core && npm --prefix ../mobile run build",
     "check:all": "node scripts/verify-all.mjs",
+    "walkthrough:peer": "node scripts/walkthrough-peer.mjs",
     "build:win": "npm run build && electron-builder --win --x64 --publish=never && node scripts/archive-release.mjs",
     "archive:release": "node scripts/archive-release.mjs",
     "release": "npm run build && electron-builder --win --x64 --publish=always"

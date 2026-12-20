@@ -1,4 +1,6 @@
 // 作品同步：单个账号同步和多账号批量同步，落库作品并更新账号统计。
+// 正在同步的账号和批量同步状态集中在这里，左栏、作品页、每日自动同步共用同一份，
+// 避免同一账号被两个入口同时同步（重复扣费）。
 import { dbGet, dbGetAll, dbPut } from '../db'
 import { relayDataPost } from './peerRelay'
 import { cardFromAuthor, normalizeAccountRecord } from './peerAccounts'
@@ -6,6 +8,51 @@ import { PEER_PAGE_SIZE, type PeerAccount, type PeerSyncAllResult, type PeerSync
 import { DATA_BATCH_WORKS_ENDPOINT, DATA_WORKS_ENDPOINT, dataErrorText, nowText, toInt } from '../../../../shared/peerPure'
 
 const BATCH_MAX_ACCOUNTS = 20
+
+// ---------- 同步状态（所有入口共用） ----------
+
+export interface PeerSyncState {
+  /** 是否正在「全部同步」。 */
+  batch: boolean
+  /** 正在逐个同步的账号 ID。 */
+  accounts: string[]
+}
+
+const syncingIds = new Set<string>()
+let batchActive = false
+const syncStateListeners = new Set<() => void>()
+let syncStateSnapshot: PeerSyncState = { batch: false, accounts: [] }
+
+function refreshSyncSnapshot(): void {
+  syncStateSnapshot = { batch: batchActive, accounts: [...syncingIds] }
+  for (const listener of Array.from(syncStateListeners)) {
+    try {
+      listener()
+    } catch {
+      // 界面监听出错不影响同步本身。
+    }
+  }
+}
+
+/** 订阅同步状态变化；返回值用于取消订阅。 */
+export function onPeerSyncStateChange(listener: () => void): () => void {
+  syncStateListeners.add(listener)
+  return () => {
+    syncStateListeners.delete(listener)
+  }
+}
+
+/** 当前同步状态快照。状态没变时返回同一个对象，可以直接交给 useSyncExternalStore。 */
+export function peerSyncState(): PeerSyncState {
+  return syncStateSnapshot
+}
+
+/** 是否有同步在跑（单个或批量）。每日自动同步据此避让，不跟手动同步撞车。 */
+export function isPeerSyncBusy(): boolean {
+  return batchActive || syncingIds.size > 0
+}
+
+// ---------- 落库 ----------
 
 function normalizeWork(
   item: Record<string, unknown>,
@@ -76,7 +123,11 @@ async function applyAccountWorks(
   data: Record<string, unknown>,
   page: number,
   markNew: boolean,
-): Promise<{ total: number; inserted: number; updated: number; charged_cents: number }> {
+): Promise<{ total: number; inserted: number; updated: number; charged_cents: number; deleted: boolean }> {
+  const charged_cents = toInt(data.charged_cents)
+  // 同步期间账号被删掉了：结果直接丢弃，不把账号和作品写回来。
+  const latest = await dbGet<PeerAccount>('peer_accounts', account.id)
+  if (!latest) return { total: 0, inserted: 0, updated: 0, charged_cents, deleted: true }
   const rawItems = Array.isArray(data.works) ? data.works : []
   const syncedAt = nowText()
   const works: PeerWork[] = []
@@ -97,7 +148,6 @@ async function applyAccountWorks(
     await dbPut('peer_works', work)
   }
   const patch = authorPatch(data)
-  const latest = (await dbGet<PeerAccount>('peer_accounts', account.id)) || account
   const all = (await dbGetAll<PeerWork>('peer_works')).filter((item) => item.account_id === account.id)
   const next: PeerAccount = {
     ...normalizeAccountRecord(latest),
@@ -111,11 +161,13 @@ async function applyAccountWorks(
     synced_pages: Math.max(page, toInt(latest.synced_pages) || 0),
   }
   await dbPut('peer_accounts', next)
-  return { total: works.length, inserted, updated, charged_cents: toInt(data.charged_cents) }
+  return { total: works.length, inserted, updated, charged_cents, deleted: false }
 }
 
 async function markAccountFailed(account: PeerAccount, message: string): Promise<void> {
-  const latest = (await dbGet<PeerAccount>('peer_accounts', account.id)) || account
+  const latest = await dbGet<PeerAccount>('peer_accounts', account.id)
+  // 同步期间账号被删掉了，不再写回。
+  if (!latest) return
   const streak = toInt(latest.fail_streak) + 1
   await dbPut('peer_accounts', {
     ...normalizeAccountRecord(latest),
@@ -126,7 +178,7 @@ async function markAccountFailed(account: PeerAccount, message: string): Promise
   })
 }
 
-export async function syncPeerAccount(accountId: string, page = 1): Promise<PeerSyncResult> {
+async function runAccountSync(accountId: string, page = 1): Promise<PeerSyncResult> {
   const stored = await dbGet<PeerAccount>('peer_accounts', accountId)
   if (!stored) return { ok: false, account_id: accountId, error: '账号不存在' }
   const account = normalizeAccountRecord(stored)
@@ -141,6 +193,9 @@ export async function syncPeerAccount(accountId: string, page = 1): Promise<Peer
   try {
     const data = await relayDataPost(DATA_WORKS_ENDPOINT, { ...input, max: PEER_PAGE_SIZE, page: pageNo })
     const applied = await applyAccountWorks(account, data, pageNo, pageNo === 1)
+    if (applied.deleted) {
+      return { ok: false, account_id: accountId, error: '账号已删除，同步结果已丢弃' }
+    }
     return {
       ok: true,
       account_id: accountId,
@@ -157,6 +212,19 @@ export async function syncPeerAccount(accountId: string, page = 1): Promise<Peer
   }
 }
 
+export async function syncPeerAccount(accountId: string, page = 1): Promise<PeerSyncResult> {
+  if (batchActive) return { ok: false, account_id: accountId, error: '正在全部同步，请稍候再试' }
+  if (syncingIds.has(accountId)) return { ok: false, account_id: accountId, error: '该账号正在同步中，请稍候' }
+  syncingIds.add(accountId)
+  refreshSyncSnapshot()
+  try {
+    return await runAccountSync(accountId, page)
+  } finally {
+    syncingIds.delete(accountId)
+    refreshSyncSnapshot()
+  }
+}
+
 /**
  * 多账号批量同步（/v1/data/douyin/accounts/works）：
  * - 每批最多 20 个账号，按成功账号数计费，失败账号不扣费；
@@ -164,6 +232,21 @@ export async function syncPeerAccount(accountId: string, page = 1): Promise<Peer
  * - 失败账号保留在结果里（状态 failed），之后单独点「同步」重试即可，不会重复扣已成功的账号。
  */
 export async function syncAllPeerAccounts(
+  onProgress?: (progress: PeerSyncProgress) => void,
+): Promise<PeerSyncAllResult> {
+  if (batchActive) throw new Error('正在全部同步，请稍候')
+  if (syncingIds.size > 0) throw new Error('有账号正在同步中，请等它完成后再点「全部同步」')
+  batchActive = true
+  refreshSyncSnapshot()
+  try {
+    return await runBatchSync(onProgress)
+  } finally {
+    batchActive = false
+    refreshSyncSnapshot()
+  }
+}
+
+async function runBatchSync(
   onProgress?: (progress: PeerSyncProgress) => void,
 ): Promise<PeerSyncAllResult> {
   const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
@@ -221,7 +304,7 @@ export async function syncAllPeerAccounts(
       // 旧版供应商没有批量接口时回退逐个同步（逐个按次计费，失败不扣）。
       if (message.includes('未提供该数据接口')) {
         for (const account of sendable) {
-          const result = await syncPeerAccount(account.id)
+          const result = await runAccountSync(account.id)
           if (result.ok) {
             okCount += 1
             charged += toInt(result.charged_cents)
@@ -260,8 +343,8 @@ export async function syncAllPeerAccounts(
       const record = resultMap.get(inputKey(input))
       if (record && record.ok === true && record.data && typeof record.data === 'object') {
         try {
-          await applyAccountWorks(account, record.data as Record<string, unknown>, 1, true)
-          okCount += 1
+          const applied = await applyAccountWorks(account, record.data as Record<string, unknown>, 1, true)
+          if (!applied.deleted) okCount += 1
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error)
           failCount += 1

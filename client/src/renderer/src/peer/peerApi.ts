@@ -1,5 +1,6 @@
-// 同行监控对界面暴露的接口。形状与手机版的 window.video2.peer 一致，
-// 电脑版直接在渲染层调用，不经过预加载通道。
+// 同行监控对界面暴露的接口。形状与手机版的 window.video2.peer 一致。
+// 电脑版的区别只在最底层：发请求走主进程通道 window.video2Peer（见 core/peerRelay.ts），
+// 这一层只做组装，界面不直接碰通道。
 import type {
   PeerAccount,
   PeerCard,
@@ -24,11 +25,7 @@ import {
   resolvePeerLink,
 } from './core/peerAccounts'
 import { proofreadPeerText, rewritePeerWork } from './core/peerChat'
-import {
-  checkDailyPeerSync,
-  loadPeerSettings,
-  savePeerSettings,
-} from './core/peerSettings'
+import { loadPeerSettings, savePeerSettings } from './core/peerSettings'
 import { syncAllPeerAccounts, syncPeerAccount } from './core/peerSync'
 import {
   getPeerWorkDetail,
@@ -57,7 +54,6 @@ export interface PeerApi {
   rewrite(awemeId: string, options?: { count?: number }): Promise<{ items: PeerRewrite[]; model: string; usage: ChatUsage | null; cost: number | null }>
   search(keyword: string, options?: PeerSearchOptions): Promise<PeerSearchResult>
   stats(): Promise<{ accounts: number; works: number; new_works: number }>
-  checkDailySync(): Promise<{ ran: boolean; ok_count?: number; fail_count?: number; reason?: string }>
 }
 
 export const peer: PeerApi = {
@@ -78,5 +74,4 @@ export const peer: PeerApi = {
   rewrite: (awemeId, options) => rewritePeerWork(awemeId, options),
   search: (keyword, options) => searchPeerHot(keyword, options),
   stats: () => peerStats(),
-  checkDailySync: () => checkDailyPeerSync(),
 }

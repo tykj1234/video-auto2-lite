@@ -15,7 +15,7 @@ let dbPromise: Promise<IDBDatabase> | null = null
 
 function openDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise
-  dbPromise = new Promise((resolve, reject) => {
+  const opening = new Promise<IDBDatabase>((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
       reject(new Error('当前环境不支持 IndexedDB'))
       return
@@ -30,7 +30,12 @@ function openDb(): Promise<IDBDatabase> {
     request.onsuccess = () => resolve(request.result)
     request.onerror = () => reject(request.error || new Error('打开本地数据库失败'))
   })
-  return dbPromise
+  dbPromise = opening
+  // 打开失败时清掉缓存，下次操作还能重试。
+  opening.catch(() => {
+    if (dbPromise === opening) dbPromise = null
+  })
+  return opening
 }
 
 function requestToPromise<T>(request: IDBRequest<T>): Promise<T> {
@@ -51,24 +56,28 @@ export async function dbGet<T>(store: PeerDbStore, key: string): Promise<T | nul
   }
 }
 
+/** 写入并等事务真正落盘；失败时抛错，由调用方决定是提示用户还是继续。 */
 export async function dbPut<T>(store: PeerDbStore, value: T): Promise<void> {
-  try {
-    const db = await openDb()
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite')
-    await requestToPromise(tx.objectStore(store).put(value as unknown as IDBValidKey))
-  } catch {
-    // 持久化失败不阻断主流程。
-  }
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error || new Error('本地数据库写入失败'))
+    tx.onerror = () => reject(tx.error || new Error('本地数据库写入失败'))
+    tx.objectStore(store).put(value as unknown as IDBValidKey)
+  })
 }
 
+/** 删除并等事务真正落盘；失败时抛错。 */
 export async function dbDelete(store: PeerDbStore, key: string): Promise<void> {
-  try {
-    const db = await openDb()
+  const db = await openDb()
+  await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, 'readwrite')
-    await requestToPromise(tx.objectStore(store).delete(key))
-  } catch {
-    // 忽略删除失败。
-  }
+    tx.oncomplete = () => resolve()
+    tx.onabort = () => reject(tx.error || new Error('本地数据库删除失败'))
+    tx.onerror = () => reject(tx.error || new Error('本地数据库删除失败'))
+    tx.objectStore(store).delete(key)
+  })
 }
 
 export async function dbGetAll<T>(store: PeerDbStore): Promise<T[]> {

@@ -1,5 +1,5 @@
 // 搜爆款（右侧内容区）：按关键词搜热门作品，分缓存档和实时档。
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { peer } from '../peerApi'
 import { errorText, type PeerRoute } from '../peerUi'
@@ -9,6 +9,8 @@ import type { PeerSearchItem, PeerSearchMode } from '../../../../shared/peerType
 import { formatChargedCents, formatCount, formatPublishTime } from '../../../../shared/peerPure'
 
 export const SEARCH_STORE_KEY = 'video2:peer:search:v1'
+// 后端对关键词的长度上限。
+const MAX_KEYWORD_LENGTH = 100
 
 export interface PeerSearchState {
   keyword: string
@@ -17,6 +19,7 @@ export interface PeerSearchState {
   mode: PeerSearchMode
   sort: 'like' | 'general'
   days: number
+  hasMore?: boolean
 }
 
 export function loadSearchState(): PeerSearchState | null {
@@ -33,6 +36,7 @@ export function loadSearchState(): PeerSearchState | null {
       mode: parsed.mode === 'realtime' ? 'realtime' : 'cache',
       sort: parsed.sort === 'general' ? 'general' : 'like',
       days,
+      hasMore: parsed.hasMore === true,
     }
   } catch {
     return null
@@ -63,7 +67,8 @@ export function PeerSearch({
   onPush: (route: PeerRoute) => void
   onToast: (message: string) => void
 }) {
-  const initial = loadSearchState()
+  // 会话里恢复上次结果只读一次，之后由状态自己维护。
+  const [initial] = useState(loadSearchState)
   const [input, setInput] = useState(initial?.keyword || '')
   const [keyword, setKeyword] = useState(initial?.keyword || '')
   const [items, setItems] = useState<PeerSearchItem[]>(initial?.items || [])
@@ -72,16 +77,24 @@ export function PeerSearch({
   const [sort, setSort] = useState<'like' | 'general'>(initial?.sort || 'like')
   const [days, setDays] = useState<number>(initial?.days || 0)
   const [resultMode, setResultMode] = useState<PeerSearchMode>(initial?.mode || 'cache')
-  const [hasMore, setHasMore] = useState(false)
+  const [hasMore, setHasMore] = useState(Boolean(initial?.hasMore))
   const [searching, setSearching] = useState(false)
   const [error, setError] = useState('')
+  // 回车可以连按：用 ref 做闸门，请求没回来之前不再发第二次（每次搜索都计费）。
+  const searchingRef = useRef(false)
 
   async function doSearch() {
+    if (searchingRef.current) return
     const word = input.trim()
     if (!word) {
       setError('请输入搜索关键词')
       return
     }
+    if (word.length > MAX_KEYWORD_LENGTH) {
+      setError(`关键词太长，请控制在 ${MAX_KEYWORD_LENGTH} 个字以内`)
+      return
+    }
+    searchingRef.current = true
     setSearching(true)
     setError('')
     try {
@@ -92,7 +105,7 @@ export function PeerSearch({
       setSearchAt(at)
       setResultMode(result.mode)
       setHasMore(result.has_more)
-      saveSearchState({ keyword: word, items: result.items, at, mode, sort, days })
+      saveSearchState({ keyword: word, items: result.items, at, mode: result.mode, sort, days, hasMore: result.has_more })
       const charged = formatChargedCents(result.charged_cents)
       onToast(`搜到 ${result.items.length} 条${result.mode === 'realtime' ? '实时' : ''}作品${result.billed ? `（本次已按次计费${charged ? ` ${charged}` : ''}）` : ''}`)
     } catch (err) {
@@ -100,6 +113,7 @@ export function PeerSearch({
       setError(message)
       onToast(message)
     } finally {
+      searchingRef.current = false
       setSearching(false)
     }
   }
@@ -115,7 +129,10 @@ export function PeerSearch({
           placeholder="输入关键词，例如：爆款文案 / 零食测评"
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') void doSearch()
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              void doSearch()
+            }
           }}
         />
         <button onClick={() => void doSearch()} disabled={searching}>{searching ? '搜索中' : '搜索'}</button>

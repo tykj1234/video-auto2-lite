@@ -1,5 +1,5 @@
 // 添加对标：粘贴链接/抖音号 → 解析 → 添加并同步作品（电脑版用弹窗打开）。
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { peer } from '../peerApi'
 import { errorText, chargedSuffix, type PeerRoute } from '../peerUi'
@@ -23,6 +23,15 @@ export function PeerAdd({
   const [adding, setAdding] = useState(false)
   const [error, setError] = useState('')
   const [showHelp, setShowHelp] = useState(false)
+  // 弹窗关掉后组件卸载，异步流程回来时据此判断要不要继续跳转。
+  // 挂载时重新置回 true：开发模式的严格模式会挂载、卸载、再挂载一次，不能只靠初始值。
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
 
   async function pasteFromClipboard() {
     try {
@@ -77,6 +86,8 @@ export function PeerAdd({
         if (sync.ok) onToast(`同步完成：共 ${sync.total || 0} 条作品${chargedSuffix(sync.charged_cents)}`)
         else onToast(`账号已添加，同步失败：${sync.error || '请稍后手动同步'}`)
       }
+      // 弹窗中途被关掉了：账号已经添加好，不再自动跳转，免得把用户带到别处。
+      if (!aliveRef.current) return
       onPush({ view: 'works', accountId: added.id })
     } catch (err) {
       setError(errorText(err))
@@ -149,7 +160,7 @@ export function PeerAdd({
               ? '已在监控，去查看作品'
               : adding ? '正在添加并同步作品…' : '添加账号'}
           </button>
-          <p className="p-hint">每次同步作品 ¥0.10/次（失败不扣费），单账号每次拉取最近 50 条作品；作品更多的可在作品页逐页加载（每页各 ¥0.10）。</p>
+          <p className="p-hint">解析和同步都走供应商数据接口、按次计费（各 ¥0.10/次，失败不扣费）；单账号每次拉取最近 50 条作品，作品更多的可在作品页逐页加载（每页各 ¥0.10）。</p>
         </div>
       )}
     </div>

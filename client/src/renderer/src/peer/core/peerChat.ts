@@ -2,20 +2,29 @@
 import { dbGet, dbPut } from '../db'
 import { ensurePeerEnv, getActiveProvider } from '../peerEnv'
 import { newId } from './peerId'
-import { chatCompletions, resolveChatModel, chatUsageCost } from './peerRelay'
+import { NO_PROVIDER_TEXT, chatCompletions, resolveChatModel, chatUsageCost } from './peerRelay'
 import type { PeerRewrite, PeerTranscript, PeerWork } from '../../../../shared/peerTypes'
 import { chatUsage, chatContent, cleanProofreadContent, normalizeBaseUrl, nowText, parseRewriteResponse, type ChatUsage } from '../../../../shared/peerPure'
 
 const REWRITE_ANGLES = ['痛点开场', '场景故事', '对比测评', '悬念提问', '数据实锤', '老板口吻']
+// 后端单条对话内容上限 2 万字，提示词本身还要占几百字，这里留出余量。
+const MAX_SOURCE_CHARS = 15000
+
+function checkSourceLength(source: string): void {
+  if (source.length > MAX_SOURCE_CHARS) {
+    throw new Error(`文案太长（${source.length} 字），请控制在 ${MAX_SOURCE_CHARS} 字以内，或分段后再试`)
+  }
+}
 
 /** 用当前供应商对话模型校对语音识别文案（修同音字/错别字/标点，不改写风格、不扩写）。 */
 export async function proofreadPeerText(text: string): Promise<{ text: string; model: string; usage: ChatUsage | null; cost: number | null }> {
   const source = String(text || '').trim()
   if (!source) throw new Error('请先提取或填写文案，再点 AI 校对')
+  checkSourceLength(source)
   await ensurePeerEnv()
   const provider = getActiveProvider()
   if (!provider || !provider.has_key) {
-    throw new Error('请先在「设置 → 供应商与模型」配置供应商和 API Key')
+    throw new Error(NO_PROVIDER_TEXT)
   }
   const base = normalizeBaseUrl(provider.base_url)
   const model = await resolveChatModel(provider.model_ids || [])
@@ -58,11 +67,12 @@ export async function rewritePeerWork(
   const transcript = await dbGet<PeerTranscript>('peer_transcripts', awemeId)
   const sourceText = String(transcript?.corrected_text || work.desc_text || '').trim()
   if (!sourceText) throw new Error('请先提取或填写文案，再点 AI 改写')
+  checkSourceLength(sourceText)
 
   await ensurePeerEnv()
   const provider = getActiveProvider()
   if (!provider || !provider.has_key) {
-    throw new Error('请先在「设置 → 供应商与模型」配置供应商和 API Key')
+    throw new Error(NO_PROVIDER_TEXT)
   }
   const base = normalizeBaseUrl(provider.base_url)
   const model = await resolveChatModel(provider.model_ids || [])

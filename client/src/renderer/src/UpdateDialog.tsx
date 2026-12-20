@@ -27,7 +27,7 @@ export function UpdateDialog() {
     })
     return () => {
       alive = false
-      off?.()
+      off()
     }
   }, [])
 

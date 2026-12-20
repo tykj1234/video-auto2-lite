@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, session } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { LiteApi } from './api'
 import { BackendManager } from './backend'
 import { clientLog, configureClientLogging, getClientLogPath, openLogDirectory } from './logger'
@@ -8,12 +9,19 @@ import { handleStartupRollback } from './rollback'
 import { createSettingsStore, selectDownloadDir } from './settings'
 import { UpdaterManager } from './updater/UpdaterManager'
 import { getManualDownloadUrl, getUpdateDownloadLinks, normalizeWebUrl } from './updateSources'
+import { isOwnPageUrl } from '../shared/ownPage'
 
 const settings = createSettingsStore()
 const backend = new BackendManager(settings)
 const api = new LiteApi(settings)
 const updater = new UpdaterManager()
 let mainWindow: BrowserWindow | null = null
+
+// 只把 http/https 地址交给系统浏览器，其它协议（file:、javascript: 等）一律忽略。
+function openInSystemBrowser(url: string) {
+  const normalized = normalizeWebUrl(url)
+  if (normalized) void shell.openExternal(normalized)
+}
 
 function registerIpc() {
   ipcMain.handle('settings:get', () => settings.store)
@@ -159,10 +167,23 @@ function createWindow() {
 
   // electron-vite 注入的是 ELECTRON_RENDERER_URL；兼容旧变量名。
   const devServerUrl = process.env.ELECTRON_RENDERER_URL || process.env.VITE_DEV_SERVER_URL
+  const rendererFile = join(__dirname, '../renderer/index.html')
+  const homeUrl = devServerUrl || pathToFileURL(rendererFile).href
+  // 窗口只停留在自己的页面里：页面想把窗口带到外部网址时拦下来，改由系统浏览器打开。
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (isOwnPageUrl(url, homeUrl)) return
+    event.preventDefault()
+    openInSystemBrowser(url)
+  })
+  // 页面里要求开新窗口的链接（target=_blank、window.open）同样交给系统浏览器，不另开窗口。
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    openInSystemBrowser(url)
+    return { action: 'deny' }
+  })
   if (devServerUrl) {
     mainWindow.loadURL(devServerUrl)
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    mainWindow.loadFile(rendererFile)
   }
 }
 

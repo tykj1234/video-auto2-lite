@@ -12,7 +12,7 @@ from pathlib import Path
 
 from generators.newapi_generator import NewApiVideoGenerator
 from model_pricing import cost_from_usage
-from relay_config import get_base_url
+from relay_config import get_api_key, get_base_url, redact_secret
 from paths import DATA_DIR, OUTPUTS_DIR
 from storage.database import (
     claim_next_task,
@@ -118,7 +118,8 @@ def _run_task(task: dict) -> None:
         update_task(
             task_id,
             status="failed",
-            error=str(exc)[:2000],
+            # 失败原因会存库并显示在任务详情里，个别的上游报错会回显 Key，打码后再存。
+            error=redact_secret(exc, get_api_key())[:2000],
             finished_at=time.strftime("%Y-%m-%d %H:%M:%S"),
         )
 

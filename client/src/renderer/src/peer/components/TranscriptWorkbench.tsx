@@ -120,12 +120,13 @@ export function TranscriptWorkbench({
       const textValue = String(result.text || '').trim()
       setText(textValue)
       // 识别完自动落库，避免用户忘记保存。
+      let saved = true
       try {
         setTranscript(await peer.saveTranscript(awemeId, textValue))
       } catch {
-        // 自动保存失败不影响展示，用户可手动点保存。
+        saved = false
       }
-      onToast(localResultSummary(result))
+      onToast(saved ? localResultSummary(result) : `${localResultSummary(result)}；自动保存失败，请点「保存文案」重试`)
     } catch (err) {
       const hint = localErrorHint(errorText(err))
       setLocalError(hint)
@@ -198,14 +199,15 @@ export function TranscriptWorkbench({
       const result = await peer.proofread(text.trim())
       const corrected = String(result.text || '').trim()
       setText(corrected)
+      let saved = true
       try {
         setTranscript(await peer.saveTranscript(awemeId, corrected))
       } catch {
-        // 自动保存失败不影响展示，用户可手动点保存。
+        saved = false
       }
       setProofreadActual({ text: corrected, usage: result.usage, cost: result.cost, model: result.model })
       const usageText = formatChatUsage(result.usage, result.cost)
-      onToast(`AI 校对完成（${result.model}${usageText ? `，${usageText}` : ''}），已自动保存`)
+      onToast(`AI 校对完成（${result.model}${usageText ? `，${usageText}` : ''}）${saved ? '，已自动保存' : '；自动保存失败，请点「保存文案」重试'}`)
     } catch (err) {
       const message = errorText(err)
       onError(message)
@@ -225,9 +227,9 @@ export function TranscriptWorkbench({
     onError('')
     const sourceText = text
     try {
-      // 先把当前文案落库，避免改写基于旧文案。
+      // 先把当前文案落库，避免改写基于旧文案；同时更新状态，徽标才会从「未提取」变成「已提取」。
       if (text.trim() !== (transcript?.corrected_text || '')) {
-        await peer.saveTranscript(awemeId, text.trim())
+        setTranscript(await peer.saveTranscript(awemeId, text.trim()))
       }
       const result = await peer.rewrite(awemeId, { count: rwCount })
       setRewriteActual({ source: sourceText, usage: result.usage, cost: result.cost, model: result.model })

@@ -8,6 +8,7 @@ from typing import Optional
 import httpx
 
 from generators.newapi_models import is_gateway_video_model
+from relay_config import redact_secret
 
 
 class RelayClientError(RuntimeError):
@@ -162,16 +163,20 @@ async def fetch_models(base_url: str, api_key: str) -> dict:
                 headers={"Authorization": f"Bearer {key}"},
             )
     except httpx.HTTPError as exc:
-        raise RelayClientError(f"连接中转失败：{exc}") from exc
+        # 异常文字可能带出请求头里的 Key，打码后再拼进报错。
+        raise RelayClientError(f"连接中转失败：{redact_secret(exc, key)}") from exc
 
     latency_ms = int((time.perf_counter() - started) * 1000)
     if response.status_code in (401, 403):
         code, message = _error_detail(response)
-        raise RelayClientError(_auth_error_message(response.status_code, code, message))
+        raise RelayClientError(
+            redact_secret(_auth_error_message(response.status_code, code, message), key)
+        )
     if response.status_code >= 400:
         code, message = _error_detail(response)
         detail = f"{code}: {message}" if code or message else (response.text or "")[:300]
-        raise RelayClientError(f"中转返回 HTTP {response.status_code}：{detail}")
+        # 个别网关会在报错里回显 Key，这段文字会进日志和界面。
+        raise RelayClientError(f"中转返回 HTTP {response.status_code}：{redact_secret(detail, key)}")
 
     try:
         payload = response.json()

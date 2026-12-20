@@ -1,9 +1,9 @@
 // 监控设置读写（本地存储）和每日 08:00 自动同步调度。
 import { dbGetAll } from '../db'
 import { ensurePeerEnv, isRelayReady } from '../peerEnv'
-import { syncAllPeerAccounts } from './peerSync'
+import { isPeerSyncBusy, syncAllPeerAccounts } from './peerSync'
 import type { PeerAccount, PeerSettings } from '../../../../shared/peerTypes'
-import { shouldRunDailySync } from '../../../../shared/peerPure'
+import { dateText, shouldRunDailySync } from '../../../../shared/peerPure'
 
 const SETTINGS_KEY = 'video2:peer:settings:v1'
 
@@ -50,11 +50,6 @@ export function savePeerSettings(patch: Partial<PeerSettings>): PeerSettings {
   return next
 }
 
-function dateText(date: Date): string {
-  const p = (x: number) => String(x).padStart(2, '0')
-  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`
-}
-
 // ---------- 每日 08:00 自动同步（默认关闭，开启会产生少量供应商数据接口费用） ----------
 
 let dailySyncRunning = false
@@ -62,24 +57,30 @@ let dailySyncRunning = false
 /** 补跑逻辑：应用在 08:00 后首次打开/回到前台时执行一次，当天只跑一次。 */
 export async function checkDailyPeerSync(): Promise<{ ran: boolean; ok_count?: number; fail_count?: number; reason?: string }> {
   if (dailySyncRunning) return { ran: false, reason: 'busy' }
-  const settings = loadPeerSettings()
-  const accounts = await dbGetAll<PeerAccount>('peer_accounts')
-  await ensurePeerEnv()
-  const now = new Date()
-  if (!shouldRunDailySync(settings, accounts.length, isRelayReady(), now)) return { ran: false }
+  // 一开始就占位：启动后 3 秒的首次检查和切回窗口的检查可能同时进来，
+  // 等几个 await 之后才置位的话两次都会通过判定，当天就跑了两遍。
   dailySyncRunning = true
-  // 先记日期再同步：避免同步中途被关窗口后反复触发重复扣费。
-  savePeerSettings({ last_auto_sync_date: dateText(now) })
   try {
-    const result = await syncAllPeerAccounts()
+    const settings = loadPeerSettings()
+    const accounts = await dbGetAll<PeerAccount>('peer_accounts')
+    await ensurePeerEnv()
+    const now = new Date()
+    if (!shouldRunDailySync(settings, accounts.length, isRelayReady(), now)) return { ran: false }
+    // 手动同步正在跑时先让一让，不记日期，下一分钟的检查再补跑。
+    if (isPeerSyncBusy()) return { ran: false, reason: 'busy' }
+    // 先记日期再同步：避免同步中途被关窗口后反复触发重复扣费。
+    savePeerSettings({ last_auto_sync_date: dateText(now) })
     try {
-      window.dispatchEvent(new CustomEvent('video2:peer-synced', { detail: result }))
-    } catch {
-      // 非浏览器环境忽略事件派发。
+      const result = await syncAllPeerAccounts()
+      try {
+        window.dispatchEvent(new CustomEvent('video2:peer-synced', { detail: result }))
+      } catch {
+        // 非浏览器环境忽略事件派发。
+      }
+      return { ran: true, ok_count: result.ok_count, fail_count: result.fail_count }
+    } catch (error) {
+      return { ran: false, reason: error instanceof Error ? error.message : String(error) }
     }
-    return { ran: true, ok_count: result.ok_count, fail_count: result.fail_count }
-  } catch (error) {
-    return { ran: false, reason: error instanceof Error ? error.message : String(error) }
   } finally {
     dailySyncRunning = false
   }

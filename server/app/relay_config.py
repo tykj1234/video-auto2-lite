@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
@@ -15,6 +16,8 @@ from typing import Optional
 
 from config import settings
 from default_relay import is_default_relay
+
+logger = logging.getLogger("video2.relay-config")
 
 _STATE_FILE = settings.data_dir / "relay_settings.json"
 _LOCK = threading.RLock()
@@ -92,6 +95,40 @@ def _clean_base_url(value, *, required: bool) -> str:
     return base
 
 
+def has_illegal_secret_chars(value) -> bool:
+    """Key 只能由可见的英文字符和符号组成。夹着空格、换行或中文的 Key 放不进请求头，底层库的报错文字里还会带出 Key 本身。"""
+    return any(not 0x21 <= ord(ch) <= 0x7E for ch in str(value or ""))
+
+
+def _clean_api_key(value) -> str:
+    key = str(value or "").strip()
+    if has_illegal_secret_chars(key):
+        raise ValueError("API Key 只能包含英文字母、数字和符号，不能有空格、换行或中文")
+    return key
+
+
+def redact_secret(text, secret: str) -> str:
+    """把文本里出现的密钥换成星号，用于写日志和拼报错提示。异常文字里的 Key 是转义后的写法（换行显示成 \\n），所以两种写法都替换。"""
+    value = str(text)
+    secret = str(secret or "")
+    if len(secret) < 6:
+        return value
+    for variant in (secret, secret.encode("unicode_escape").decode("ascii")):
+        value = value.replace(variant, "***")
+    return value
+
+
+def _stored_api_key(value, *, name: str = "") -> str:
+    """读取已保存的 Key。以前存进去的 Key 可能夹着空格或换行，发出去只会换来一条带出 Key 的报错，所以当作没有 Key，并留一条不含 Key 的提示。"""
+    key = str(value or "").strip()
+    if has_illegal_secret_chars(key):
+        logger.warning(
+            "已保存的 API Key 含空格、换行或中文，已停用，请重新保存 provider=%s", str(name)[:60]
+        )
+        return ""
+    return key
+
+
 def _active_provider() -> Optional[dict]:
     active_id = _state.get("active_provider_id")
     for provider in _state.get("providers") or []:
@@ -137,7 +174,7 @@ def _normalize_stored_provider(data: dict) -> Optional[dict]:
         "provider_name": _clean_provider_name(data.get("provider_name") or "当前中转"),
         "provider_type": _clean_provider_type(data.get("provider_type")),
         "base_url": base_url,
-        "api_key": str(data.get("api_key") or "").strip(),
+        "api_key": _stored_api_key(data.get("api_key"), name=data.get("provider_name") or ""),
         "model_ids": _clean_model_ids(data.get("model_ids")),
         "ref_mode": _clean_ref_mode(data.get("ref_mode")),
         "updated_at": str(data.get("updated_at") or ""),
@@ -146,7 +183,7 @@ def _normalize_stored_provider(data: dict) -> Optional[dict]:
 
 def _seed_environment_provider() -> None:
     base_url = normalize_base_url(settings.relay_base_url)
-    api_key = str(settings.relay_api_key or "").strip()
+    api_key = _stored_api_key(settings.relay_api_key, name="environment")
     if not base_url and not api_key:
         _state["providers"] = []
         _state["active_provider_id"] = None
@@ -373,7 +410,7 @@ def _update_provider_in_place(
     if base_url is not None:
         provider["base_url"] = _clean_base_url(base_url, required=True)
     if api_key is not None:
-        candidate_key = str(api_key or "").strip()
+        candidate_key = _clean_api_key(api_key)
         if candidate_key and "*" not in candidate_key:
             provider["api_key"] = candidate_key
     if model_ids is not None:
@@ -403,7 +440,7 @@ def create_provider_profile(
         "provider_name": _clean_provider_name(provider_name),
         "provider_type": _clean_provider_type(provider_type),
         "base_url": clean_base,
-        "api_key": str(api_key or "").strip(),
+        "api_key": _clean_api_key(api_key),
         "model_ids": _clean_model_ids(model_ids),
         "ref_mode": _clean_ref_mode(ref_mode),
         "updated_at": time.strftime("%Y-%m-%d %H:%M:%S"),

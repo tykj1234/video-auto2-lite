@@ -1,11 +1,11 @@
 // 供应商访问层（电脑版）：数据接口和对话模型都经本地后端转发，API Key 不进渲染层。
 // 短链跳转在主进程完成；费用按后端目录缓存的单价估算。
 import { ensurePeerEnv, getActiveProvider, isRelayReady, loadPeerEnv, modelsForBase, pricingForModel } from '../peerEnv'
-import { chatUsageCostWith, estimateChatCost, normalizeBaseUrl, pickChatModel, relayDataError, type ChatModelCandidate, type ChatUsage } from '../../../../shared/peerPure'
+import { chatUsageCostWith, estimateChatCost, normalizeBaseUrl, pickChatModel, relayCallErrorText, relayDataError, type ChatModelCandidate, type ChatUsage } from '../../../../shared/peerPure'
 
 // ---------- 供应商数据接口（经本地后端转发） ----------
 
-const NO_PROVIDER_TEXT = '请先在「设置 → 供应商与模型」配置供应商和 API Key（数据接口与 AI 改写共用同一个供应商 Key）'
+export const NO_PROVIDER_TEXT = '请先在「设置 → 供应商与模型」配置供应商和 API Key（数据接口与 AI 改写共用同一个供应商 Key）'
 
 /** 经本地后端转发到供应商；上游报错时后端原样带回状态码，这里沿用错误文案映射。 */
 export async function relayDataPost(path: string, payload: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -15,7 +15,8 @@ export async function relayDataPost(path: string, payload: Record<string, unknow
   try {
     response = await window.video2Peer.relayData(path, payload)
   } catch (error) {
-    throw new Error(`供应商连接失败：${error instanceof Error ? error.message : String(error)}`)
+    // 本地后端自己拒绝的（参数不对、未保存 Key 等）直接显示原因；连不上本地服务才提示连接失败。
+    throw new Error(relayCallErrorText(error))
   }
   const raw = response.body
   if (raw === null || raw === undefined) {
@@ -71,12 +72,12 @@ export async function resolveChatModel(fallbackIds: string[]): Promise<string> {
 
 export async function chatCompletions(body: Record<string, unknown>, label: string): Promise<unknown> {
   await ensurePeerEnv()
-  if (!isRelayReady()) throw new Error('请先在「设置 → 供应商与模型」配置供应商和 API Key')
+  if (!isRelayReady()) throw new Error(NO_PROVIDER_TEXT)
   let response: { status: number; body: unknown }
   try {
     response = await window.video2Peer.relayChat(body)
   } catch (error) {
-    throw new Error(`${label}请求失败：${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`${label}请求失败：${relayCallErrorText(error)}`)
   }
   if (response.status === 401 || response.status === 403) {
     throw new Error('供应商 API Key 无效或未授权，请检查「设置 → 供应商与模型」')

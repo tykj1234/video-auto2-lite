@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../icons'
 import { peer } from '../peerApi'
-import type { PeerRoute } from '../peerUi'
+import { PEER_CHANGED_EVENT, type PeerRoute } from '../peerUi'
 import { PeerHeader } from '../components/PeerHeader'
 
 export function PeerHome({
@@ -32,10 +32,13 @@ export function PeerHome({
     }
     void load()
     const onSynced = () => void load()
+    // 每日自动同步用 peer-synced，手动同步/删除账号/标记已读用 peer-changed，两种都要跟着刷新统计。
     window.addEventListener('video2:peer-synced', onSynced)
+    window.addEventListener(PEER_CHANGED_EVENT, onSynced)
     return () => {
       alive = false
       window.removeEventListener('video2:peer-synced', onSynced)
+      window.removeEventListener(PEER_CHANGED_EVENT, onSynced)
     }
   }, [])
 

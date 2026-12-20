@@ -14,7 +14,7 @@ from typing import Optional
 import httpx
 
 from default_relay import is_default_relay
-from relay_config import get_api_key, get_base_url, get_provider_type
+from relay_config import get_api_key, get_base_url, get_provider_type, redact_secret
 
 CACHE_TTL_SECONDS = 5 * 60
 _LOCK = threading.RLock()
@@ -141,6 +141,7 @@ async def fetch_balance(*, force: bool = False) -> dict:
                 headers={"Authorization": f"Bearer {api_key}"},
             )
     except httpx.HTTPError as exc:
+        # 异常文字可能带出请求头里的 Key，打码后再拼进提示。
         return {
             "supported": True,
             "ok": False,
@@ -148,7 +149,9 @@ async def fetch_balance(*, force: bool = False) -> dict:
             "cached": False,
             "stale": False,
             "warning": None,
-            "error": _error("balance_unavailable", f"余额暂不可用：{exc}"),
+            "error": _error(
+                "balance_unavailable", f"余额暂不可用：{redact_secret(exc, api_key)}"
+            ),
         }
 
     if response.status_code == 200:

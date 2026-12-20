@@ -19,8 +19,11 @@ video2/
 ├─ client/                 # Electron 薄客户端
 │  ├─ src/main/            # 设置、API、更新、窗口
 │  ├─ src/preload/         # IPC 桥
-│  ├─ src/shared/          # 两端共用的类型和纯逻辑（draft / modelResolution / peerPure）
-│  ├─ src/renderer/        # React 界面；App.tsx 里的页面两端共用，peer/ 只属于电脑版
+│  ├─ src/shared/          # 类型和纯逻辑；基础模块两端共用，peer 开头的只属于电脑版
+│  ├─ src/renderer/        # React 界面
+│  │  ├─ pages/            # 两端共用的 5 个页面及其辅助模块
+│  │  ├─ peer/             # 同行监控，只属于电脑版
+│  │  └─ App.tsx           # 只做转出，安卓版按原路径引用 pages/ 里的页面
 │  └─ package.json         # electron-builder / 发布配置
 ├─ mobile/                 # 安卓客户端（Capacitor），只属于手机版
 ├─ server/
@@ -43,9 +46,10 @@ video2/
 
 | 文件 | 内容 |
 |---|---|
-| `client/src/renderer/src/App.tsx` | 创作、任务记录、设置、作品权属、关于与更新 5 个页面 |
+| `client/src/renderer/src/pages/` | 创作、任务记录、设置、作品权属、关于与更新 5 个页面，以及它们的辅助模块 |
+| `client/src/renderer/src/App.tsx` | 只做转出：安卓版按原路径从这里引用上面 5 个页面 |
 | `client/src/renderer/src/styles.css` | 基础样式 |
-| `client/src/shared/` | 类型定义、草稿读写（`draft.ts`）、分辨率换算（`modelResolution.ts`） |
+| `client/src/shared/` 的基础模块 | 类型（`types`）、草稿（`draft`）、分辨率（`modelResolution`、`modelSearch`、`modelDuration`）、素材拖放（`materialDrop`）；`peer` 开头的只属于电脑版 |
 | `client/src/preload/index.ts` | `Video2Api` 接口定义，安卓版按它做类型检查 |
 | `client/src/renderer/src/assets/dragon-icon.png` | 图标 |
 
@@ -53,7 +57,7 @@ video2/
 
 - 改上面这些共用文件，安卓版下次打包时会跟着变。
 - 改 `mobile/` 里的任何文件，电脑版不受影响。
-- 改 `client/` 里其它文件（`DesktopShell.tsx`、`renderer/src/peer/`、`styles-peer.css`、`styles-desktop.css` 等），安卓版不受影响。
+- 改 `client/` 里其它文件（`DesktopShell.tsx`、`UpdateDialog.tsx`、`renderer/src/peer/`、`styles-peer.css`、`styles-desktop.css` 等），安卓版不受影响。
 
 改共用文件时遵守三条：
 
@@ -272,6 +276,8 @@ cd D:\自动化任务\video2\server\app
 ..\.venv\Scripts\python.exe -m pytest ..\tests -q
 ```
 
+后端测试由 `server/tests/conftest.py` 统一拦住真实网络：测试里没装模拟的 httpx 请求会在本地直接报连接错误，不会发到供应商。
+
 一条命令跑完全部自动检查（电脑版类型检查、单测、构建，安卓版回归，后端 pytest），全部用模拟请求，不产生供应商费用：
 
 ```powershell
@@ -281,8 +287,8 @@ npm run check:all
 
 ## 当前验证状态
 
-- 后端 Mock 集成测试：55 项通过，覆盖鉴权、上传、任务、Worker、下载、时长校验、重试/恢复保护、计价、中转配置脱敏、供应商余额与同行监控代理（白名单、状态码透传）。
-- 客户端单测：`cd client && npm test`（共享模块与同行监控纯函数，33 项）；类型检查：`npm run type-check`。
+- 后端 Mock 集成测试：72 项通过，覆盖鉴权、上传、任务、Worker、下载、时长校验、重试/恢复保护、计价、中转配置脱敏与 API Key 校验打码、供应商余额与同行监控代理（白名单、字段与转发上限、状态码透传、错误不外泄 Key）。
+- 客户端单测：`cd client && npm test`（共用模块与同行监控纯函数，78 项）；类型检查：`npm run type-check`。
 - 客户端 `tsc --noEmit` 通过。
 - 客户端 `npm run build` 通过。
 - 客户端 Electron 已能启动；`electron-store` 固定为兼容 CommonJS 的 8.2.0。

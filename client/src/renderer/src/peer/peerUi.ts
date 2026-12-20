@@ -2,7 +2,7 @@
 import type { PeerAccountStatus } from '../../../shared/peerTypes'
 import { formatChargedCents } from '../../../shared/peerPure'
 
-export type PeerView = 'home' | 'add' | 'accounts' | 'works' | 'detail' | 'search' | 'rewrite' | 'settings'
+export type PeerView = 'home' | 'add' | 'works' | 'detail' | 'search' | 'rewrite' | 'settings'
 
 // 同行监控内部的页面跳转：view 决定右侧内容区显示什么，accountId / awemeId 带上目标对象。
 export interface PeerRoute {

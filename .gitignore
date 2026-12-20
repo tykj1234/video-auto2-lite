@@ -23,6 +23,8 @@ release/
 logs/
 output/
 updates-test/
+.screenshots/
+.zcode/
 server/.venv-build/
 server/build/
 server/dist/

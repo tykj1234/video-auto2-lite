@@ -1,8 +1,9 @@
 // 账号作品列表（右侧内容区）：排序、筛选、分页，点开作品进详情。
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { peer } from '../peerApi'
 import { notifyPeerChanged, errorText, chargedSuffix, type PeerRoute } from '../peerUi'
+import { usePeerSyncState } from '../usePeerSync'
 import { PeerHeader } from '../components/PeerHeader'
 import { Avatar } from '../components/Avatar'
 import { EmptyState } from '../components/EmptyState'
@@ -25,11 +26,14 @@ export const DAY_OPTIONS: Array<{ value: number; label: string }> = [
 
 export function PeerWorks({
   accountId,
+  refreshToken = 0,
   onBack,
   onPush,
   onToast,
 }: {
   accountId: string
+  /** 外层要求重新读库时加一（例如详情弹窗里保存过文案）。 */
+  refreshToken?: number
   onBack: () => void
   onPush: (route: PeerRoute) => void
   onToast: (message: string) => void
@@ -40,12 +44,17 @@ export function PeerWorks({
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
-  const [syncing, setSyncing] = useState(false)
   const [sort, setSort] = useState<PeerSortKey>('default')
   const [days, setDays] = useState(0)
   const [q, setQ] = useState('')
   const [searchInput, setSearchInput] = useState('')
   const size = 20
+  // 同步按钮和同步状态由数据层统一管理：别的入口正在同步这个账号时这里也跟着变灰。
+  const syncState = usePeerSyncState()
+  const syncing = syncState.batch || syncState.accounts.includes(accountId)
+  // 同步要等好几秒，期间用户可能切了排序/筛选；重新读列表时按最新的条件来，不能用点击时的那一份。
+  const queryRef = useRef({ sort, days, q })
+  queryRef.current = { sort, days, q }
 
   async function loadAccount() {
     try {
@@ -58,7 +67,8 @@ export function PeerWorks({
 
   async function fetchPage(nextPage: number, append: boolean) {
     try {
-      const result = await peer.works(accountId, { sort, order: 'desc', days, q, page: nextPage, size })
+      const { sort: sortNow, days: daysNow, q: qNow } = queryRef.current
+      const result = await peer.works(accountId, { sort: sortNow, order: 'desc', days: daysNow, q: qNow, page: nextPage, size })
       setWorks((current) => (append ? [...current, ...result.items] : result.items))
       setTotal(result.total)
       setPage(result.page)
@@ -86,7 +96,7 @@ export function PeerWorks({
     return () => {
       alive = false
     }
-  }, [accountId, sort, days, q])
+  }, [accountId, sort, days, q, refreshToken])
 
   async function loadMore() {
     setLoadingMore(true)
@@ -98,7 +108,6 @@ export function PeerWorks({
   }
 
   async function syncNow() {
-    setSyncing(true)
     try {
       const result = await peer.syncAccount(accountId)
       if (result.ok) onToast(`同步完成：共 ${result.total || 0} 条作品（新增 ${result.inserted || 0}）${chargedSuffix(result.charged_cents)}`)
@@ -108,8 +117,6 @@ export function PeerWorks({
       notifyPeerChanged()
     } catch (error) {
       onToast(`同步失败：${errorText(error)}`)
-    } finally {
-      setSyncing(false)
     }
   }
 
