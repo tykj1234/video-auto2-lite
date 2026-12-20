@@ -7,6 +7,7 @@ import {
   formatChargedCents,
   formatChatCostAmount,
   formatChatCostEstimate,
+  formatChatUsage,
   formatCount,
   formatDuration,
   formatPublishTime,
@@ -293,8 +294,8 @@ function PeerHome({
       {!relayReady && (
         <div className="p-banner">
           <div>
-            <strong>未配置中转供应商</strong>
-            <p>同行监控通过中转发数据接口获取作品数据（按次计费），请先配置中转供应商与 API Key。</p>
+            <strong>未配置供应商</strong>
+            <p>同行监控通过供应商数据接口获取作品数据（按次计费），请先配置供应商与 API Key。</p>
           </div>
           <button className="primary" onClick={() => onPush({ name: 'settings' })}>去配置</button>
         </div>
@@ -1075,7 +1076,8 @@ function PeerDetail({
       } catch {
         // 自动保存失败不影响展示，用户可手动点保存。
       }
-      onToast(`AI 校对完成（模型 ${result.model}），已自动保存`)
+      const usageText = formatChatUsage(result.usage, result.cost)
+      onToast(`AI 校对完成（${result.model}${usageText ? `，${usageText}` : ''}），已自动保存`)
     } catch (err) {
       const message = errorText(err)
       setError(message)
@@ -1098,7 +1100,8 @@ function PeerDetail({
         await window.video2.peer.saveTranscript(awemeId, text.trim())
       }
       const result = await withKeepAlive('peer-rewrite', '正在 AI 改写文案…', () => window.video2.peer.rewrite(awemeId, { count: rwCount }))
-      onToast(`改写完成：${result.items.length} 条（模型 ${result.model}）`)
+      const usageText = formatChatUsage(result.usage, result.cost)
+      onToast(`改写完成：${result.items.length} 条（${result.model}${usageText ? `，${usageText}` : ''}）`)
       await load(true)
     } catch (err) {
       const message = errorText(err)
@@ -1207,7 +1210,7 @@ function PeerDetail({
           onChange={(event) => setText(event.target.value)}
         />
         <p className="p-hint">
-          本机离线转写：视频在本机下载、抽音频、本地识别，不上传中转、不扣数据接口费用；识别后可先点「AI 校对」修正同音字和标点，再 AI 改写。
+          本机离线转写：视频在本机下载、抽音频、本地识别，不上传到供应商、不扣数据接口费用；识别后可先点「AI 校对」修正同音字和标点，再 AI 改写。
         </p>
 
         {model && !model.supported && (
@@ -1218,7 +1221,7 @@ function PeerDetail({
           <div className="p-model-box">
             <div className="p-model-info">
               <strong>离线语音包未安装</strong>
-              <span>SenseVoice 中文模型约 240MB，一次下载长期可用；视频与音频都在本机处理，不上传中转。</span>
+              <span>SenseVoice 中文模型约 240MB，一次下载长期可用；视频与音频都在本机处理，不上传到供应商。</span>
             </div>
             {downloadingModel ? (
               <div className="p-progress">
@@ -1261,7 +1264,7 @@ function PeerDetail({
             <div className="p-progress-bar">
               <span style={{ width: `${Math.max(0, Math.min(100, Math.round(transcribeProgress?.percent || 0)))}%` }} />
             </div>
-            <p className="p-hint">全在本机处理，不消耗中转流量；长视频耗时略久，请保持页面在前台。</p>
+            <p className="p-hint">全在本机处理，不消耗供应商流量；长视频耗时略久，请保持页面在前台。</p>
           </div>
         )}
 
@@ -1290,7 +1293,7 @@ function PeerDetail({
           </button>
         </div>
         {proofreading ? (
-          <p className="p-cost">正在请求中转对话模型校对，约 5~20 秒，请稍候…</p>
+          <p className="p-cost">正在请求供应商对话模型校对，约 5~20 秒，请稍候…</p>
         ) : proofreadEstimateText ? (
           <p className="p-cost">{proofreadEstimateText}</p>
         ) : (
@@ -1312,9 +1315,9 @@ function PeerDetail({
       <div className="m-card p-detail-block">
         <div className="p-block-head">
           <strong>AI 改写</strong>
-          <span className="p-chip">中转模型</span>
+          <span className="p-chip">供应商模型</span>
         </div>
-        <p className="p-hint">基于上方文案生成改写变体，使用当前启用供应商的中转对话模型。</p>
+        <p className="p-hint">基于上方文案生成改写变体，使用当前启用供应商的对话模型。</p>
         <div className="p-rewrite-ops">
           <select value={rwCount} onChange={(event) => setRwCount(Number(event.target.value))} disabled={rewriting}>
             <option value={1}>1 条</option>
@@ -1327,7 +1330,7 @@ function PeerDetail({
           </button>
         </div>
         {rewriting ? (
-          <p className="p-cost">正在请求中转模型生成改写，约 10~40 秒，请稍候…</p>
+          <p className="p-cost">正在请求供应商模型生成改写，约 10~40 秒，请稍候…</p>
         ) : rewriteEstimateText ? (
           <p className="p-cost">{rewriteEstimateText}</p>
         ) : (
@@ -1445,7 +1448,7 @@ function PeerSettings({
       const saved = await window.video2.peer.saveSettings({ auto_sync: next })
       setAutoSync(Boolean(saved.auto_sync))
       setLastAutoSync(saved.last_auto_sync_date || '')
-      onToast(next ? '已开启每日 08:00 自动同步（会产生少量中转数据接口费用）' : '已关闭每日 08:00 自动同步')
+      onToast(next ? '已开启每日 08:00 自动同步（会产生少量供应商数据接口费用）' : '已关闭每日 08:00 自动同步')
     } catch (error) {
       setAutoSync(!next)
       onToast(`设置失败：${errorText(error)}`)
@@ -1454,7 +1457,7 @@ function PeerSettings({
 
   return (
     <div className="m-page m-peer">
-      <PeerHeader title="监控设置" subtitle="中转数据接口 · 每日自动同步与计费说明" onBack={onBack} />
+      <PeerHeader title="监控设置" subtitle="供应商数据接口 · 每日自动同步与计费说明" onBack={onBack} />
 
       <div className="m-card p-form">
         <div className="p-switch-row">
@@ -1473,7 +1476,7 @@ function PeerSettings({
           </button>
         </div>
         <p className="p-fee-hint">
-          开启后每次同步会调用中转数据接口，按成功账号数计费（¥0.10/成功账号），失败不扣费；会产生少量费用，具体以中转站价格为准。
+          开启后每次同步会调用供应商数据接口，按成功账号数计费（¥0.10/成功账号），失败不扣费；会产生少量费用，具体以供应商价格为准。
         </p>
         {lastAutoSync && <p className="p-hint">最近自动同步日期：{lastAutoSync}</p>}
       </div>
@@ -1489,7 +1492,7 @@ function PeerSettings({
           <>
             <p className="p-provider-line">{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)}</p>
             <p className="p-hint">
-              作品详情页可点「本机提取文案」：视频下载、抽音频、语音识别全部在本机完成，不上传视频/音频，不消耗中转流量，也不产生接口费用。
+              作品详情页可点「本机提取文案」：视频下载、抽音频、语音识别全部在本机完成，不上传视频/音频，不消耗供应商流量，也不产生接口费用。
             </p>
             <button className="secondary p-full-btn" onClick={() => void removeModel()} disabled={deletingModel || downloadingModel}>
               <Icon name="trash" size={15} />{deletingModel ? '删除中…' : '删除离线语音包'}
@@ -1498,7 +1501,7 @@ function PeerSettings({
         ) : (
           <>
             <p className="p-hint">
-              首次使用需下载 SenseVoice int8 离线语音包（约 240MB，建议 WiFi）；下载后转写完全在本机运行，不占中转流量、不产生接口费用。
+              首次使用需下载 SenseVoice int8 离线语音包（约 240MB，建议 WiFi）；下载后转写完全在本机运行，不占供应商流量、不产生接口费用。
             </p>
             {downloadingModel ? (
               <div className="p-progress">
@@ -1524,19 +1527,19 @@ function PeerSettings({
 
       <div className="m-card p-form">
         <div className="p-block-head">
-          <strong>中转数据接口</strong>
+          <strong>供应商数据接口</strong>
           <span className={`p-chip ${relayReady ? 'ok' : ''}`}>
             {loaded ? (relayReady ? '已就绪' : '未配置') : '检查中…'}
           </span>
         </div>
         {relayReady ? (
           <>
-            <p className="p-provider-line">{providerName || '当前中转'}{providerBase ? ` · ${providerBase}` : ''}</p>
-            <p className="p-hint">数据接口与 AI 改写共用当前启用的中转 Key，费用从中转余额按次扣除，无需单独配置上游数据 Key。</p>
+            <p className="p-provider-line">{providerName || '当前供应商'}{providerBase ? ` · ${providerBase}` : ''}</p>
+            <p className="p-hint">数据接口与 AI 改写共用当前启用的供应商 Key，费用从供应商余额按次扣除，无需单独配置上游数据 Key。</p>
           </>
         ) : (
           <>
-            <p className="p-hint">还没有配置中转供应商和 API Key，同行监控与 AI 改写都无法使用。</p>
+            <p className="p-hint">还没有配置供应商和 API Key，同行监控与 AI 改写都无法使用。</p>
             <button className="primary p-full-btn" onClick={onOpenProviderSettings}>去配置供应商与模型</button>
           </>
         )}
@@ -1545,11 +1548,11 @@ function PeerSettings({
       <div className="m-card p-detail-block">
         <div className="p-block-head"><strong>使用说明</strong></div>
         <ul className="p-notes">
-          <li>同行监控走中转发数据接口（/v1/data/douyin/*），统一 ¥0.10/次、只成功才扣费；上游未收录、参数错误、余额不足都不扣费。</li>
+          <li>同行监控走供应商数据接口（/v1/data/douyin/*），统一 ¥0.10/次、只成功才扣费；上游未收录、参数错误、余额不足都不扣费。</li>
           <li>批量同步每批最多 20 个账号，按成功账号数计费；失败账号单独重试不会重复扣已成功的账号。</li>
           <li>单账号每次最多拉取最近 50 条作品，可用 page 逐页加载（每页各 ¥0.10）；最多监控 50 个账号。</li>
-          <li>AI 改写使用同一中转的对话模型，按模型计费；API Key 只保存在本机，不会上传到卧龙服务器。</li>
-          <li>文案提取走本机离线语音包：视频与音频不离开手机，只有 AI 改写时发送文字到中转。</li>
+          <li>AI 改写使用同一供应商的对话模型，按模型计费；API Key 只保存在本机，不会上传到卧龙服务器。</li>
+          <li>文案提取走本机离线语音包：视频与音频不离开手机，只有 AI 改写时发送文字到供应商。</li>
         </ul>
       </div>
     </div>
@@ -1717,7 +1720,7 @@ function PeerSearch({
           title="没有搜到作品"
           desc={resultMode === 'realtime'
             ? '实时档覆盖不稳定，换个更宽泛的关键词或切回「爆款缓存」再试试。'
-            : '换个更宽泛的关键词再试试，或检查中转余额是否充足。'}
+            : '换个更宽泛的关键词再试试，或检查供应商余额是否充足。'}
         />
       )}
       <div className="p-work-list">

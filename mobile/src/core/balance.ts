@@ -1,5 +1,5 @@
-// 从 server/app/relay_balance.py 迁移：默认中转余额查询（GET /v1/balance）。
-// 只有 VideoAuto2默认（newapi + 默认地址）才允许请求，其他供应商绝不把 Key 发到默认中转。
+// 从 server/app/relay_balance.py 迁移：默认供应商余额查询（GET /v1/balance）。
+// 只有 VideoAuto2默认（newapi + 默认地址）才允许请求，其他供应商绝不把 Key 发到默认供应商。
 import type { RelayBalancePayload, RelayBalanceResult } from '../../../client/src/shared/types'
 import { httpRequest } from './http'
 import { getActiveProvider, isDefaultRelay } from './providers'
@@ -87,7 +87,7 @@ export async function fetchRelayBalance(force = false): Promise<RelayBalanceResu
       cached: false,
       stale: false,
       warning: null,
-      error: errorInfo('missing_api_key', '请先填写默认中转的 API Key'),
+      error: errorInfo('missing_api_key', '请先填写默认供应商的 API Key'),
     }
   }
 

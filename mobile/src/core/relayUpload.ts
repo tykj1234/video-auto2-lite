@@ -37,17 +37,17 @@ type UploadCache = Record<string, UploadCacheEntry>
 function mapError(status: number, body: string): string {
   const low = String(body || '').toLowerCase()
   if (status === 413 || low.includes('request_too_large')) {
-    return '请求体超过中转 80MB 上限，请减少素材或压缩后重试'
+    return '请求体超过供应商 80MB 上限，请减少素材或压缩后重试'
   }
   if (low.includes('upstream_rejected')) {
     return '上游拒绝接收：请求体超过上游大小限制，请压缩素材或减少参考文件'
   }
-  if (low.includes('unsupported_file_type')) return '中转不接受当前图片格式'
-  if (low.includes('file_too_large')) return '参考素材超过中转大小上限，请压缩后重试'
-  if (low.includes('upload_quota_exceeded') || status === 429) return '中转今日直传配额已用完，请明天再试'
-  if (low.includes('storage_unavailable') || status === 503) return '中转文件存储暂不可用，请稍后重试'
-  if (status === 401 || status === 403) return '中转 API Key 无权上传文件或已失效'
-  return `中转文件上传失败 HTTP ${status}: ${String(body || '').slice(0, 200)}`
+  if (low.includes('unsupported_file_type')) return '供应商不接受当前图片格式'
+  if (low.includes('file_too_large')) return '参考素材超过供应商大小上限，请压缩后重试'
+  if (low.includes('upload_quota_exceeded') || status === 429) return '供应商今日直传配额已用完，请明天再试'
+  if (low.includes('storage_unavailable') || status === 503) return '供应商文件存储暂不可用，请稍后重试'
+  if (status === 401 || status === 403) return '供应商 API Key 无权上传文件或已失效'
+  return `供应商文件上传失败 HTTP ${status}: ${String(body || '').slice(0, 200)}`
 }
 
 function loadCache(): UploadCache {
@@ -99,7 +99,7 @@ async function renewUrl(fileId: string, base: string, key: string): Promise<stri
       timeoutMs: 20000,
     })
   } catch (error) {
-    throw new RelayUploadError(`中转文件 URL 续签失败：${error instanceof Error ? error.message : String(error)}`)
+    throw new RelayUploadError(`供应商文件 URL 续签失败：${error instanceof Error ? error.message : String(error)}`)
   }
   if (response.status === 200) {
     const payload = parseJsonRecord(response.text) || {}
@@ -117,7 +117,7 @@ async function uploadBytes(
 ): Promise<string> {
   const provider = getActiveProvider()
   const apiKey = String(provider?.api_key || '').trim()
-  if (!apiKey) throw new RelayUploadError('未配置中转 API Key，无法上传参考素材')
+  if (!apiKey) throw new RelayUploadError('未配置供应商 API Key，无法上传参考素材')
   const base = normalizeBaseUrl(String(provider?.base_url || ''))
   const headers = { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }
   const cacheKey = `${base}|${referenceId}`
@@ -154,11 +154,11 @@ async function uploadBytes(
       throw new RelayUploadError(mapError(response.status, response.text.slice(0, 400)))
     }
     const payload = parseJsonRecord(response.text)
-    if (!payload) throw new RelayUploadError('中转上传响应格式异常')
+    if (!payload) throw new RelayUploadError('供应商上传响应格式异常')
     uploadUrl = String(payload.upload_url || '')
     fileUrl = String(payload.file_url || '')
     fileId = String(payload.file_id || '')
-    if (!uploadUrl || !fileUrl) throw new RelayUploadError('中转未返回 upload_url/file_url')
+    if (!uploadUrl || !fileUrl) throw new RelayUploadError('供应商未返回 upload_url/file_url')
     const rawHeaders = payload.upload_headers
     if (rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
       for (const [key, value] of Object.entries(rawHeaders as Record<string, unknown>)) {
@@ -167,12 +167,12 @@ async function uploadBytes(
     }
   } catch (error) {
     if (error instanceof RelayUploadError) throw error
-    throw new RelayUploadError(`中转文件上传网络失败：${error instanceof Error ? error.message : String(error)}`)
+    throw new RelayUploadError(`供应商文件上传网络失败：${error instanceof Error ? error.message : String(error)}`)
   }
 
   const declared = uploadHeaders['Content-Length'] ?? uploadHeaders['content-length']
   if (declared !== undefined && String(declared) !== String(bytes.length)) {
-    throw new RelayUploadError(`中转签名 Content-Length 与文件大小不一致：${declared} != ${bytes.length}`)
+    throw new RelayUploadError(`供应商签名 Content-Length 与文件大小不一致：${declared} != ${bytes.length}`)
   }
   if (!uploadHeaders['Content-Type'] && !uploadHeaders['content-type']) {
     uploadHeaders['Content-Type'] = contentType
@@ -192,7 +192,7 @@ async function uploadBytes(
     }
   } catch (error) {
     if (error instanceof RelayUploadError) throw error
-    throw new RelayUploadError(`中转文件上传网络失败：${error instanceof Error ? error.message : String(error)}`)
+    throw new RelayUploadError(`供应商文件上传网络失败：${error instanceof Error ? error.message : String(error)}`)
   }
 
   const now = Date.now()

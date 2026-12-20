@@ -81,7 +81,7 @@ def _clean_ref_mode(value) -> str:
 
 
 def _clean_provider_name(value) -> str:
-    return str(value or "").strip()[:120] or "未命名供应商"
+    return str(value or "").strip()[:120] or "卧龙AI"
 
 
 def _clean_base_url(value, *, required: bool) -> str:
@@ -113,7 +113,7 @@ def _public_provider(provider: dict) -> dict:
     base_url = str(provider.get("base_url") or "")
     return {
         "id": str(provider.get("id") or ""),
-        "provider_name": str(provider.get("provider_name") or "未命名供应商"),
+        "provider_name": str(provider.get("provider_name") or "卧龙AI"),
         "provider_type": provider_type,
         "base_url": base_url,
         "default_relay": is_default_relay(provider_type, base_url),
@@ -488,7 +488,7 @@ def save_runtime_relay_config(
                 api_key=api_key or "",
                 model_ids=model_ids or [],
                 ref_mode=ref_mode or "multi",
-                provider_name=provider_name or "当前中转",
+                provider_name=provider_name or "卧龙AI",
                 provider_type=provider_type or "newapi",
                 activate=True,
             )

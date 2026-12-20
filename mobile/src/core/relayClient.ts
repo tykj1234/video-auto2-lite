@@ -1,4 +1,4 @@
-// 从 server/app/relay_client.py 迁移：中转 /v1/models 拉取与错误文案。
+// 从 server/app/relay_client.py 迁移：供应商 /v1/models 拉取与错误文案。
 import type { ModelPricing, RelayModel } from '../../../client/src/shared/types'
 import { isGatewayVideoModel } from './models'
 import { httpRequest } from './http'
@@ -36,7 +36,7 @@ export function normalizeBaseUrl(value: string): string {
 export function normalizeRequiredBaseUrl(baseUrl: string): string {
   const base = normalizeBaseUrl(baseUrl)
   if (!base.startsWith('http://') && !base.startsWith('https://')) {
-    throw new RelayClientError('中转地址必须以 http:// 或 https:// 开头')
+    throw new RelayClientError('供应商地址必须以 http:// 或 https:// 开头')
   }
   return base
 }
@@ -61,15 +61,15 @@ function errorDetail(text: string): { code: string; message: string } {
 
 export function authErrorMessage(status: number, code: string, message: string): string {
   const lowCode = code.toLowerCase()
-  if (lowCode === 'key_pending') return '中转 API Key 待平台审核：请在中转后台批准该 Key 后再试'
-  if (lowCode === 'key_disabled' || lowCode === 'key_expired') return '中转 API Key 已禁用或过期：请在中转门户重新创建或续期'
-  if (lowCode === 'tenant_suspended') return '中转租户已被停用：请联系平台管理员'
-  if (lowCode === 'ip_not_allowed') return '中转拦截了当前来源 IP：请检查 Key 的 IP 白名单'
-  if (lowCode === 'region_mismatch') return '中转拦截了当前地区：请检查 Key 的地区锁定'
-  if (lowCode === 'invalid_api_key' || lowCode === 'invalid_token') return '中转 API Key 无效或已过期'
-  if (status === 401) return '中转 API Key 无效或未被识别'
+  if (lowCode === 'key_pending') return '供应商 API Key 待平台审核：请在供应商后台批准该 Key 后再试'
+  if (lowCode === 'key_disabled' || lowCode === 'key_expired') return '供应商 API Key 已禁用或过期：请在供应商门户重新创建或续期'
+  if (lowCode === 'tenant_suspended') return '供应商租户已被停用：请联系平台管理员'
+  if (lowCode === 'ip_not_allowed') return '供应商拦截了当前来源 IP：请检查 Key 的 IP 白名单'
+  if (lowCode === 'region_mismatch') return '供应商拦截了当前地区：请检查 Key 的地区锁定'
+  if (lowCode === 'invalid_api_key' || lowCode === 'invalid_token') return '供应商 API Key 无效或已过期'
+  if (status === 401) return '供应商 API Key 无效或未被识别'
   const detail = code || message ? `${code}: ${message}` : '无详细返回'
-  return `中转拒绝访问模型列表（HTTP ${status}，${detail}）`
+  return `供应商拒绝访问模型列表（HTTP ${status}，${detail}）`
 }
 
 function toRecord(value: unknown): Record<string, unknown> | null {
@@ -171,7 +171,7 @@ export function extractModels(payload: unknown): MobileRelayModel[] {
 export async function fetchModels(baseUrl: string, apiKey: string): Promise<FetchModelsResult> {
   const base = normalizeRequiredBaseUrl(baseUrl)
   const key = String(apiKey || '').trim()
-  if (!key) throw new RelayClientError('未配置中转 API Key')
+  if (!key) throw new RelayClientError('未配置供应商 API Key')
 
   const started = Date.now()
   let response: { status: number; text: string }
@@ -182,7 +182,7 @@ export async function fetchModels(baseUrl: string, apiKey: string): Promise<Fetc
       timeoutMs: 15000,
     })
   } catch (error) {
-    throw new RelayClientError(`连接中转失败：${error instanceof Error ? error.message : String(error)}`)
+    throw new RelayClientError(`连接供应商失败：${error instanceof Error ? error.message : String(error)}`)
   }
   const latencyMs = Math.max(0, Date.now() - started)
   if (response.status === 401 || response.status === 403) {
@@ -192,13 +192,13 @@ export async function fetchModels(baseUrl: string, apiKey: string): Promise<Fetc
   if (response.status >= 400) {
     const { code, message } = errorDetail(response.text)
     const detail = code || message ? `${code}: ${message}` : response.text.slice(0, 300)
-    throw new RelayClientError(`中转返回 HTTP ${response.status}：${detail}`)
+    throw new RelayClientError(`供应商返回 HTTP ${response.status}：${detail}`)
   }
   let payload: unknown
   try {
     payload = JSON.parse(response.text)
   } catch {
-    throw new RelayClientError('中转模型列表不是合法 JSON')
+    throw new RelayClientError('供应商模型列表不是合法 JSON')
   }
   const models = extractModels(payload)
   const videoModels = models.filter((item) => item.is_video)

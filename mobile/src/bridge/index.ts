@@ -115,7 +115,7 @@ function describeGenerators(): { models: GeneratorInfo[] } {
     models: [
       {
         kind: 'newapi',
-        label: '中转生成',
+        label: '供应商生成',
         models,
         durations: [5, 10, 15, 30],
         duration_steps: [5, 10, 15, 30],
@@ -296,7 +296,7 @@ const updater: Video2Api['updater'] = {
   onStatus: (listener) => onUpdateStatus(listener),
 }
 
-// 同行监控：中转发数据接口解析/同步作品 + 本地 IndexedDB + 复用中转对话模型改写。
+// 同行监控：供应商数据接口解析/同步作品 + 本地 IndexedDB + 复用供应商对话模型改写。
 const peer: PeerApi = {
   settings: async () => loadPeerSettings(),
   saveSettings: async (patch) => savePeerSettings(patch),

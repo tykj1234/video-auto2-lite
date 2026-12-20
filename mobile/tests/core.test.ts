@@ -19,9 +19,12 @@ import {
   parsePublishTime,
   parseRewriteResponse,
   cleanProofreadContent,
+  chatUsage,
+  estimateChatTokens,
   estimateTokensForText,
   formatChatCostAmount,
   formatChatCostEstimate,
+  formatChatUsage,
   pickChatModel,
   pickEstimateChatModel,
   relayDataError,
@@ -273,12 +276,24 @@ check(
   pickEstimateChatModel({}, ['deepseek-v4.1-flash']) === 'deepseek-v4.1-flash',
 )
 check('费用预估金额短格式', formatChatCostAmount(0.001) === '¥0.0010' && formatChatCostAmount(0.12) === '¥0.12')
+const estProof = estimateChatTokens('proofread', 151)
+check('token 估算往多估：校对', estProof.input_tokens === 371 && estProof.output_tokens === 182, estProof)
+const estRewrite = estimateChatTokens('rewrite', 151, 3)
+check('token 估算往多估：改写含推理余量', estRewrite.input_tokens === 371 && estRewrite.output_tokens === 1434, estRewrite)
+const actualUsage = chatUsage({ usage: { prompt_tokens: 266, completion_tokens: 123, total_tokens: 389 } })
+check(
+  '上游 usage 解析与文案',
+  Boolean(actualUsage) && actualUsage?.total_tokens === 389
+    && formatChatUsage(actualUsage, 0.0004).includes('389 tokens')
+    && formatChatUsage(actualUsage, 0.0004).includes('供应商账单'),
+  actualUsage,
+)
 
 check('发布时间解析', parsePublishTime('2026-12-18 12:30:00') > 0 && parsePublishTime('bad') === 0)
 check('数量格式化', formatCount(12345) === '1.2万' && formatCount(9800) === '9800')
 check('时长格式化', formatDuration(75000) === '1:15')
 
-// ---------- 同行监控：中转发数据接口错误映射 ----------
+// ---------- 同行监控：供应商发数据接口错误映射 ----------
 check('错误映射：未收录不扣费', relayDataError(404, 'data_not_found').includes('未收录') && relayDataError(404, 'data_not_found').includes('未扣费'))
 check('错误映射：余额不足', relayDataError(402, 'insufficient_quota').includes('余额不足'))
 check('错误映射：Key 无效', relayDataError(401, 'invalid_api_key').includes('API Key 无效'))
@@ -302,7 +317,7 @@ const baseSettings: PeerSettings = { auto_sync: true, last_auto_sync_date: '' }
 const at8 = new Date(2026, 11, 20, 8, 0, 0)
 const at7 = new Date(2026, 11, 20, 7, 59, 0)
 check('自动同步：开关关闭不跑', !shouldRunDailySync({ ...baseSettings, auto_sync: false }, 2, true, at8))
-check('自动同步：中转 Key 不可用不跑', !shouldRunDailySync(baseSettings, 2, false, at8))
+check('自动同步：供应商 Key 不可用不跑', !shouldRunDailySync(baseSettings, 2, false, at8))
 check('自动同步：没有账号不跑', !shouldRunDailySync(baseSettings, 0, true, at8))
 check('自动同步：8 点前不跑', !shouldRunDailySync(baseSettings, 2, true, at7))
 check('自动同步：8 点后且今天没跑则跑', shouldRunDailySync(baseSettings, 2, true, at8))
@@ -317,7 +332,7 @@ check('离线进度：视频本机下载', localProgressText({ stage: 'downloadi
 check('离线进度：抽音频与转写分段', localProgressText({ stage: 'extracting', percent: 30 }).includes('抽取音频 30%') && localProgressText({ stage: 'transcribing', chunk: 2, chunks: 4, percent: 50 }).includes('第 2/4 段'))
 check('离线进度：加载模型与完成', localProgressText({ stage: 'transcribing', percent: 0 }).includes('加载本机语音模型') && localProgressText({ stage: 'done' }) === '完成')
 const summary = localResultSummary({ text: '大家好，今天分享三个省钱技巧。', duration_ms: 3000, segments: [], elapsed_ms: 12300, video_bytes: 1024, extract_ms: 100, asr_ms: 100, model_load_ms: 50 })
-check('离线转写完成提示含字数与耗时', summary.includes('15 字') && summary.includes('12.3 秒') && summary.includes('不耗中转流量'), summary)
+check('离线转写完成提示含字数与耗时', summary.includes('15 字') && summary.includes('12.3 秒') && summary.includes('不耗供应商流量'), summary)
 check('离线错误提示：未安装模型', localErrorHint('离线语音包未安装，请先在监控设置中下载（约 240MB）').includes('先下载离线语音包'))
 check('离线错误提示：无音轨', localErrorHint('该作品没有可识别的音轨').includes('作品描述'))
 check('离线错误提示：解析失败', localErrorHint('解析视频地址失败（抖音页面可能已更新）').includes('复制口播文案'))

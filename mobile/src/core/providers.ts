@@ -1,4 +1,4 @@
-// 从 server/app/relay_config.py 迁移：多供应商本地存储、脱敏、能力表、默认中转判断。
+// 从 server/app/relay_config.py 迁移：多供应商本地存储、脱敏、能力表、默认供应商判断。
 import type {
   ProviderMutationResult,
   ProviderPayload,
@@ -109,13 +109,13 @@ function cleanRefMode(value: unknown): 'multi' | 'single' {
 }
 
 function cleanProviderName(value: unknown): string {
-  return String(value ?? '').trim().slice(0, 120) || '未命名供应商'
+  return String(value ?? '').trim().slice(0, 120) || '卧龙AI'
 }
 
 function cleanBaseUrl(value: unknown, required: boolean): string {
   const base = normalizeBaseUrl(String(value ?? ''))
   if ((required || base) && !base.startsWith('http://') && !base.startsWith('https://')) {
-    throw new Error('中转地址必须以 http:// 或 https:// 开头')
+    throw new Error('供应商地址必须以 http:// 或 https:// 开头')
   }
   return base
 }
@@ -154,7 +154,7 @@ function publicProvider(provider: StoredProvider, activeId: string): ProviderPro
   const baseUrl = String(provider.base_url || '')
   return {
     id: provider.id,
-    provider_name: provider.provider_name || '未命名供应商',
+    provider_name: provider.provider_name || '卧龙AI',
     provider_type: providerType,
     base_url: baseUrl,
     default_relay: isDefaultRelay(providerType, baseUrl),

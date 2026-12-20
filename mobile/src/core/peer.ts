@@ -1,4 +1,4 @@
-// 同行监控核心（移动端独立实现）：走中转发数据接口 /v1/data/douyin/*（Bearer 中转 Key，按次计费）
+// 同行监控核心（移动端独立实现）：走供应商数据接口 /v1/data/douyin/*（Bearer 供应商 Key，按次计费）
 // + IndexedDB 本地存储 + 复用当前启用供应商的对话模型做 AI 改写。
 import { dbDelete, dbGet, dbGetAll, dbPut } from './db'
 import { httpRequest } from './http'
@@ -17,7 +17,7 @@ export const PEER_MAX_ACCOUNTS = 50
 export const PEER_PAGE_SIZE = 50
 
 export interface PeerSettings {
-  /** 每日 08:00 自动同步全部监控账号（默认关闭，开启会产生少量中转数据接口费用）。 */
+  /** 每日 08:00 自动同步全部监控账号（默认关闭，开启会产生少量供应商数据接口费用）。 */
   auto_sync: boolean
   /** 最近一次自动同步的日期（YYYY-MM-DD），用于当天只跑一次/补跑判断。 */
   last_auto_sync_date: string
@@ -184,8 +184,8 @@ export interface PeerApi {
   markRead(accountId: string): Promise<{ ok: boolean }>
   detail(awemeId: string): Promise<{ video: PeerWork; transcript: PeerTranscript | null; rewrites: PeerRewrite[] }>
   saveTranscript(awemeId: string, text: string): Promise<PeerTranscript>
-  proofread(text: string): Promise<{ text: string; model: string }>
-  rewrite(awemeId: string, options?: { count?: number }): Promise<{ items: PeerRewrite[]; model: string }>
+  proofread(text: string): Promise<{ text: string; model: string; usage: ChatUsage | null; cost: number | null }>
+  rewrite(awemeId: string, options?: { count?: number }): Promise<{ items: PeerRewrite[]; model: string; usage: ChatUsage | null; cost: number | null }>
   search(keyword: string, options?: PeerSearchOptions): Promise<PeerSearchResult>
   stats(): Promise<{ accounts: number; works: number; new_works: number }>
   checkDailySync(): Promise<{ ran: boolean; ok_count?: number; fail_count?: number; reason?: string }>
@@ -487,24 +487,24 @@ export function savePeerSettings(patch: Partial<PeerSettings>): PeerSettings {
   return next
 }
 
-// ---------- 中转发数据接口（/v1/data/douyin/*，Bearer 中转 Key） ----------
+// ---------- 供应商数据接口（/v1/data/douyin/*，Bearer 供应商 Key） ----------
 
 const DATA_ERROR_TEXT: Record<string, string> = {
   invalid_request: '请求参数不合法，请检查输入',
-  invalid_api_key: '中转 API Key 无效，请到「我的 → 供应商与模型」检查',
-  insufficient_quota: '中转余额不足，请到中转站充值后再试',
-  balance_below_minimum: '中转余额低于起扣线，请充值后再试',
-  key_spend_limit: '当前中转 Key 额度已用尽，请调整额度或更换 Key',
-  tenant_suspended: '中转租户已停用，请联系管理员',
-  key_disabled: '中转 API Key 已被禁用，请更换 Key',
-  key_pending: '中转 API Key 待审核，请先在中转后台批准',
-  model_not_allowed: '当前中转 Key 未开通该数据接口权限',
+  invalid_api_key: '供应商 API Key 无效，请到「我的 → 供应商与模型」检查',
+  insufficient_quota: '供应商余额不足，请到供应商充值后再试',
+  balance_below_minimum: '供应商余额低于起扣线，请充值后再试',
+  key_spend_limit: '当前供应商 Key 额度已用尽，请调整额度或更换 Key',
+  tenant_suspended: '供应商租户已停用，请联系管理员',
+  key_disabled: '供应商 API Key 已被禁用，请更换 Key',
+  key_pending: '供应商 API Key 待审核，请先在供应商后台批准',
+  model_not_allowed: '当前供应商 Key 未开通该数据接口权限',
   data_not_found: '未收录该账号或作品（本次未扣费），请确认抖音号是否正确或换一个账号',
   upstream_unavailable: '上游数据暂不可用（本次未扣费），请稍后再试',
   pricing_unavailable: '该数据接口未配置价格，请联系管理员',
   rate_limit_exceeded: '请求过于频繁，请稍后再试',
   concurrency_limit_exceeded: '并发请求过多，请稍后再试',
-  not_found: '中转未提供该数据接口（可能尚未上线）',
+  not_found: '供应商未提供该数据接口（可能尚未上线）',
 }
 
 /** 按错误 code 映射中文提示（批量 results[].error.code 也复用）。 */
@@ -523,7 +523,7 @@ export function relayDataError(status: number, code: string): string {
   const hint = DATA_ERROR_TEXT[code]
   if (hint) return hint
   if (status === 401) return DATA_ERROR_TEXT.invalid_api_key
-  if (status === 402) return '中转余额不足或 Key 额度用尽，请到中转站充值/调整'
+  if (status === 402) return '供应商余额不足或 Key 额度用尽，请到供应商充值/调整'
   if (status === 429) return '请求过于频繁，请稍后再试'
   if (status >= 500) return `上游数据暂不可用（本次未扣费），请稍后再试（HTTP ${status}）`
   return `数据接口请求失败（HTTP ${status}${code ? `，${code}` : ''}）`
@@ -532,7 +532,7 @@ export function relayDataError(status: number, code: string): string {
 async function relayDataPost(path: string, payload: Record<string, unknown>, timeoutMs = 30000): Promise<Record<string, unknown>> {
   const provider = getActiveProvider()
   if (!provider || !provider.api_key) {
-    throw new Error('请先在「我的 → 供应商与模型」配置中转供应商和 API Key（数据接口与 AI 改写共用同一个中转 Key）')
+    throw new Error('请先在「我的 → 供应商与模型」配置供应商和 API Key（数据接口与 AI 改写共用同一个供应商 Key）')
   }
   const base = normalizeBaseUrl(provider.base_url)
   let response
@@ -548,15 +548,15 @@ async function relayDataPost(path: string, payload: Record<string, unknown>, tim
       timeoutMs,
     })
   } catch (error) {
-    throw new Error(`中转连接失败：${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`供应商连接失败：${error instanceof Error ? error.message : String(error)}`)
   }
   let parsed: Record<string, unknown> = {}
   try {
     const json = JSON.parse(response.text)
     if (json && typeof json === 'object' && !Array.isArray(json)) parsed = json as Record<string, unknown>
   } catch {
-    if (response.status >= 400) throw new Error(`中转返回异常（HTTP ${response.status}）`)
-    throw new Error('中转返回了非 JSON 内容')
+    if (response.status >= 400) throw new Error(`供应商返回异常（HTTP ${response.status}）`)
+    throw new Error('供应商返回了非 JSON 内容')
   }
   if (response.status >= 400 || (parsed.error && typeof parsed.error === 'object')) {
     const err = (parsed.error && typeof parsed.error === 'object' ? parsed.error : {}) as Record<string, unknown>
@@ -990,7 +990,7 @@ export async function syncAllPeerAccounts(
       data = await relayDataPost(DATA_BATCH_WORKS_ENDPOINT, { accounts: inputs, max: PEER_PAGE_SIZE }, 150000)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      // 旧版中转没有批量接口时回退逐个同步（逐个按次计费，失败不扣）。
+      // 旧版供应商没有批量接口时回退逐个同步（逐个按次计费，失败不扣）。
       if (message.includes('未提供该数据接口')) {
         for (const account of sendable) {
           const result = await syncPeerAccount(account.id)
@@ -1270,7 +1270,25 @@ export function pickEstimateChatModel(
   return pickChatModel((savedIds || []).map((id) => ({ id })))
 }
 
-/** 估算 AI 校对/改写费用（按当前启用供应商的对话模型与目录 price_1k，实际以中转账单为准）。 */
+/**
+ * 往多估的 token 估算（只增不减）：系统提示词/包装按 220 tokens，
+ * 输出留约 20% 余量；改写额外预留 600 推理 tokens，避免实际账单高于预估。
+ */
+export function estimateChatTokens(
+  mode: 'proofread' | 'rewrite',
+  textTokens: number,
+  count = 3,
+): { input_tokens: number; output_tokens: number } {
+  const tokens = Math.max(0, Math.trunc(Number(textTokens) || 0))
+  const inputTokens = tokens + 220
+  const times = Math.max(1, Math.min(3, Math.trunc(Number(count) || 3)))
+  const outputTokens = mode === 'rewrite'
+    ? Math.ceil(Math.max(160, Math.min(800, tokens + 80)) * 1.2) * times + 600
+    : Math.max(60, Math.ceil(tokens * 1.2))
+  return { input_tokens: inputTokens, output_tokens: outputTokens }
+}
+
+/** 估算 AI 校对/改写费用（按当前启用供应商的对话模型与目录 price_1k，往多估，实际以供应商账单为准）。 */
 export function estimatePeerChatCost(mode: 'proofread' | 'rewrite', text: string, count = 3): ChatCostEstimate {
   const provider = getActiveProvider()
   const base = provider ? normalizeBaseUrl(provider.base_url) : ''
@@ -1281,11 +1299,7 @@ export function estimatePeerChatCost(mode: 'proofread' | 'rewrite', text: string
   const rawPrice = Number(pricing?.price_1k ?? tokenAmount)
   const price1k = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : null
   const textTokens = estimateTokensForText(text)
-  const inputTokens = textTokens + 180
-  const times = Math.max(1, Math.min(3, Math.trunc(Number(count) || 3)))
-  const outputTokens = mode === 'rewrite'
-    ? Math.max(120, Math.min(600, textTokens + 60)) * times
-    : textTokens + 16
+  const { input_tokens: inputTokens, output_tokens: outputTokens } = estimateChatTokens(mode, textTokens, count)
   const estimated = price1k === null
     ? null
     : Number((((inputTokens + outputTokens) / 1000) * price1k).toFixed(4))
@@ -1299,6 +1313,53 @@ export function estimatePeerChatCost(mode: 'proofread' | 'rewrite', text: string
   }
 }
 
+export interface ChatUsage {
+  prompt_tokens: number
+  completion_tokens: number
+  total_tokens: number
+  reasoning_tokens?: number
+}
+
+/** 读取上游对话接口返回的 usage（真实 token 消耗）。 */
+export function chatUsage(payload: unknown): ChatUsage | null {
+  if (!payload || typeof payload !== 'object') return null
+  const raw = (payload as Record<string, unknown>).usage
+  if (!raw || typeof raw !== 'object') return null
+  const rec = raw as Record<string, unknown>
+  const prompt = Math.max(0, Math.trunc(Number(rec.prompt_tokens ?? 0) || 0))
+  const completion = Math.max(0, Math.trunc(Number(rec.completion_tokens ?? 0) || 0))
+  const total = Math.max(0, Math.trunc(Number(rec.total_tokens ?? (prompt + completion)) || 0))
+  if (!prompt && !completion && !total) return null
+  const details = rec.completion_tokens_details
+  const reasoning = details && typeof details === 'object'
+    ? Math.max(0, Math.trunc(Number((details as Record<string, unknown>).reasoning_tokens ?? 0) || 0))
+    : 0
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: total || prompt + completion,
+    ...(reasoning > 0 ? { reasoning_tokens: reasoning } : {}),
+  }
+}
+
+/** 按目录单价把上游返回的真实 tokens 折算成金额。 */
+export function chatUsageCost(usage: ChatUsage | null, model: string, base = ''): number | null {
+  if (!usage) return null
+  const pricing = model ? pricingForModel(model, base) : null
+  const tokenAmount = pricing && String(pricing.mode || '') === 'token' ? Number(pricing.amount) : NaN
+  const rawPrice = Number(pricing?.price_1k ?? tokenAmount)
+  const price1k = Number.isFinite(rawPrice) && rawPrice > 0 ? rawPrice : null
+  if (price1k === null) return null
+  return Number(((usage.total_tokens / 1000) * price1k).toFixed(4))
+}
+
+/** 上游当场返回的本次实际消耗文案（金额以供应商账单为准）。 */
+export function formatChatUsage(usage: ChatUsage | null, cost: number | null): string {
+  if (!usage) return ''
+  const costText = cost === null ? '' : `，约 ${formatChatCostAmount(cost)}`
+  return `本次 ${usage.total_tokens} tokens${costText}，以供应商账单为准`
+}
+
 /** 金额短格式：小于 0.01 元显示 4 位小数，否则 2 位。 */
 export function formatChatCostAmount(cost: number): string {
   const value = Number(cost || 0)
@@ -1308,11 +1369,11 @@ export function formatChatCostAmount(cost: number): string {
 /** 费用预估展示文案。 */
 export function formatChatCostEstimate(est: ChatCostEstimate): string {
   if (est.estimated_cost === null) {
-    if (!est.model) return '未找到可用对话模型，请先配置中转对话模型'
-    return '费用按 token 计费，实际以中转账单为准'
+    if (!est.model) return '未找到可用对话模型，请先配置供应商对话模型'
+    return '费用按 token 计费，实际以供应商账单为准'
   }
   const costText = formatChatCostAmount(est.estimated_cost)
-  return `预计约 ${costText}（${est.model}，约 ${est.input_tokens + est.output_tokens} tokens，实际以中转账单为准）`
+  return `预计约 ${costText}（${est.model}，约 ${est.input_tokens + est.output_tokens} tokens，实际以供应商账单为准）`
 }
 
 /** 清理 AI 校对返回：去掉 Markdown 代码块、常见前缀和包裹引号。 */
@@ -1329,13 +1390,13 @@ export function cleanProofreadContent(raw: string): string {
   return text
 }
 
-/** 用当前中转对话模型校对语音识别文案（修同音字/错别字/标点，不改写风格、不扩写）。 */
-export async function proofreadPeerText(text: string): Promise<{ text: string; model: string }> {
+/** 用当前供应商对话模型校对语音识别文案（修同音字/错别字/标点，不改写风格、不扩写）。 */
+export async function proofreadPeerText(text: string): Promise<{ text: string; model: string; usage: ChatUsage | null; cost: number | null }> {
   const source = String(text || '').trim()
   if (!source) throw new Error('请先提取或填写文案，再点 AI 校对')
   const provider = getActiveProvider()
   if (!provider || !provider.api_key) {
-    throw new Error('请先在「我的 → 供应商与模型」配置中转供应商和 API Key')
+    throw new Error('请先在「我的 → 供应商与模型」配置供应商和 API Key')
   }
   const base = normalizeBaseUrl(provider.base_url)
   const key = String(provider.api_key || '').trim()
@@ -1376,7 +1437,7 @@ export async function proofreadPeerText(text: string): Promise<{ text: string; m
   }
 
   if (response.status === 401 || response.status === 403) {
-    throw new Error('中转 API Key 无效或未授权，请检查「我的 → 供应商与模型」')
+    throw new Error('供应商 API Key 无效或未授权，请检查「我的 → 供应商与模型」')
   }
   if (response.status >= 400) {
     let detail = response.text.slice(0, 200)
@@ -1394,11 +1455,12 @@ export async function proofreadPeerText(text: string): Promise<{ text: string; m
   try {
     payload = JSON.parse(response.text)
   } catch {
-    throw new Error('中转返回的不是合法 JSON')
+    throw new Error('供应商返回的不是合法 JSON')
   }
   const corrected = cleanProofreadContent(chatContent(payload))
   if (!corrected) throw new Error('AI 未返回校对内容，请重试')
-  return { text: corrected, model }
+  const usage = chatUsage(payload)
+  return { text: corrected, model, usage, cost: chatUsageCost(usage, model, base) }
 }
 
 const REWRITE_ANGLES = ['痛点开场', '场景故事', '对比测评', '悬念提问', '数据实锤', '老板口吻']
@@ -1406,7 +1468,7 @@ const REWRITE_ANGLES = ['痛点开场', '场景故事', '对比测评', '悬念�
 export async function rewritePeerWork(
   awemeId: string,
   options: { count?: number } = {},
-): Promise<{ items: PeerRewrite[]; model: string }> {
+): Promise<{ items: PeerRewrite[]; model: string; usage: ChatUsage | null; cost: number | null }> {
   const count = Math.max(1, Math.min(3, Math.trunc(Number(options.count) || 3)))
   const work = await dbGet<PeerWork>('peer_works', awemeId)
   if (!work) throw new Error('作品不存在或已被删除')
@@ -1416,7 +1478,7 @@ export async function rewritePeerWork(
 
   const provider = getActiveProvider()
   if (!provider || !provider.api_key) {
-    throw new Error('请先在「我的 → 供应商与模型」配置中转供应商和 API Key')
+    throw new Error('请先在「我的 → 供应商与模型」配置供应商和 API Key')
   }
   const base = normalizeBaseUrl(provider.base_url)
   const key = String(provider.api_key || '').trim()
@@ -1458,7 +1520,7 @@ export async function rewritePeerWork(
   }
 
   if (response.status === 401 || response.status === 403) {
-    throw new Error('中转 API Key 无效或未授权，请检查「我的 → 供应商与模型」')
+    throw new Error('供应商 API Key 无效或未授权，请检查「我的 → 供应商与模型」')
   }
   if (response.status >= 400) {
     let detail = response.text.slice(0, 200)
@@ -1476,7 +1538,7 @@ export async function rewritePeerWork(
   try {
     payload = JSON.parse(response.text)
   } catch {
-    throw new Error('中转返回的不是合法 JSON')
+    throw new Error('供应商返回的不是合法 JSON')
   }
   const content = chatContent(payload)
   const parsed = parseRewriteResponse(content, count)
@@ -1495,7 +1557,8 @@ export async function rewritePeerWork(
     await dbPut('peer_rewrites', rewrite)
     items.push(rewrite)
   }
-  return { items, model }
+  const usage = chatUsage(payload)
+  return { items, model, usage, cost: chatUsageCost(usage, model, base) }
 }
 
 export async function peerStats(): Promise<{ accounts: number; works: number; new_works: number }> {
@@ -1509,9 +1572,9 @@ export async function peerStats(): Promise<{ accounts: number; works: number; ne
   }
 }
 
-// ---------- 每日 08:00 自动同步（默认关闭，开启会产生少量中转数据接口费用） ----------
+// ---------- 每日 08:00 自动同步（默认关闭，开启会产生少量供应商数据接口费用） ----------
 
-/** 是否该执行今天的自动同步：开关打开、中转 Key 可用、有账号、已过 08:00 且今天还没跑过。 */
+/** 是否该执行今天的自动同步：开关打开、供应商 Key 可用、有账号、已过 08:00 且今天还没跑过。 */
 export function shouldRunDailySync(settings: PeerSettings, accountCount: number, relayReady: boolean, now: Date): boolean {
   if (!settings.auto_sync) return false
   if (!relayReady) return false

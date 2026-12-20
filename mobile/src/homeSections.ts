@@ -48,7 +48,7 @@ export const HOME_SECTIONS: HomeSection[] = [
       {
         id: 'provider-settings',
         label: '供应商与模型',
-        desc: '配置中转 Key、模型与并发',
+        desc: '配置供应商 Key、模型与并发',
         icon: 'settings',
         tint: 'indigo',
         action: { type: 'sub', route: { name: 'settings' } },
@@ -150,7 +150,7 @@ export const ME_MENU: MeMenuGroup[] = [
       {
         id: 'settings',
         label: '供应商与模型',
-        desc: '中转地址、API Key、并发任务与缓存',
+        desc: '供应商地址、API Key、并发任务与缓存',
         icon: 'settings',
         action: { type: 'sub', route: { name: 'settings' } },
       },

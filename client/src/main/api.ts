@@ -19,7 +19,7 @@ import type {
 
 // 服务端 422 的字段名是英文字段，翻成中文后用户才知道该改哪里。
 const FIELD_LABELS: Record<string, string> = {
-  base_url: '中转地址',
+  base_url: '供应商地址',
   api_key: 'API Key',
   provider_name: '供应商名称',
   provider_type: '供应商类型',

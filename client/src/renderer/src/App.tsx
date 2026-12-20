@@ -21,7 +21,7 @@ import { aliasResolution } from '../../shared/modelResolution'
 
 // 创作页草稿常驻：存在本地，重新挂载、切页或重启都不会丢。
 const CREATE_DRAFT_KEY = 'video2:create-draft:v1'
-// 官方默认中转，添供应商时地址默认就填好，不用客户自己想。
+// 官方默认供应商，添加供应商时地址默认就填好，不用客户自己想。
 const DEFAULT_PROVIDER_BASE_URL = 'https://122.51.215.66'
 
 function restoredMedia(items: DraftMedia[] | undefined): ReferenceImage[] {
@@ -88,14 +88,14 @@ const RIGHTS_SECTIONS: Array<{
     paragraphs: [
       '卧龙AI 的客户端、服务端、界面设计、页面框架、程序代码、文档、图标、预设模板及“卧龙AI”名称、标识等，其知识产权归本项目运营者或合法授权方所有。',
       '未经书面许可，任何人不得对上述软件和材料进行复制、反向工程、反编译、篡改、出租、出售或用于与本软件无关的商业用途。',
-      '第三方模型、算法、SDK、中转服务及其相关素材的权利归各自权利人所有，不属于本项目授予的范围。',
+      '第三方模型、算法、SDK、供应商服务及其相关素材的权利归各自权利人所有，不属于本项目授予的范围。',
     ],
   },
   {
     title: '二、用户输入内容与生成内容权属',
     paragraphs: [
       '用户通过 卧龙AI 上传或输入的文字、图片、视频、音频样本（包括声音克隆样本）、提示词等内容（以下简称“输入内容”），其知识产权仍归用户或原权利人所有。',
-      '对于通过 卧龙AI默认（我方自营中转）生成的内容，其视频、图像、音频、字幕、翻译文本等（以下简称“生成内容”），本项目及该中转服务均不主张版权或其他财产权利，不限制用户依法对生成内容进行使用、修改、商业使用、销售、授权、展示或其他处置，也不因权属向用户额外收费。',
+      '对于通过 卧龙AI默认（我方自营服务）生成的内容，其视频、图像、音频、字幕、翻译文本等（以下简称“生成内容”），本项目及该供应商服务均不主张版权或其他财产权利，不限制用户依法对生成内容进行使用、修改、商业使用、销售、授权、展示或其他处置，也不因权属向用户额外收费。',
       '用户选择其他第三方供应商时，生成内容的权属和商用范围以该供应商的条款为准。',
       '以下情况需要用户特别注意：',
     ],
@@ -124,7 +124,7 @@ const RIGHTS_SECTIONS: Array<{
   {
     title: '五、第三方服务与数据流转',
     paragraphs: [
-      '卧龙AI默认 中转服务由本项目提供；用户选择其他供应商时，对应中转或模型服务由该供应商提供。卧龙AI 不自行训练视频生成模型。用户选择的供应商、中转服务或模型服务可能会接收并处理用户上传的素材、提示词和生成请求，其数据处理方式、存储地点、保留期限和权属规则以对应服务商的隐私政策和服务条款为准。',
+      '卧龙AI默认 供应商服务由本项目提供；用户选择其他供应商时，对应供应商或模型服务由该供应商提供。卧龙AI 不自行训练视频生成模型。用户选择的供应商、供应商服务或模型服务可能会接收并处理用户上传的素材、提示词和生成请求，其数据处理方式、存储地点、保留期限和权属规则以对应服务商的隐私政策和服务条款为准。',
       '用户应自行保管 API Key，并对使用该 Key 产生的请求和费用负责。因 Key 泄露、转借或配置错误产生的损失，由用户自行承担。',
       '本项目不会将用户素材用于与所选供应商无关的用途；法律法规另有规定或用户另行同意的除外。',
     ],
@@ -140,7 +140,7 @@ const RIGHTS_SECTIONS: Array<{
     title: '七、品牌与标识',
     paragraphs: [
       '“卧龙AI”名称、Logo、界面标识等归本项目所有。未经书面许可，用户不得将上述标识用于冒充官方、暗示合作关系、误导宣传或申请注册。',
-      '生成内容中可能带有上游模型或中转服务添加的水印、标识或元数据，用户应遵守对应服务商的使用要求。',
+      '生成内容中可能带有上游模型或供应商服务添加的水印、标识或元数据，用户应遵守对应服务商的使用要求。',
     ],
   },
   {
@@ -759,7 +759,7 @@ async function copyPlainText(text: string): Promise<boolean> {
   }
 }
 
-/** 根据常见中转/上游错误给出排查提示。 */
+/** 根据常见供应商/上游错误给出排查提示。 */
 function taskErrorHint(message: string): string {
   const text = String(message || '')
   if (/upstream_rejected|Request rejected by upstream/i.test(text)) {
@@ -926,7 +926,7 @@ export function CreatePage({
   }
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
-  // 提示词上限优先用中转 prompt_max_chars，缺失时按网关默认 30000。
+  // 提示词上限优先用供应商 prompt_max_chars，缺失时按网关默认 30000。
   const promptLimit = Number(modelInfo?.prompt_max_chars || 0) || 30000
   const isSeedance25 = /seedance[-_.]?2[-_.]5/i.test(model)
   const activeProvider = providers.find((item) => item.active)
@@ -1519,7 +1519,7 @@ export function CreatePage({
           </label>
           <div className="path-hint">
             {providers.length > 1
-              ? '切换供应商会同时切换中转地址、Key 和模型列表。'
+              ? '切换供应商会同时切换供应商地址、Key 和模型列表。'
               : '供应商和 Key 在“设置 → 供应商”中管理。'}
           </div>
           {activeProvider?.default_relay && (
@@ -2425,7 +2425,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
     setEditingId(provider?.id || null)
     setRelayBaseUrl(provider?.base_url || DEFAULT_PROVIDER_BASE_URL)
     setRelayApiKey('')
-    setProviderName(provider?.provider_name || '')
+    setProviderName(provider?.provider_name || '卧龙AI')
     setProviderType(provider?.provider_type || 'newapi')
     const models = provider?.model_ids || []
     setRelayModels(models)
@@ -2550,7 +2550,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
     if (!silent) setRelayMessage('')
     const cleanBase = relayBaseUrl.trim()
     if (!cleanBase) {
-      if (!silent) setRelayMessage('请先填写中转地址，例如 https://api.xxx.com，再保存')
+      if (!silent) setRelayMessage('请先填写供应商地址，例如 https://api.xxx.com，再保存')
       return null
     }
     if (!editingId && !relayApiKey.trim()) {
@@ -2592,7 +2592,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
     setBusy(true)
     setRelayMessage('')
     try {
-      if (!editingId && !relayApiKey.trim()) throw new Error('请先填写中转 API Key')
+      if (!editingId && !relayApiKey.trim()) throw new Error('请先填写供应商 API Key')
       await persistClient()
       const result = editingId
         ? await window.video2.api.testProvider(editingId, { base_url: relayBaseUrl, api_key: relayApiKey })
@@ -2609,7 +2609,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
     setBusy(true)
     setRelayMessage('')
     try {
-      if (!relayBaseUrl.trim()) throw new Error('请先填写中转地址')
+      if (!relayBaseUrl.trim()) throw new Error('请先填写供应商地址')
       await persistClient()
       const saved = await saveProvider(true)
       if (!saved) return
@@ -2668,7 +2668,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
   }
 
   async function removeProvider(providerId: string) {
-    if (!window.confirm('删除这个供应商配置？中转 Key 也会一并删除。')) return
+    if (!window.confirm('删除这个供应商配置？供应商 Key 也会一并删除。')) return
     setBusy(true)
     setRelayMessage('')
     try {
@@ -2787,7 +2787,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                   </strong>
                   <small>
                     {provider.provider_type === 'newapi'
-                      ? provider.default_relay ? '卧龙AI默认' : '自定义中转'
+                      ? provider.default_relay ? '卧龙AI默认' : '自定义供应商'
                       : '通用兼容'}
                     {' · '}
                     {provider.base_url}
@@ -2838,7 +2838,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
           </div>
           <label className="field">
             <span>供应商名称</span>
-            <input value={providerName} onChange={(event) => setProviderName(event.target.value)} placeholder="例如：我的中转" />
+            <input value={providerName} onChange={(event) => setProviderName(event.target.value)} placeholder="卧龙AI" />
           </label>
           <label className="field">
             <span>供应商类型</span>
@@ -2848,14 +2848,14 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
             </select>
           </label>
           <label className="field">
-            <span>中转地址</span>
+            <span>供应商地址</span>
             <input value={relayBaseUrl} onChange={(event) => setRelayBaseUrl(event.target.value)} placeholder="https://relay.example.com 或 https://relay.example.com/v1" />
           </label>
           <div className="path-hint">
             可以填写根地址或带 /v1 的地址。通用兼容仅支持 OpenAI/NewAPI 风格模型列表和视频提交；其它协议需要修改服务端 generators 适配层。
           </div>
           <label className="field">
-            <span>中转 API Key</span>
+            <span>供应商 API Key</span>
             <input
               type="password"
               value={relayApiKey}
@@ -2983,7 +2983,7 @@ export function RightsPage() {
         </div>
         <p>
           本协议用于公示 卧龙AI 在内容输入、视频生成和成片使用方面的权属边界与使用规则。
-          卧龙AI 是本地客户端软件，视频生成由用户选择的中转/模型服务完成；涉及第三方服务的
+          卧龙AI 是本地客户端软件，视频生成由用户选择的供应商/模型服务完成；涉及第三方服务的
           权利与义务，以对应服务商的条款为准。
         </p>
         {RIGHTS_SECTIONS.map((section) => (

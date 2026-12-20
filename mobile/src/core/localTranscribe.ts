@@ -1,5 +1,5 @@
 // 本机离线语音转写（安卓原生插件 LocalTranscribe）：视频下载、抽音频、SenseVoice 识别全在手机完成，
-// 不上传视频/音频、不消耗中转流量；模型按需下载（约 240MB）。
+// 不上传视频/音频、不消耗供应商流量；模型按需下载（约 240MB）。
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 export interface LocalModelStatus {
@@ -124,7 +124,7 @@ export function localProgressText(progress: LocalProgress): string {
 export function localResultSummary(result: LocalResult): string {
   const chars = String(result.text || '').length
   const seconds = Math.max(0.1, Number(result.elapsed_ms || 0) / 1000)
-  return `本机转写完成：${chars} 字，用时 ${seconds.toFixed(1)} 秒（视频未上传，不耗中转流量）`
+  return `本机转写完成：${chars} 字，用时 ${seconds.toFixed(1)} 秒（视频未上传，不耗供应商流量）`
 }
 
 export interface AppendDescResult {

@@ -1,4 +1,4 @@
-// 从 server/app/generators/newapi_generator.py 迁移：中转视频提交、轮询、下载。
+// 从 server/app/generators/newapi_generator.py 迁移：供应商视频提交、轮询、下载。
 // 支持 ark_content / newapi_flat / yuxi_flat 三种协议与 -jy 剪映渠道。
 import { httpRequest } from './http'
 import { getActiveProvider } from './providers'
@@ -160,35 +160,35 @@ function formatSubmitError(status: number, text: string, modelId: string): strin
     if (lowCode.includes('upstream_rejected') || lowMsg.includes('upstream_rejected')) {
       return '上游拒绝请求体：超过上游接收上限。请压缩参考图片/音频/视频，或减少参考素材数量后重试'
     }
-    return '请求体超过中转 80MB 上限。参考素材请先走 upload-url，不要把大文件 Base64 塞进 JSON'
+    return '请求体超过供应商 80MB 上限。参考素材请先走 upload-url，不要把大文件 Base64 塞进 JSON'
   }
   if (lowCode.includes('insufficient_quota')) {
-    return '中转租户余额不足：请给当前租户充值，或先改用更低分辨率/更短时长；这不是上游余额问题'
+    return '供应商租户余额不足：请给当前租户充值，或先改用更低分辨率/更短时长；这不是上游余额问题'
   }
   if (lowCode.includes('model_not_allowed')) {
-    return `中转未启用模型 ${modelId}：请在后台模型/供应商映射里启用它，或改用已启用的模型`
+    return `供应商未启用模型 ${modelId}：请在后台模型/供应商映射里启用它，或改用已启用的模型`
   }
-  if (lowCode.includes('key_pending')) return '中转 API Key 待平台审核：请在后台批准该 Key 后再试'
+  if (lowCode.includes('key_pending')) return '供应商 API Key 待平台审核：请在后台批准该 Key 后再试'
   if (lowCode.includes('key_disabled') || lowCode.includes('key_expired')) {
-    return '中转 API Key 已禁用或过期：请在门户重新创建/续期'
+    return '供应商 API Key 已禁用或过期：请在门户重新创建/续期'
   }
-  if (lowCode.includes('tenant_suspended')) return '中转租户已被停用：请联系平台管理员'
+  if (lowCode.includes('tenant_suspended')) return '供应商租户已被停用：请联系平台管理员'
   if (lowCode.includes('ip_not_allowed') || lowCode.includes('region_mismatch')) {
-    return '中转拦截了当前来源 IP/地区：请检查 Key 的 IP 白名单或地区锁定'
+    return '供应商拦截了当前来源 IP/地区：请检查 Key 的 IP 白名单或地区锁定'
   }
   if (message.includes('PrivacyInformation') || lowMsg.includes('privacy information') || message.includes('真人') || message.includes('隐私')) {
-    return '上游触发真人内容墙（PrivacyInformation）：参考图包含未授权的真人形象。中转链路需要上游素材库的真人授权资产（asset://）；建议换用 Seedream 生成的形象图（30 天内）。'
+    return '上游触发真人内容墙（PrivacyInformation）：参考图包含未授权的真人形象。供应商链路需要上游素材库的真人授权资产（asset://）；建议换用 Seedream 生成的形象图（30 天内）。'
   }
   if (lowCode.includes('insufficient_user_quota') || message.includes('额度不足') || lowMsg.includes('quota')) {
-    return '中转账户额度不足（站点剩余额度 ¥0）：请到站点充值后再试；额度未恢复前该渠道全部模型都不可用'
+    return '供应商账户额度不足（站点剩余额度 ¥0）：请到站点充值后再试；额度未恢复前该渠道全部模型都不可用'
   }
-  if (status === 401 || lowMsg.includes('invalid token')) return '中转 API Key 无效或已过期，请在设置页更新 Key'
+  if (status === 401 || lowMsg.includes('invalid token')) return '供应商 API Key 无效或已过期，请在设置页更新 Key'
   if (lowCode.includes('model_not_found') || lowMsg.includes('no available channel')) {
-    return `中转未开通模型 ${modelId}（或该模型在当前分组无可用渠道）；请在设置页检查模型 id / 分组`
+    return `供应商未开通模型 ${modelId}（或该模型在当前分组无可用渠道）；请在设置页检查模型 id / 分组`
   }
   if (lowMsg.includes('prompt is required') || lowCode === 'prompt') return '提示词为空：请先生成提示词或手动填写'
-  if (lowCode.includes('invalid_request') && message) return `中转请求参数被拒：${message.slice(0, 300)}`
-  return `中转接口错误 HTTP ${status}: ${code} ${message.slice(0, 300)}`.trim()
+  if (lowCode.includes('invalid_request') && message) return `供应商请求参数被拒：${message.slice(0, 300)}`
+  return `供应商接口错误 HTTP ${status}: ${code} ${message.slice(0, 300)}`.trim()
 }
 
 function looksLikeAudioRejection(status: number, text: string): boolean {
@@ -325,13 +325,13 @@ async function downloadVideo(url: string, base: string, apiKey: string): Promise
     responseKind: 'bytes',
   })
   if (response.status >= 400) {
-    throw new Error(`[中转] 成片下载失败 HTTP ${response.status}: ${url.slice(0, 160)}`)
+    throw new Error(`[供应商] 成片下载失败 HTTP ${response.status}: ${url.slice(0, 160)}`)
   }
   const contentType = String(response.headers['content-type'] || '').toLowerCase()
   if (contentType.includes('json')) {
-    throw new Error(`[中转] 成片地址返回 JSON 而非视频: ${response.text.slice(0, 300)}`)
+    throw new Error(`[供应商] 成片地址返回 JSON 而非视频: ${response.text.slice(0, 300)}`)
   }
-  if (!response.bytes) throw new Error('[中转] 成片下载返回空数据')
+  if (!response.bytes) throw new Error('[供应商] 成片下载返回空数据')
   return response.bytes
 }
 
@@ -344,18 +344,18 @@ export class MobileVideoGenerator {
     const provider = getActiveProvider()
     const apiKey = String(provider?.api_key || '').trim()
     if (!apiKey) {
-      throw new Error('[中转] 未配置 API Key：请在「设置 → 供应商」填写')
+      throw new Error('[供应商] 未配置 API Key：请在「设置 → 供应商」填写')
     }
     const base = normalizeBaseUrl(String(provider?.base_url || ''))
     const refMode = String(provider?.ref_mode || 'multi').trim().toLowerCase() || 'multi'
     const modelId = String(params.model || '').trim() || DEFAULT_MODEL
     if (!isVideoModel(modelId)) {
-      throw new Error(`[中转] 模型 ${modelId} 是图片/素材模型，不能用于视频生成；请在下拉里选 Seedance / 万相 视频模型`)
+      throw new Error(`[供应商] 模型 ${modelId} 是图片/素材模型，不能用于视频生成；请在下拉里选 Seedance / 万相 视频模型`)
     }
     const spec: ModelSpec = { ...specFor(modelId) }
     let paramStyle = spec.param_style || 'newapi_flat'
     if (!['newapi_flat', 'ark_content', 'yuxi_flat'].includes(paramStyle)) {
-      throw new Error(`[中转] 模型 ${modelId} 配置为参数风格 ${paramStyle}，当前生成器尚未实现`)
+      throw new Error(`[供应商] 模型 ${modelId} 配置为参数风格 ${paramStyle}，当前生成器尚未实现`)
     }
 
     const imageMedia: StoredMedia[] = []
@@ -381,7 +381,7 @@ export class MobileVideoGenerator {
     if (videoMedia.length) {
       const policy = policyForRefVideo(modelId)
       if (!policy) {
-        throw new Error(`[中转] 模型 ${modelId} 暂不支持参考视频；请在中转 /v1/models 中确认 capabilities.ref_video_cap 后再试`)
+        throw new Error(`[供应商] 模型 ${modelId} 暂不支持参考视频；请在供应商 /v1/models 中确认 capabilities.ref_video_cap 后再试`)
       }
       const built = await buildVideoItems(videoMedia, policy, uploadVideoMedia)
       videoItems = built.items
@@ -395,11 +395,11 @@ export class MobileVideoGenerator {
     if (audioMedia.length) {
       const audioCap = relayRefAudioCap(modelId)
       if (audioCap <= 0) {
-        throw new Error(`[中转] 模型 ${modelId} 未声明参考音频能力（capabilities.ref_audio_cap）`)
+        throw new Error(`[供应商] 模型 ${modelId} 未声明参考音频能力（capabilities.ref_audio_cap）`)
       }
       const standalone = audioCanStandalone(modelId)
       if (!imageMedia.length && !videoMedia.length && !standalone) {
-        throw new Error('[中转] 参考音频必须搭配至少一张参考图或参考视频')
+        throw new Error('[供应商] 参考音频必须搭配至少一张参考图或参考视频')
       }
       try {
         const limits = audioLimits(modelId)
@@ -413,7 +413,7 @@ export class MobileVideoGenerator {
         audioItems = built.items
         if (isMega || isYuxi) audioUrls = built.meta.urls
       } catch (error) {
-        if (error instanceof RefAudioError) throw new Error(`[中转] 参考音频准备失败：${error.message}`)
+        if (error instanceof RefAudioError) throw new Error(`[供应商] 参考音频准备失败：${error.message}`)
         throw error
       }
     }
@@ -429,10 +429,10 @@ export class MobileVideoGenerator {
     const catalogStyle = String(entry.video_api_style || '').trim().toLowerCase()
     if (catalogStyle && styleMap[catalogStyle]) paramStyle = styleMap[catalogStyle]
     if (videoItems.length && paramStyle !== 'ark_content') {
-      throw new Error(`[中转] 模型 ${modelId} 的协议（${paramStyle}）暂不支持参考视频载荷`)
+      throw new Error(`[供应商] 模型 ${modelId} 的协议（${paramStyle}）暂不支持参考视频载荷`)
     }
     if (audioItems.length && paramStyle !== 'ark_content' && !isMega && !isYuxi) {
-      throw new Error(`[中转] 模型 ${modelId} 的协议（${paramStyle}）暂不支持参考音频载荷`)
+      throw new Error(`[供应商] 模型 ${modelId} 的协议（${paramStyle}）暂不支持参考音频载荷`)
     }
 
     const catalogSubmitPath = String(entry.submit_path || '').trim()
@@ -458,7 +458,7 @@ export class MobileVideoGenerator {
     const durRaw = Math.round(Number(params.durationSec || 0))
     const dur = Number.isFinite(durRaw) ? durRaw : durations[0]
     if (!durations.includes(dur)) {
-      throw new Error(`[中转] 模型 ${modelId} 不支持 ${dur} 秒；可选时长：${durations.join('、')}`)
+      throw new Error(`[供应商] 模型 ${modelId} 不支持 ${dur} 秒；可选时长：${durations.join('、')}`)
     }
 
     // 参考图上限：上游动态能力优先，single 模式强制 1 张。
@@ -477,14 +477,14 @@ export class MobileVideoGenerator {
         urls = await Promise.all(refs.map((media) => uploadImageMedia(media)))
       } catch (error) {
         const detail = error instanceof RelayUploadError ? error.message : String(error instanceof Error ? error.message : error)
-        if (isJy) throw new Error(`[中转] 剪映渠道参考图转公网 URL 失败：${detail}`)
-        throw new Error(`[中转] 参考图上传失败：${detail}`)
+        if (isJy) throw new Error(`[供应商] 剪映渠道参考图转公网 URL 失败：${detail}`)
+        throw new Error(`[供应商] 参考图上传失败：${detail}`)
       }
       if (!urls.length) {
         if (isJy) {
-          throw new Error('[中转] 剪映渠道参考图全部上传失败（图床不可用），已终止提交')
+          throw new Error('[供应商] 剪映渠道参考图全部上传失败（图床不可用），已终止提交')
         }
-        throw new Error('[中转] 参考图上传未返回 file_url，已终止提交')
+        throw new Error('[供应商] 参考图上传未返回 file_url，已终止提交')
       }
       imageUrl = urls[0]
       if (urls.length > 1) contentRefs = urls
@@ -576,18 +576,18 @@ export class MobileVideoGenerator {
       }
     }
     if (!response) {
-      throw new Error(`[中转] 提交失败（网络异常，已重试 2 次）: ${lastError instanceof Error ? lastError.message : String(lastError)}`)
+      throw new Error(`[供应商] 提交失败（网络异常，已重试 2 次）: ${lastError instanceof Error ? lastError.message : String(lastError)}`)
     }
     if (response.status >= 400) {
       let detail = formatSubmitError(response.status, response.text, modelId)
       if (audioItems.length && looksLikeAudioRejection(response.status, response.text)) {
-        detail += '\n本次提交包含参考音频。该中转/渠道可能未开放 Seedance 音频能力；请移除参考音频，或换用已确认支持音频的模型后重试。'
+        detail += '\n本次提交包含参考音频。该供应商/渠道可能未开放 Seedance 音频能力；请移除参考音频，或换用已确认支持音频的模型后重试。'
       }
       throw new Error(detail)
     }
     const submitBody = parseJson(response.text)
     const taskId = extractTaskId(submitBody)
-    if (!taskId) throw new Error(`[中转] 提交未返回 task_id: ${response.text.slice(0, 300)}`)
+    if (!taskId) throw new Error(`[供应商] 提交未返回 task_id: ${response.text.slice(0, 300)}`)
     this.lastTaskId = taskId
     params.onTaskId?.(taskId)
     this.lastUsage = { provider: 'newapi', model: modelId, duration: dur, ref_mode: refMode }
@@ -606,7 +606,7 @@ export class MobileVideoGenerator {
       }
       if (poll.status === 429 || poll.status >= 500) continue
       if (poll.status >= 400) {
-        throw new Error(`[中转] 查询任务失败 HTTP ${poll.status}: ${poll.text.slice(0, 300)}`)
+        throw new Error(`[供应商] 查询任务失败 HTTP ${poll.status}: ${poll.text.slice(0, 300)}`)
       }
       const data = unwrap(parseJson(poll.text))
       const status = String(data.status || '').toLowerCase()
@@ -626,17 +626,17 @@ export class MobileVideoGenerator {
           }
         }
         const url = extractVideoUrl(data, base)
-        if (!url) throw new Error(`[中转] 任务完成但无视频地址: ${JSON.stringify(data).slice(0, 300)}`)
+        if (!url) throw new Error(`[供应商] 任务完成但无视频地址: ${JSON.stringify(data).slice(0, 300)}`)
         this.lastVideoUrl = url
         await sleep(1000)
         const bytes = await downloadVideo(url, base, apiKey)
         return { bytes, ext: 'mp4', usage: this.lastUsage }
       }
       if (FAILED_MARKERS.includes(status)) {
-        throw new Error(`[中转] 任务失败: ${extractErrorText(data)}`)
+        throw new Error(`[供应商] 任务失败: ${extractErrorText(data)}`)
       }
     }
-    throw new Error(`[中转] 轮询超时（${Math.round(POLL_TIMEOUT_SEC / 60000)} 分钟）task=${taskId}；任务可能仍在上游运行，请勿直接重试以免重复扣费`)
+    throw new Error(`[供应商] 轮询超时（${Math.round(POLL_TIMEOUT_SEC / 60000)} 分钟）task=${taskId}；任务可能仍在上游运行，请勿直接重试以免重复扣费`)
   }
 
   async queryExistingTask(
@@ -646,7 +646,7 @@ export class MobileVideoGenerator {
   ): Promise<QueryTaskResult> {
     const provider = getActiveProvider()
     const apiKey = String(provider?.api_key || '').trim()
-    if (!apiKey) throw new Error('[中转] 未配置 API Key，无法核对上游任务')
+    if (!apiKey) throw new Error('[供应商] 未配置 API Key，无法核对上游任务')
     const base = normalizeBaseUrl(String(provider?.base_url || ''))
     const spec = modelId ? specFor(modelId) : null
     const entry = modelId ? modelsForBase(base)[modelId] : undefined
@@ -662,7 +662,7 @@ export class MobileVideoGenerator {
       timeoutMs: SUBMIT_TIMEOUT,
     })
     if (response.status >= 400) {
-      throw new Error(`[中转] 查询上游任务失败 HTTP ${response.status}: ${response.text.slice(0, 300)}`)
+      throw new Error(`[供应商] 查询上游任务失败 HTTP ${response.status}: ${response.text.slice(0, 300)}`)
     }
     const data = unwrap(parseJson(response.text))
     const status = String(data.status || '').toLowerCase()
@@ -676,7 +676,7 @@ export class MobileVideoGenerator {
         }
       }
       const url = extractVideoUrl(data, base)
-      if (!url) throw new Error('[中转] 上游任务已完成，但没有视频地址')
+      if (!url) throw new Error('[供应商] 上游任务已完成，但没有视频地址')
       this.lastVideoUrl = url
       if (!download) {
         return { status: 'succeeded', output: null, video_url: url, usage: this.lastUsage }
