@@ -1,6 +1,6 @@
-// 供应商余额：查询（useRelayBalance）和显示文案。创作页和设置页共用。
+// 供应商余额：查询（useRelayBalance）、显示文案和兑换码充值。创作页和设置页共用。
 import { useEffect, useState } from 'react'
-import type { RelayBalanceResult } from '../../../shared/types'
+import type { RelayBalanceResult, RelayRedeemResult } from '../../../shared/types'
 import { errorText } from './common'
 
 export function useRelayBalance(enabled: boolean, providerId: string, baseUrl: string) {
@@ -61,4 +61,19 @@ export function balanceText(result: RelayBalanceResult | null, loading: boolean)
     return result.warning ? `${amount}（${result.warning}）` : amount
   }
   return result.error?.message || '余额暂不可用'
+}
+
+
+/** 兑换码充值：桌面版走主进程转发，安卓版由桥接层挂到 video2Peer.relayRedeem。 */
+export async function redeemRelayCode(code: string): Promise<RelayRedeemResult> {
+  const bridge = window.video2Peer
+  if (!bridge || typeof bridge.relayRedeem !== 'function') {
+    return {
+      supported: true,
+      ok: false,
+      redemption: null,
+      error: { code: 'unsupported', message: '当前版本不支持兑换码充值，请更新客户端' },
+    }
+  }
+  return bridge.relayRedeem(code)
 }

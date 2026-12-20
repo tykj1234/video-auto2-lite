@@ -164,6 +164,27 @@ export interface RelayBalanceResult {
   error?: { code: string; message: string; retry_after?: number | null } | null
 }
 
+export interface RelayRedeemPayload {
+  object?: string
+  service?: string
+  currency?: string
+  amount_cents?: number
+  amount?: number
+  balance_cents?: number
+  balance?: number
+  available_cents?: number
+  available?: number
+  redeemed_at?: string
+  generated_at?: string
+}
+
+export interface RelayRedeemResult {
+  supported: boolean
+  ok: boolean
+  redemption: RelayRedeemPayload | null
+  error?: { code: string; message: string; retry_after?: number | null } | null
+}
+
 export interface ProviderProfilesResult {
   active_provider_id: string
   providers: ProviderProfile[]

@@ -618,6 +618,27 @@ textarea { resize: vertical; line-height: 1.7; }
   font-size: 11px; vertical-align: middle;
 }
 
-.balance-line .link-button { margin-left: auto; }
+.balance-line .balance-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
 .balance-text .link-button { margin-left: 8px; }
+
+/* 充值兑换码弹窗（创作页/设置页共用） */
+.recharge-dialog { width: min(420px, 92vw); }
+.recharge-balance { margin: 0; color: #8e9ab2; font-size: 12.5px; }
+.recharge-balance strong { color: #79dfa7; font-size: 14px; font-weight: 600; }
+.recharge-field { display: flex; flex-direction: column; gap: 6px; }
+.recharge-field > span { color: #aab5c9; font-size: 12.5px; }
+.recharge-input-row { display: flex; align-items: center; gap: 8px; }
+.recharge-input-row input { flex: 1 1 0; width: auto; min-width: 0; }
+.recharge-input-row .secondary { flex: 0 0 auto; min-width: 64px; }
+.recharge-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 2px; }
+.recharge-actions button { min-width: 96px; }
+.recharge-foot { margin: 0; display: flex; align-items: center; gap: 6px; color: #7f8aa3; font-size: 12px; }
+.recharge-hint { color: #7f8aa3; font-size: 12px; line-height: 1.5; }
+.recharge-message { margin: 0; }
+.recharge-success {
+  display: flex; flex-direction: column; gap: 8px; padding: 12px;
+  border: 1px solid #2c5a45; border-radius: 10px; background: #0f241c;
+}
+.recharge-success strong { color: #79dfa7; font-size: 15px; }
+.recharge-success p { margin: 0; color: #c7d1e4; font-size: 13px; line-height: 1.6; }
 

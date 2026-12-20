@@ -1,6 +1,6 @@
 {
   "name": "video-auto2-lite",
-  "version": "0.1.91",
+  "version": "0.1.92",
   "description": "卧龙AI - reference image to video client",
   "main": "./out/main/index.js",
   "author": "VideoAuto",

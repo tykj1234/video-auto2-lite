@@ -15,7 +15,7 @@ import { pickFiles } from './picker'
 import { REF_IMAGE_CAP, uiModels } from '../core/models'
 import { accountSummary, fetchModels } from '../core/relayClient'
 import { modelsForBase, saveCatalogResult } from '../core/catalog'
-import { fetchRelayBalance } from '../core/balance'
+import { fetchRelayBalance, redeemRelayCode } from '../core/balance'
 import {
   referenceMediaInfo,
   registerPickedFile,
@@ -322,6 +322,8 @@ const peer: PeerApi = {
 export function installBridge(): void {
   if (window.video2) return
   window.video2 = { settings, app, api, updater, peer, localAsr: localAsrApi, keepAlive: keepAliveApi }
+  // 与电脑版同名通道：共用页面里的兑换码充值通过 video2Peer.relayRedeem 调用。
+  window.video2Peer = { relayRedeem: (code: string) => redeemRelayCode(code) }
   setTaskConcurrency(loadConcurrency())
   void startTaskScheduler()
   startPeerDailyScheduler()

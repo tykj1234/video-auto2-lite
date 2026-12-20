@@ -10,6 +10,7 @@ import type {
   ReferenceImage,
   RelayBalanceResult,
   RelayModelsResult,
+  RelayRedeemResult,
   RelaySettings,
   RelayTestResult,
   VideoTask,
@@ -244,6 +245,14 @@ export class LiteApi {
     return this.request<RelayBalanceResult>(
       `/api/v1/relay/balance${force ? '?force=true' : ''}`,
     )
+  }
+
+  relayRedeem(code: string) {
+    return this.request<RelayRedeemResult>('/api/v1/relay/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    })
   }
 
   // 同行监控经本地后端转发到供应商，供应商 Key 不进渲染层。

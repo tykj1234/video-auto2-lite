@@ -4,6 +4,7 @@ import type { ClientSettings, ProviderProfile, RelayModel } from '../../../share
 import { isMobileClient, errorText } from './common'
 import { modelTagsText, modelStatsText } from './modelLabels'
 import { useRelayBalance, balanceText } from './relayBalance'
+import { RelayRechargeDialog } from './RelayRechargeDialog'
 
 // 官方默认供应商，添加供应商时地址默认就填好，不用客户自己想。
 const DEFAULT_PROVIDER_BASE_URL = 'https://122.51.215.66'
@@ -27,6 +28,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
   const [workerMax, setWorkerMax] = useState(10)
   const [workerMessage, setWorkerMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [rechargeOpen, setRechargeOpen] = useState(false)
 
   const editingProvider = editingId ? providers.find((item) => item.id === editingId) || null : null
   const activeProvider = providers.find((item) => item.active)
@@ -419,6 +421,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                   {provider.active && provider.default_relay && (
                     <small className={`balance-text${relayBalance?.ok ? '' : ' balance-text-muted'}`}>
                       余额：{balanceText(relayBalance, balanceLoading)}
+                      <button className="link-button" onClick={() => setRechargeOpen(true)}>充值</button>
                       <button className="link-button" onClick={refreshBalance} disabled={balanceLoading}>
                         {balanceLoading ? '刷新中…' : '刷新'}
                       </button>
@@ -582,6 +585,15 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
         </div>
 
       </div>
+
+      {rechargeOpen && (
+        <RelayRechargeDialog
+          balanceLabel={balanceLoading ? '刷新中…' : balanceText(relayBalance, balanceLoading)}
+          onClose={() => setRechargeOpen(false)}
+          onSuccess={() => refreshBalance()}
+          onRefresh={refreshBalance}
+        />
+      )}
     </section>
   )
 }

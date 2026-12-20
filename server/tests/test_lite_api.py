@@ -312,7 +312,8 @@ def test_reuse_succeeded_task_keeps_number_and_requeues():
         )
     assert response.status_code == 200, response.text
     after = get_task(task_id)
-    assert after["status"] == "queued"
+    # 后台 worker 可能在接口返回后立刻认领任务，状态变成 running 也属正常。
+    assert after["status"] in ("queued", "running")
     assert after["prompt"] == "gacha 第二次"
     assert after["created_at"] == before["created_at"]
     assert after["output_path"] is None

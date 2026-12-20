@@ -1234,6 +1234,13 @@ input::placeholder, textarea::placeholder { color: #56789a; }
   flex-direction: column;
   gap: 4px;
 }
+
+/* 兑换码充值弹窗（两端共用页面，移动端加大触控尺寸） */
+.recharge-dialog { width: 100%; }
+.recharge-input-row input { min-height: 46px; font-size: 16px; }
+.recharge-input-row .secondary { min-height: 46px; }
+.recharge-actions { flex-direction: column-reverse; }
+.recharge-actions button { width: 100%; min-height: 46px; }
 .p-model-info strong {
   font-size: 13px;
   color: #e6f6ff;

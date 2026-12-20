@@ -10,6 +10,7 @@ import { isMobileClient, errorText } from './common'
 import { STATUS_TEXT, taskNumberMap, DOWNLOAD_HINT, MessageText, TaskErrorBlock } from './taskUi'
 import { modelTagsText, modelLatencyShort, modelStatsText, modelStatsShort, modelPriceLabel, priceDetail, resolutionPricesText, resolutionUnitPrice, modelCapabilitiesText } from './modelLabels'
 import { useRelayBalance, balanceText } from './relayBalance'
+import { RelayRechargeDialog } from './RelayRechargeDialog'
 import { renumberMentions, mentionsMaterial } from './promptHtml'
 import { PromptEditor } from './PromptEditor'
 
@@ -88,6 +89,7 @@ export function CreatePage({
   const modelRefreshingRef = useRef(false)
   const startupRefreshDone = useRef(false)
   const [message, setMessage] = useState('')
+  const [rechargeOpen, setRechargeOpen] = useState(false)
   // 提示词放大编辑弹层：草稿确认后才写回创作页。
   const [expandedPrompt, setExpandedPrompt] = useState(false)
   const [promptDraft, setPromptDraft] = useState('')
@@ -777,9 +779,12 @@ export function CreatePage({
             <div className={`balance-line${relayBalance?.ok ? '' : ' balance-line-muted'}`}>
               <span>余额</span>
               <strong>{balanceText(relayBalance, balanceLoading)}</strong>
-              <button className="link-button" onClick={refreshBalance} disabled={balanceLoading}>
-                {balanceLoading ? '刷新中…' : '刷新'}
-              </button>
+              <span className="balance-actions">
+                <button className="link-button" onClick={() => setRechargeOpen(true)}>充值</button>
+                <button className="link-button" onClick={refreshBalance} disabled={balanceLoading}>
+                  {balanceLoading ? '刷新中…' : '刷新'}
+                </button>
+              </span>
             </div>
           )}
 
@@ -1274,6 +1279,15 @@ export function CreatePage({
             <small>{sidePreview.taskId}</small>
           </div>
         </div>
+      )}
+
+      {rechargeOpen && (
+        <RelayRechargeDialog
+          balanceLabel={balanceLoading ? '刷新中…' : balanceText(relayBalance, balanceLoading)}
+          onClose={() => setRechargeOpen(false)}
+          onSuccess={() => refreshBalance()}
+          onRefresh={refreshBalance}
+        />
       )}
     </section>
   )

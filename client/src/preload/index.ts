@@ -7,6 +7,7 @@ import type {
   ReferenceImage,
   RelayBalanceResult,
   RelayModelsResult,
+  RelayRedeemResult,
   RelaySettings,
   RelayTestResult,
   UpdateDownloadLink,
@@ -117,6 +118,8 @@ export type Video2Api = typeof video2
 // 同行监控专用通道。单独暴露而不并入 video2：Video2Api 的形状被移动端桥接层复用，
 // 往里加必填成员会让移动端类型检查失败。
 const video2Peer = {
+  relayRedeem: (code: string) =>
+    ipcRenderer.invoke('api:relayRedeem', code) as Promise<RelayRedeemResult>,
   relayData: (path: string, payload: Record<string, unknown>) =>
     ipcRenderer.invoke('api:relayData', path, payload) as Promise<RelayProxyResult>,
   relayChat: (body: Record<string, unknown>) =>

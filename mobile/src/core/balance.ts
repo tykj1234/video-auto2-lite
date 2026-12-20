@@ -1,6 +1,11 @@
-// 从 server/app/relay_balance.py 迁移：默认供应商余额查询（GET /v1/balance）。
+// 从 server/app/relay_balance.py 迁移：默认供应商余额查询（GET /v1/balance）与兑换码充值（POST /v1/redeem）。
 // 只有 VideoAuto2默认（newapi + 默认地址）才允许请求，其他供应商绝不把 Key 发到默认供应商。
-import type { RelayBalancePayload, RelayBalanceResult } from '../../../client/src/shared/types'
+import type {
+  RelayBalancePayload,
+  RelayBalanceResult,
+  RelayRedeemPayload,
+  RelayRedeemResult,
+} from '../../../client/src/shared/types'
 import { httpRequest } from './http'
 import { getActiveProvider, isDefaultRelay } from './providers'
 
@@ -194,4 +199,100 @@ export async function fetchRelayBalance(force = false): Promise<RelayBalanceResu
       retryAfter,
     ),
   }
+}
+
+function redeemHumanError(status: number, code: string, message: string): string {
+  const mapping: Record<string, string> = {
+    invalid_code: '兑换码无效、已使用或已过期',
+    invalid_request: '请输入正确的兑换码',
+    invalid_api_key: 'API Key 无效或不存在',
+    tenant_suspended: '租户已停用，请联系管理员',
+    key_pending: 'API Key 待审核',
+    key_disabled: 'API Key 已禁用',
+    key_expired: 'API Key 已过期',
+    ip_not_allowed: '当前 IP 不在 Key 白名单',
+    region_mismatch: '当前地区被 Key 限制',
+    rate_limit_exceeded: '兑换操作过于频繁，请稍后再试',
+    internal_error: '充值服务暂时不可用',
+  }
+  const mapped = mapping[code.toLowerCase()]
+  if (mapped) return mapped
+  if (message) return message
+  if (status >= 500) return '充值服务暂时不可用'
+  return `充值失败（HTTP ${status}）`
+}
+
+function redeemFail(code: string, message: string, retryAfter: number | null = null): RelayRedeemResult {
+  return {
+    supported: true,
+    ok: false,
+    redemption: null,
+    error: errorInfo(code, message, retryAfter),
+  }
+}
+
+export async function redeemRelayCode(code: string): Promise<RelayRedeemResult> {
+  const active = getActiveProvider()
+  if (!active || !isDefaultRelay(active.provider_type, active.base_url)) {
+    return {
+      supported: false,
+      ok: false,
+      redemption: null,
+      error: errorInfo('not_default_relay', '仅卧龙AI默认供应商支持兑换码充值'),
+    }
+  }
+  const base = String(active.base_url || '').trim().replace(/\/+$/, '')
+  const apiKey = String(active.api_key || '').trim()
+  if (!apiKey) return redeemFail('missing_api_key', '请先填写默认供应商的 API Key')
+
+  const value = String(code || '').trim()
+  if (!value) return redeemFail('invalid_request', '请输入兑换码')
+
+  let response: { status: number; text: string; headers: Record<string, string> }
+  try {
+    response = await httpRequest({
+      url: `${base}/v1/redeem`,
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: { code: value },
+      timeoutMs: 15000,
+    })
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    if (/timeout|超时|timed out|abort/i.test(detail)) {
+      return redeemFail('redeem_timeout', '充值请求超时，请先刷新余额确认是否到账，不要重复提交')
+    }
+    return redeemFail('redeem_unavailable', `充值服务暂时不可用：${detail}`)
+  }
+
+  if (response.status === 200) {
+    let payload: unknown
+    try {
+      payload = JSON.parse(response.text)
+    } catch {
+      return redeemFail('invalid_response', '充值接口返回的不是合法 JSON')
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return redeemFail('invalid_response', '充值接口返回格式不正确')
+    }
+    CACHE.delete(`${base}\n${apiKey}`)
+    return {
+      supported: true,
+      ok: true,
+      redemption: payload as RelayRedeemPayload,
+      error: null,
+    }
+  }
+
+  const { code: errCode, message } = extractError(response.text)
+  const human = redeemHumanError(response.status, errCode, message)
+  const retryAfter = retryAfterValue(response.headers)
+  return redeemFail(
+    errCode || (response.status === 429 ? 'rate_limit_exceeded' : 'redeem_failed'),
+    human,
+    retryAfter,
+  )
 }

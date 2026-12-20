@@ -84,6 +84,7 @@ function registerIpc() {
     api.syncProviderModels(providerId),
   )
   ipcMain.handle('api:relayBalance', (_event, force: boolean) => api.relayBalance(Boolean(force)))
+  ipcMain.handle('api:relayRedeem', (_event, code: string) => api.relayRedeem(String(code || '')))
   ipcMain.handle('api:relayData', (_event, path: string, payload: Record<string, unknown>) =>
     api.relayData(path, payload),
   )
