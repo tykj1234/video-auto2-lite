@@ -131,3 +131,4 @@ foreach ($name in @("latest.yml", "VideoAuto2-$ver-x64-setup.exe", "VideoAuto2-$
 - 代码签名完成后，Gitee 上的安装包必须是同一份已签名文件；
 - Gitee 附件要用 GitHub Release 里的同一份安装包（CI 构建产物），不要用本地 `release/` 的另一次构建，否则两源文件哈希不一致；
 - Windows 版成为 GitHub 最新发行版后，须给该 Release 补传当前的 `latest-android.yml`（取上一个最新发行版的安卓清单），否则 `releases/latest/download/latest-android.yml` 会 404，安卓端自动更新失效。
+- 发布工作流只匹配桌面版标签 `v*.*.*` 并跳过 `-android` 标签；创建安卓发行版不会再触发 Windows 构建，也不会覆盖桌面发行版的安装包与清单。

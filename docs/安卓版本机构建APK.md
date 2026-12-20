@@ -111,7 +111,7 @@ $appPid = (& $adb shell pidof com.videoauto2.mobile).Trim()
 
 1. `mobile/scripts/make-update-manifest.mjs` 生成两份 `latest-android.yml`（Gitee / GitHub 各一份，URL 指向各自发行版附件）；
 2. Gitee：发行版 tag `v<版本>-android`，附件名 `VideoAuto2-Android-<版本>.apk`，清单写入 `.tools/gitee-video2/latest-android.yml` 并推送 master；
-3. GitHub：发行版 tag `v<版本>-android`，上传 APK、`latest-android.yml` 和桌面端兜底 `latest.yml`（0.1.69，绝对地址）；
+3. GitHub：发行版 tag `v<版本>-android`，上传 APK、`latest-android.yml` 和桌面端兜底 `latest.yml`（0.1.69，绝对地址）；该标签不会触发 Windows 构建（工作流已跳过 `-android`），也不需要本地 `git push` 标签；
 4. 验证双源清单返回新版本、APK 链接 200。
 
 ## 9. 常见问题

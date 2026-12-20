@@ -63,7 +63,7 @@ npm run check:all
 - 供应商的数据接口、搜索、AI 调用都按次计费。自动化测试一律用模拟；真实调用每种最多 1 次验证链路，并且动手前先告诉用户。
 - 拦截供应商调用：启动时加 `--inspect=9229`，在主进程里替换全局 `fetch`，把 `/api/v1/relay/data` 和 `/api/v1/relay/chat` 换成假响应。页面里的 `window.video2Peer` 改不动，主进程里也没有 `require` 和 `process.mainModule`。装好先做一次探测确认生效，再点任何按钮；走查完用后端日志核对没有请求到达。
 - 不要随手点「制作视频」走查。它会覆盖用户创作页的草稿，即 localStorage 的 `video2:create-draft:v1`。必须走这一步时先备份，事后原样还原。
-- 电脑版发版会成为仓库的"最新发行版"，必须同时带上当前的 `latest-android.yml`，否则安卓版的更新检查失效。安卓发行版的标签只能通过 API 创建，本地 `git push` 一个 `v…-android` 标签会误触发 Windows 构建。发版步骤见 `docs/构建与发布方法.md`，安卓打包见 `docs/安卓版本机构建APK.md`。
+- 电脑版发版会成为仓库的"最新发行版"，必须同时带上当前的 `latest-android.yml`，否则安卓版的更新检查失效。发布工作流只匹配桌面版标签 `v*.*.*`，并跳过 `-android` 标签，安卓发行版不会触发 Windows 构建，也不会覆盖桌面发行版附件；安卓标签仍用 API 创建，不要本地 `git push`。发版步骤见 `docs/构建与发布方法.md`，安卓打包见 `docs/安卓版本机构建APK.md`。
 
 ## 和用户沟通
 
