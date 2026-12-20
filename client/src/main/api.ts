@@ -1,4 +1,3 @@
-import { nativeImage } from 'electron'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { basename, extname, join } from 'node:path'
 import { clientLog } from './logger'
@@ -256,34 +255,26 @@ export class LiteApi {
     })
   }
 
+  // 缩略图由后端用 Pillow 统一生成：Electron 的 nativeImage 解不了 WebP 等格式。
+  private async referenceThumbnail(mediaId: string): Promise<string> {
+    try {
+      const response = await fetch(
+        `${this.baseUrl()}/api/v1/reference-media/${encodeURIComponent(mediaId)}/thumbnail`,
+        { headers: this.headers() },
+      )
+      if (!response.ok) return ''
+      const bytes = Buffer.from(await response.arrayBuffer())
+      return `data:image/jpeg;base64,${bytes.toString('base64')}`
+    } catch (error) {
+      clientLog.warn('upload', 'thumbnail failed', error)
+      return ''
+    }
+  }
+
   async uploadReference(filePath: string): Promise<ReferenceImage> {
     await validateUpload(filePath, 'image')
     const uploaded = await this.uploadFile(filePath, '/api/v1/reference-images')
-
-    let preview = ''
-    try {
-      const image = nativeImage.createFromPath(filePath)
-      if (!image.isEmpty()) {
-        // 按最长边缩到 400：只看宽度的话横屏图会被压到 180 宽，
-        // 铺到卡片里（还要留出 2 倍屏和悬停放大的余量）就糊了。
-        const { width, height } = image.getSize()
-        const longest = Math.max(width, height)
-        const ratio = longest > 400 ? 400 / longest : 1
-        preview = ratio < 1
-          ? image.resize({ width: Math.round(width * ratio), height: Math.round(height * ratio) }).toDataURL()
-          : image.toDataURL()
-      } else {
-        // createFromPath 对大图/特殊格式可能返回空，改用系统缩略图接口兜底。
-        const thumb = await nativeImage.createThumbnailFromPath(filePath, {
-          width: 180,
-          height: 180,
-        })
-        if (!thumb.isEmpty()) preview = thumb.toDataURL()
-        else clientLog.warn('upload', `thumbnail empty ${filePath}`)
-      }
-    } catch (error) {
-      clientLog.warn('upload', 'thumbnail failed', error)
-    }
+    const preview = await this.referenceThumbnail(uploaded.reference_id)
     return { ...uploaded, preview }
   }
 
@@ -322,15 +313,7 @@ export class LiteApi {
       size: number
       kind: 'image' | 'video' | 'audio'
     }>(`/api/v1/reference-media/${encodeURIComponent(mediaId)}`)
-    let preview = ''
-    if (meta.kind === 'image' && meta.path) {
-      try {
-        const image = nativeImage.createFromPath(meta.path)
-        if (!image.isEmpty()) preview = image.resize({ width: 180 }).toDataURL()
-      } catch (error) {
-        clientLog.warn('reference', 'reuse preview failed', error)
-      }
-    }
+    const preview = meta.kind === 'image' ? await this.referenceThumbnail(meta.reference_id) : ''
     return {
       reference_id: meta.reference_id,
       filename: meta.filename,

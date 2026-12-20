@@ -834,6 +834,34 @@ def test_oversized_image_is_compressed_before_upload():
         assert data["size"] <= 10 * 1024 * 1024
 
 
+def test_reference_thumbnail_supports_webp():
+    import io
+
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.new("RGBA", (600, 400), (50, 200, 50, 128)).save(buf, format="WEBP")
+    with TestClient(app) as client:
+        upload = client.post(
+            "/api/v1/reference-images",
+            headers=HEADERS,
+            files={"file": ("ref.webp", buf.getvalue(), "image/webp")},
+        )
+        assert upload.status_code == 200, upload.text
+        reference_id = upload.json()["reference_id"]
+        response = client.get(
+            f"/api/v1/reference-media/{reference_id}/thumbnail", headers=HEADERS
+        )
+        assert response.status_code == 200, response.text
+        assert response.headers["content-type"] == "image/jpeg"
+        with Image.open(io.BytesIO(response.content)) as thumb:
+            assert thumb.format == "JPEG"
+            assert max(thumb.size) <= 400
+        assert client.get(
+            f"/api/v1/reference-media/{reference_id}/thumbnail"
+        ).status_code == 401
+
+
 def test_seedance25_audio_standalone_and_ref_video_limits(monkeypatch):
     import model_catalog
     from generators.ref_audio import audio_can_standalone, audio_limits, relay_ref_audio_cap

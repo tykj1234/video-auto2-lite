@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import uuid
+from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from api.auth import require_access_token
 from image_compress import HARD_IMAGE_BYTES, ImageCompressError, compress_image_bytes
@@ -153,6 +155,47 @@ def get_reference_media(media_id: str):
             "kind": kind,
         }
     raise HTTPException(status_code=404, detail="参考素材不存在")
+
+
+_THUMBNAIL_MAX_SIDE = 400
+
+
+def _thumbnail_bytes(path: str) -> bytes:
+    """用 Pillow 生成 JPEG 缩略图，客户端不再依赖系统解码 WebP 等格式。"""
+    with Image.open(path) as source:
+        source = ImageOps.exif_transpose(source)
+        if getattr(source, "is_animated", False):
+            source.seek(0)
+        source.load()
+        if source.mode in ("RGBA", "LA") or (
+            source.mode == "P" and "transparency" in source.info
+        ):
+            rgba = source.convert("RGBA")
+            image = Image.new("RGB", rgba.size, (255, 255, 255))
+            image.paste(rgba, mask=rgba.split()[3])
+        else:
+            image = source.convert("RGB")
+    image.thumbnail((_THUMBNAIL_MAX_SIDE, _THUMBNAIL_MAX_SIDE), Image.Resampling.LANCZOS)
+    output = BytesIO()
+    image.save(output, format="JPEG", quality=85)
+    return output.getvalue()
+
+
+@router.get(
+    "/reference-media/{media_id}/thumbnail",
+    dependencies=[Depends(require_access_token)],
+)
+def get_reference_thumbnail(media_id: str):
+    record = get_reference(media_id)
+    if not record or not record.get("path"):
+        raise HTTPException(status_code=404, detail="参考图不存在")
+    try:
+        data = _thumbnail_bytes(record["path"])
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="参考图文件不存在") from exc
+    except (UnidentifiedImageError, OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="参考图无法解析") from exc
+    return Response(content=data, media_type="image/jpeg")
 
 
 @router.post("/reference-images", dependencies=[Depends(require_access_token)])
