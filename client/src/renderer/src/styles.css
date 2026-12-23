@@ -279,6 +279,15 @@ button { cursor: pointer; }
 .field-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .field-head > span { color: #aab5c9; font-size: 13px; }
 .field-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.key-portal {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border: 1px dashed #2b3548; border-radius: 10px;
+  background: #0f141d; color: #8e9ab2; font-size: 12px; line-height: 1.6;
+}
+.key-portal-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.key-portal-url { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.key-portal-url code { color: #9fb5ff; overflow-wrap: anywhere; font-size: 12px; }
+.key-portal small { color: #69758d; font-size: 11px; }
 input, select, textarea {
   width: 100%; border: 1px solid #30394c; border-radius: 10px;
   background: #111620; color: #e8ecf4; padding: 11px 12px; outline: none;
@@ -551,6 +560,11 @@ textarea { resize: vertical; line-height: 1.7; }
   display: block; margin-top: 4px; color: #69758d; font-size: 11px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.source-info small.source-url {
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
+}
+.source-info .link-button { width: auto; }
+.source-copy { margin-top: 4px; }
 .source-badge { padding: 4px 8px; border-radius: 999px; background: #3a1d26; color: #ff9bab; font-size: 11px; }
 .source-badge.ready { background: #163327; color: #79dfa7; }
 .source-badge.manual { background: #292c35; color: #a5adbd; }
@@ -559,6 +573,14 @@ textarea { resize: vertical; line-height: 1.7; }
 .source-foot { display: flex; align-items: center; gap: 12px; margin-top: 10px; color: #69758d; font-size: 12px; }
 .source-foot .link-button { flex: 0 0 auto; }
 .source-foot span { line-height: 1.5; }
+.download-url-row {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+  margin-top: 6px; padding: 10px 12px; border: 1px dashed #2b3548;
+  border-radius: 10px; background: #0f141d; color: #8e9ab2; font-size: 12px;
+}
+.download-url-row span { flex: 0 0 auto; }
+.download-url-row code { flex: 1 1 220px; color: #9fb5ff; overflow-wrap: anywhere; font-size: 12px; }
+.download-url-row .link-button { flex: 0 0 auto; }
 
 .provider-list { display: flex; flex-direction: column; gap: 10px; }
 .provider-row {

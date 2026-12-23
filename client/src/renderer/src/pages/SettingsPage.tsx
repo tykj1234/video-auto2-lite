@@ -1,13 +1,14 @@
 // 设置页（两端共用）：服务连接、供应商与模型等设置。
 import { useEffect, useState } from 'react'
 import type { ClientSettings, ProviderProfile, RelayModel } from '../../../shared/types'
-import { isMobileClient, errorText } from './common'
+import { copyPlainText, isMobileClient, errorText } from './common'
 import { modelTagsText, modelStatsText } from './modelLabels'
 import { useRelayBalance, balanceText } from './relayBalance'
 import { RelayRechargeDialog } from './RelayRechargeDialog'
+import { DEFAULT_RELAY_BASE_URL, RELAY_KEYS_URL } from './siteLinks'
 
 // 官方默认供应商，添加供应商时地址默认就填好，不用客户自己想。
-const DEFAULT_PROVIDER_BASE_URL = 'https://122.51.215.66'
+const DEFAULT_PROVIDER_BASE_URL = DEFAULT_RELAY_BASE_URL
 
 
 export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void }) {
@@ -29,6 +30,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
   const [workerMessage, setWorkerMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [rechargeOpen, setRechargeOpen] = useState(false)
+  const [portalCopied, setPortalCopied] = useState(false)
 
   const editingProvider = editingId ? providers.find((item) => item.id === editingId) || null : null
   const activeProvider = providers.find((item) => item.active)
@@ -165,6 +167,25 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
     } finally {
       setBusy(false)
     }
+  }
+
+  async function openPortalKeys() {
+    setRelayMessage('')
+    try {
+      await window.video2.app.openExternal(RELAY_KEYS_URL)
+    } catch {
+      setRelayMessage('无法打开浏览器，请复制中转网站地址手动打开')
+    }
+  }
+
+  async function copyPortalUrl() {
+    const ok = await copyPlainText(RELAY_KEYS_URL)
+    if (!ok) {
+      setRelayMessage('复制失败，请手动复制中转网站地址')
+      return
+    }
+    setPortalCopied(true)
+    window.setTimeout(() => setPortalCopied(false), 2000)
   }
 
   async function saveProvider(silent = false): Promise<ProviderProfile | null> {
@@ -485,6 +506,23 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
               placeholder={editingProvider?.api_key_masked ? `已保存：${editingProvider.api_key_masked}，留空则保持不变` : 'sk-t-...'}
             />
           </label>
+          {providerType === 'newapi' && (
+            <div className="key-portal">
+              <div className="key-portal-line">
+                <span>还没有默认 Key？</span>
+                <button type="button" className="link-button" onClick={() => void openPortalKeys()}>
+                  点击登录中转网站获取默认 Key
+                </button>
+              </div>
+              <div className="key-portal-url">
+                <code>{RELAY_KEYS_URL}</code>
+                <button type="button" className="link-button" onClick={() => void copyPortalUrl()}>
+                  {portalCopied ? '已复制' : '复制网址'}
+                </button>
+              </div>
+              <small>登录后在「API Keys」创建并复制 Key，回到这里粘贴并保存。</small>
+            </div>
+          )}
           <div className="model-note">
             <span>该供应商已启用模型</span>
             <strong>{relayModels.length ? `${relayModels.length} 个视频模型` : '尚未保存模型'}</strong>

@@ -1,7 +1,7 @@
 // 关于与更新页（两端共用）：版本信息与更新。
 import { useEffect, useState } from 'react'
 import type { UpdateDownloadLink, UpdateStatus } from '../../../shared/types'
-import { isMobileClient, errorText } from './common'
+import { copyPlainText, isMobileClient, errorText } from './common'
 
 function updateErrorText(message: string) {
   if (/ERR_CONNECTION|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ETIMEDOUT|timeout|socket/i.test(message)) {
@@ -32,6 +32,7 @@ export function AboutPage() {
   const [linksLoading, setLinksLoading] = useState(false)
   const [manualUrl, setManualUrl] = useState('')
   const [sourceMessage, setSourceMessage] = useState('')
+  const [copiedUrl, setCopiedUrl] = useState('')
   const isMobileApp = isMobileClient()
 
   useEffect(() => {
@@ -61,6 +62,18 @@ export function AboutPage() {
     } catch (error) {
       setSourceMessage(errorText(error))
     }
+  }
+
+  async function copyDownloadUrl(url: string) {
+    const ok = await copyPlainText(url)
+    if (!ok) {
+      setSourceMessage('复制失败，请手动选中网址复制')
+      return
+    }
+    setCopiedUrl(url)
+    window.setTimeout(() => {
+      setCopiedUrl((current) => (current === url ? '' : current))
+    }, 2000)
   }
 
   return (
@@ -140,6 +153,15 @@ export function AboutPage() {
             <button className="secondary" onClick={() => window.video2.app.openReleases()}>打开发布页</button>
             {manualUrl && <button className="secondary" onClick={() => openDownload(manualUrl)}>国内镜像下载</button>}
           </div>
+          {manualUrl && (
+            <div className="download-url-row">
+              <span>下载地址</span>
+              <code>{manualUrl}</code>
+              <button type="button" className="link-button" onClick={() => void copyDownloadUrl(manualUrl)}>
+                {copiedUrl === manualUrl ? '已复制' : '复制网址'}
+              </button>
+            </div>
+          )}
           <div className="notice">
             安卓版独立运行：供应商 Key、任务与素材都保存在本机。更新通过发布仓库的最新版本清单（latest-android.yml）检查，下载后调起系统安装器覆盖安装，本地数据不会丢失。
           </div>
@@ -241,10 +263,19 @@ export function AboutPage() {
             const mirrorIndex = downloadLinks
               .filter((item) => !item.builtIn)
               .findIndex((item) => item.source === link.source) + 1
+            const sourceUrl = link.reachable ? link.downloadUrl : link.openUrl
             return (
               <div className="source-row" key={link.source}>
                 <div className="source-info">
                   <strong>{link.builtIn ? 'GitHub 官方源' : `镜像源 ${mirrorIndex}`}</strong>
+                  <small className="source-url">{sourceUrl}</small>
+                  <button
+                    type="button"
+                    className="link-button source-copy"
+                    onClick={() => void copyDownloadUrl(sourceUrl)}
+                  >
+                    {copiedUrl === sourceUrl ? '已复制' : '复制网址'}
+                  </button>
                 </div>
                 <span className={link.reachable ? 'source-badge ready' : 'source-badge'}>
                   {link.reachable ? `v${link.version}` : '连接失败'}
@@ -262,7 +293,14 @@ export function AboutPage() {
             <div className="source-row">
               <div className="source-info">
                 <strong>网盘手动下载</strong>
-                <small>{manualUrl}</small>
+                <small className="source-url">{manualUrl}</small>
+                <button
+                  type="button"
+                  className="link-button source-copy"
+                  onClick={() => void copyDownloadUrl(manualUrl)}
+                >
+                  {copiedUrl === manualUrl ? '已复制' : '复制网址'}
+                </button>
               </div>
               <span className="source-badge manual">手动</span>
               <button className="secondary" onClick={() => openDownload(manualUrl)}>打开</button>

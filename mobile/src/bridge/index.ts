@@ -211,7 +211,9 @@ const app: Video2Api['app'] = {
     window.open('https://github.com/tykj1234/video-auto2-lite/releases', '_blank')
   },
   getUpdateDownloadLinks: async () => [],
-  getManualDownloadUrl: async () => 'https://gitee.com/xuanju-residence/video2/releases/latest',
+  // 电脑版发行版是仓库的“最新版”，安卓手动下载固定指向对应的安卓发行版页面。
+  getManualDownloadUrl: async () =>
+    `https://gitee.com/xuanju-residence/video2/releases/tag/v${APP_VERSION}-android`,
   openExternal: async (url) => {
     window.open(url, '_blank')
   },
