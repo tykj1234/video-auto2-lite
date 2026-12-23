@@ -110,9 +110,10 @@ $appPid = (& $adb shell pidof com.videoauto2.mobile).Trim()
 按 [构建与发布方法.md](./构建与发布方法.md) 第 11 节：
 
 1. `mobile/scripts/make-update-manifest.mjs` 生成两份 `latest-android.yml`（Gitee / GitHub 各一份，URL 指向各自发行版附件）；
-2. Gitee：发行版 tag `v<版本>-android`，附件名 `VideoAuto2-Android-<版本>.apk`，清单写入 `.tools/gitee-video2/latest-android.yml` 并推送 master；
-3. GitHub：发行版 tag `v<版本>-android`，上传 APK、`latest-android.yml` 和桌面端兜底 `latest.yml`（0.1.69，绝对地址）；该标签不会触发 Windows 构建（工作流已跳过 `-android`），也不需要本地 `git push` 标签；
-4. 验证双源清单返回新版本、APK 链接 200。
+2. Gitee：创建发行版 `v<版本>-android`，上传 `VideoAuto2-Android-<版本>.apk`，**把发行版设为预发行（prerelease=true）**，清单写入 `.tools/gitee-video2/latest-android.yml` 并推送 master；
+3. GitHub：API 创建发行版 `v<版本>-android`（`prerelease: true`，不本地 push 标签），上传 APK 与 `latest-android.yml`；该标签不会触发 Windows 构建；
+4. 电脑版发行版必须成为两端仓库的 `releases/latest`，并给它补传当前 `latest-android.yml`（安卓 GitHub 更新源读取它）；
+5. 验证双源 `latest-android.yml` 返回新版本、APK 链接 200；Gitee 附件总量 1G，安卓版也保留最近 2 个发行版，更旧的删除。
 
 ## 9. 常见问题
 
