@@ -284,10 +284,6 @@ export function TranscriptWorkbench({
   return (
     <>
       <div className="m-card p-detail-block">
-        <div className="p-block-head">
-          <strong>文案提取与校对</strong>
-          <span className={`p-chip ${transcript ? 'ok' : ''}`}>{transcript ? '已提取' : '未提取'}</span>
-        </div>
         <textarea
           className="p-textarea"
           rows={6}
