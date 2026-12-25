@@ -2,8 +2,8 @@
 import { useEffect, useState } from 'react'
 import type { UpdateDownloadLink, UpdateStatus } from '../../../shared/types'
 import { copyPlainText, isMobileClient, errorText } from './common'
-import qrDesktop from '../assets/qr-desktop.png'
-import qrAndroid from '../assets/qr-android.png'
+import qrDesktop from '../assets/qr-desktop.webp'
+import qrAndroid from '../assets/qr-android.webp'
 
 function updateErrorText(message: string) {
   if (/ERR_CONNECTION|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ETIMEDOUT|timeout|socket/i.test(message)) {
