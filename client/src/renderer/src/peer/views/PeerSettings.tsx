@@ -1,7 +1,7 @@
 // 监控设置（右侧内容区）。
 import { useEffect, useState } from 'react'
 import { Icon } from '../icons'
-import { localAsrApi } from '../localAsr'
+import { localAsrApi, openLocalAsrDir } from '../localAsr'
 import { peer } from '../peerApi'
 import { errorText } from '../peerUi'
 import { PeerHeader } from '../components/PeerHeader'
@@ -135,7 +135,7 @@ export function PeerSettings({
         <div className="p-block-head">
           <strong>本机离线语音包</strong>
           <span className={`p-chip ${model?.installed ? 'ok' : ''}`}>
-            {!model ? '检查中…' : !model.supported ? '下一版支持' : model.installed ? '已安装' : '未安装'}
+            {!model ? '检查中…' : !model.supported ? '当前环境不支持' : model.installed ? '已安装' : '未安装'}
           </span>
         </div>
         {model?.installed ? (
@@ -144,6 +144,12 @@ export function PeerSettings({
             <p className="p-hint">
               作品详情页可点「本机提取文案」：视频下载、抽音频、语音识别全部在本机完成，不上传视频/音频，不消耗供应商流量，也不产生接口费用。
             </p>
+            {(model.root_dir || model.model_dir) && (
+              <p className="p-hint">
+                存放目录：{model.root_dir || model.model_dir}{' '}
+                <button type="button" className="link-button" onClick={() => void openLocalAsrDir(model.root_dir || model.model_dir)}>打开目录</button>
+              </p>
+            )}
             <button className="secondary p-full-btn" onClick={() => void removeModel()} disabled={deletingModel || downloadingModel}>
               <Icon name="trash" size={15} />{deletingModel ? '删除中…' : '删除离线语音包'}
             </button>
@@ -151,7 +157,7 @@ export function PeerSettings({
         ) : (
           <>
             <p className="p-hint">
-              电脑版的本机离线转写将在下一版支持。届时首次使用需下载 SenseVoice int8 离线语音包（约 240MB）；下载后转写完全在本机运行，不占供应商流量、不产生接口费用。
+              首次使用需下载离线运行库和 SenseVoice int8 语音包（合计约 300MB，支持断点续传）；下载后视频解析、下载、语音识别全部在本机运行，不占供应商流量、不产生接口费用。
             </p>
             {downloadingModel ? (
               <div className="p-progress">
@@ -167,7 +173,7 @@ export function PeerSettings({
             ) : (
               <button className="secondary p-full-btn" onClick={() => void downloadModel()} disabled={!model?.supported}>
                 <Icon name="radar" size={15} />
-                {model?.supported ? '下载离线语音包（约 240MB）' : '电脑版下一版支持下载'}
+                {model?.supported ? '下载离线语音包（约 300MB）' : '当前环境不支持下载'}
               </button>
             )}
             {localError && <div className="p-error">{localError}</div>}
@@ -202,7 +208,7 @@ export function PeerSettings({
           <li>批量同步每批最多 20 个账号，按成功账号数计费；失败账号单独重试不会重复扣已成功的账号。</li>
           <li>单账号每次最多拉取最近 50 条作品，可用 page 逐页加载（每页各 ¥0.10）；最多监控 50 个账号。</li>
           <li>AI 改写使用同一供应商的对话模型，按模型计费；API Key 只保存在本机，不会上传到卧龙服务器。</li>
-          <li>文案提取：电脑版目前请手动粘贴口播文案（本机离线转写下一版支持）；只有 AI 校对/改写时发送文字到供应商。</li>
+          <li>文案提取：可先下载离线语音包在本机转写口播，也可以手动粘贴文案；只有 AI 校对/改写时发送文字到供应商。</li>
         </ul>
       </div>
     </div>

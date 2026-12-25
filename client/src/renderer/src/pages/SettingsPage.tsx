@@ -5,7 +5,7 @@ import { copyPlainText, isMobileClient, errorText } from './common'
 import { modelTagsText, modelStatsText } from './modelLabels'
 import { useRelayBalance, balanceText } from './relayBalance'
 import { RelayRechargeDialog } from './RelayRechargeDialog'
-import { DEFAULT_RELAY_BASE_URL, RELAY_KEYS_URL } from './siteLinks'
+import { DEFAULT_RELAY_BASE_URL, RELAY_KEYS_URL, RELAY_REGISTER_URL } from './siteLinks'
 
 // 官方默认供应商，添加供应商时地址默认就填好，不用客户自己想。
 const DEFAULT_PROVIDER_BASE_URL = DEFAULT_RELAY_BASE_URL
@@ -31,6 +31,7 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
   const [busy, setBusy] = useState(false)
   const [rechargeOpen, setRechargeOpen] = useState(false)
   const [portalCopied, setPortalCopied] = useState(false)
+  const [registerCopied, setRegisterCopied] = useState(false)
 
   const editingProvider = editingId ? providers.find((item) => item.id === editingId) || null : null
   const activeProvider = providers.find((item) => item.active)
@@ -178,14 +179,23 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
     }
   }
 
-  async function copyPortalUrl() {
-    const ok = await copyPlainText(RELAY_KEYS_URL)
+  async function copyPortalUrl(url: string, setCopied: (copied: boolean) => void) {
+    const ok = await copyPlainText(url)
     if (!ok) {
       setRelayMessage('复制失败，请手动复制中转网站地址')
       return
     }
-    setPortalCopied(true)
-    window.setTimeout(() => setPortalCopied(false), 2000)
+    setCopied(true)
+    window.setTimeout(() => setCopied(false), 2000)
+  }
+
+  async function openPortalRegister() {
+    setRelayMessage('')
+    try {
+      await window.video2.app.openExternal(RELAY_REGISTER_URL)
+    } catch {
+      setRelayMessage('无法打开浏览器，请复制注册地址手动打开')
+    }
   }
 
   async function saveProvider(silent = false): Promise<ProviderProfile | null> {
@@ -514,13 +524,25 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                   点击登录中转网站获取默认 Key
                 </button>
               </div>
+              <div className="key-portal-line">
+                <span>还没有账号？</span>
+                <button type="button" className="link-button" onClick={() => void openPortalRegister()}>
+                  打开注册页注册新账号
+                </button>
+              </div>
+              <div className="key-portal-url">
+                <code>{RELAY_REGISTER_URL}</code>
+                <button type="button" className="link-button" onClick={() => void copyPortalUrl(RELAY_REGISTER_URL, setRegisterCopied)}>
+                  {registerCopied ? '已复制' : '复制注册网址'}
+                </button>
+              </div>
               <div className="key-portal-url">
                 <code>{RELAY_KEYS_URL}</code>
-                <button type="button" className="link-button" onClick={() => void copyPortalUrl()}>
+                <button type="button" className="link-button" onClick={() => void copyPortalUrl(RELAY_KEYS_URL, setPortalCopied)}>
                   {portalCopied ? '已复制' : '复制网址'}
                 </button>
               </div>
-              <small>登录后在「API Keys」创建并复制 Key，回到这里粘贴并保存。</small>
+              <small>注册并登录后在「API Keys」创建并复制 Key，回到这里粘贴并保存。</small>
             </div>
           )}
           <div className="model-note">

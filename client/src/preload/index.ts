@@ -127,6 +127,15 @@ const video2Peer = {
   relayCatalog: () => ipcRenderer.invoke('api:relayCatalog') as Promise<RelayCatalog>,
   followLink: (url: string) =>
     ipcRenderer.invoke('peer:followLink', url) as Promise<{ finalUrl: string }>,
+  localAsrStatus: () => ipcRenderer.invoke('localAsr:status'),
+  localAsrJob: () => ipcRenderer.invoke('localAsr:job'),
+  localAsrDownloadModel: (baseUrl?: string) =>
+    ipcRenderer.invoke('localAsr:downloadModel', baseUrl || ''),
+  localAsrDeleteModel: () => ipcRenderer.invoke('localAsr:deleteModel'),
+  localAsrTranscribe: (url: string, awemeId?: string) =>
+    ipcRenderer.invoke('localAsr:transcribe', url, awemeId || ''),
+  localAsrCancel: () => ipcRenderer.invoke('localAsr:cancel'),
+  localAsrOpenDir: (dir: string) => ipcRenderer.invoke('localAsr:openDir', dir) as Promise<string>,
 }
 
 contextBridge.exposeInMainWorld('video2Peer', video2Peer)

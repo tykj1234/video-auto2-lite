@@ -12,7 +12,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from api import balance, models, relay_proxy, settings as settings_api, uploads, videos
+from api import balance, local_asr as local_asr_api, models, relay_proxy, settings as settings_api, uploads, videos
 from logging_setup import LOG_FILE, configure_logging
 from model_catalog import load_catalog_cache, refresh_active_catalog
 from relay_config import load_runtime_relay_config
@@ -99,6 +99,7 @@ app.add_middleware(
 )
 
 app.include_router(balance.router)
+app.include_router(local_asr_api.router)
 app.include_router(models.router)
 app.include_router(relay_proxy.router)
 app.include_router(settings_api.router)

@@ -940,3 +940,45 @@ def test_ref_image_cap_follows_dynamic_capabilities(monkeypatch):
         rejected = client.post("/api/v1/video-tasks", headers=HEADERS, json=payload)
         assert rejected.status_code == 400
         assert "最多支持 9 张" in rejected.json()["detail"]
+
+
+def test_local_asr_parse_douyin_and_endpoints(monkeypatch):
+    import local_asr
+
+    html = (
+        '<script>_ROUTER_DATA = {"loaderData":{"video_(id)/page":{"videoInfoRes":'
+        '{"item_list":[{"author":{"unique_id":"u1","uid":"123","nickname":"测试"},'
+        '"video":{"play_addr":{"url_list":["https://v.example/playwm/a.mp4"],"uri":"vid1"}}}]}}}}</script>'
+    )
+    monkeypatch.setattr(
+        local_asr,
+        "_http_get_page",
+        lambda url: ("https://www.douyin.com/video/7720977664605031718", html),
+    )
+    candidates, author, resolved_id, notice = local_asr._resolve_video(
+        "https://v.douyin.com/abc/", ""
+    )
+    assert resolved_id == "7720977664605031718"
+    assert "https://v.example/play/a.mp4" in candidates
+    assert any("video_id=vid1" in item for item in candidates)
+    assert author["unique_id"] == "u1"
+    assert notice == ""
+
+    monkeypatch.setattr(
+        local_asr,
+        "start_download_model",
+        lambda base_url="": {"id": "job1", "kind": "model", "state": "running"},
+    )
+    with TestClient(app) as client:
+        status_resp = client.get("/api/v1/local-asr/status", headers=HEADERS)
+        assert status_resp.status_code == 200
+        status_data = status_resp.json()
+        assert status_data["model_dir"].endswith("sense-voice")
+        assert status_data["root_dir"].endswith("local-asr")
+        start_resp = client.post(
+            "/api/v1/local-asr/model",
+            headers=HEADERS,
+            json={"base_url": ""},
+        )
+        assert start_resp.status_code == 200
+        assert start_resp.json()["job"]["id"] == "job1"

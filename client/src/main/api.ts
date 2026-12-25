@@ -17,6 +17,11 @@ import type {
   WorkerSettings,
 } from '../shared/types'
 import type { RelayCatalog, RelayProxyResult } from '../shared/peerTypes'
+import type {
+  LocalAsrJobSnapshot,
+  LocalModelStatus,
+  LocalResult,
+} from '../shared/peerTranscribe'
 
 // 服务端 422 的字段名是英文字段，翻成中文后用户才知道该改哪里。
 const FIELD_LABELS: Record<string, string> = {
@@ -413,6 +418,47 @@ export class LiteApi {
       clientLog.error('preview', error, `task ${taskId}`)
       throw error
     }
+  }
+
+  localAsrStatus() {
+    return this.request<LocalModelStatus>('/api/v1/local-asr/status')
+  }
+
+  localAsrJob() {
+    return this.request<{ job: LocalAsrJobSnapshot | null }>('/api/v1/local-asr/job')
+  }
+
+  localAsrDownloadModel(baseUrl = '') {
+    return this.request<{ ok: boolean; job: LocalAsrJobSnapshot | null }>(
+      '/api/v1/local-asr/model',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_url: baseUrl }),
+      },
+    )
+  }
+
+  localAsrDeleteModel() {
+    return this.request<{ ok: boolean; status: LocalModelStatus }>(
+      '/api/v1/local-asr/model',
+      { method: 'DELETE' },
+    )
+  }
+
+  localAsrTranscribe(url: string, awemeId = '') {
+    return this.request<{ ok: boolean; job: LocalAsrJobSnapshot | null }>(
+      '/api/v1/local-asr/transcribe',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, aweme_id: awemeId }),
+      },
+    )
+  }
+
+  localAsrCancel() {
+    return this.request<{ ok: boolean }>('/api/v1/local-asr/cancel', { method: 'POST' })
   }
 
   async downloadTask(taskId: string): Promise<string> {

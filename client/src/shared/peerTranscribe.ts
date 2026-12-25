@@ -1,11 +1,12 @@
 // 本机转写的类型与文案工具：不碰网络和存储，供界面与单测共用。
-// 电脑版的语音识别放到下一版，这里先定好接口形状和提示文案。
 
 export interface LocalModelStatus {
   /** 当前平台是否支持本机转写。 */
   supported: boolean
   installed: boolean
   model_size: number
+  /** 本机转写根目录（含 runtime、models、cache），后端旧版本可能不返回。 */
+  root_dir?: string
   model_dir: string
   busy: boolean
   engine: string
@@ -50,6 +51,15 @@ export interface LocalResult {
   author?: LocalAuthor | null
 }
 
+export interface LocalAsrJobSnapshot {
+  id: string
+  kind: 'model' | 'transcribe' | string
+  state: 'running' | 'done' | 'error' | 'cancelled' | string
+  progress: LocalProgress | null
+  result: LocalModelStatus | LocalResult | null
+  error: string | null
+}
+
 export interface LocalAsrApi {
   status(): Promise<LocalModelStatus>
   downloadModel(options?: { baseUrl?: string }, onProgress?: (progress: LocalProgress) => void): Promise<LocalModelStatus>
@@ -59,7 +69,7 @@ export interface LocalAsrApi {
 }
 
 /** 电脑版暂不支持本机转写时的统一提示。 */
-export const LOCAL_UNSUPPORTED_TEXT = '电脑版的本机转写将在下一版支持，请先把口播文案粘贴到上方'
+export const LOCAL_UNSUPPORTED_TEXT = '当前环境暂不支持本机转写，请先把口播文案粘贴到上方'
 
 /** 字节数转可读大小：239233841 → 228.2 MB。 */
 export function formatBytes(bytes: unknown): string {
@@ -76,7 +86,7 @@ export function localProgressText(progress: LocalProgress): string {
   const pct = Math.max(0, Math.min(100, Math.round(Number(progress.percent || 0))))
   switch (progress.stage) {
     case 'download': {
-      const label = progress.file === 'tokens.txt' ? '词表' : '模型'
+      const label = progress.file === 'tokens.txt' ? '词表' : progress.file === 'runtime' ? '运行库' : '模型'
       const size = progress.total
         ? `（${formatBytes(progress.received || 0)} / ${formatBytes(progress.total)}）`
         : ''
@@ -127,9 +137,9 @@ export function appendWorkDesc(current: string, desc: string): AppendDescResult 
 /** 失败原因转更友好的引导文案。 */
 export function localErrorHint(message: string): string {
   const text = String(message || '')
-  if (text.includes('电脑版')) return LOCAL_UNSUPPORTED_TEXT
+  if (text.includes('当前环境') || text.includes('电脑版')) return LOCAL_UNSUPPORTED_TEXT
   if (text.includes('未安装') || text.includes('离线语音包')) {
-    return '请先下载离线语音包（约 240MB），再点「本机提取文案」。'
+    return '请先下载离线语音包（运行库和模型合计约 300MB），再点「本机提取文案」。'
   }
   if (text.includes('没有可识别的音轨') || text.includes('没有识别到口播')) {
     return '这条作品可能没有人声口播，可直接用作品描述或手动粘贴文案。'

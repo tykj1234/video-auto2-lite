@@ -53,6 +53,23 @@ function registerIpc() {
     if (!normalized) throw new Error('只允许打开 http/https 地址')
     await shell.openExternal(normalized)
   })
+  ipcMain.handle('localAsr:status', () => api.localAsrStatus())
+  ipcMain.handle('localAsr:job', () => api.localAsrJob())
+  ipcMain.handle('localAsr:downloadModel', (_event, baseUrl: string) =>
+    api.localAsrDownloadModel(String(baseUrl || '')),
+  )
+  ipcMain.handle('localAsr:deleteModel', () => api.localAsrDeleteModel())
+  ipcMain.handle('localAsr:transcribe', (_event, url: string, awemeId: string) =>
+    api.localAsrTranscribe(String(url || ''), String(awemeId || '')),
+  )
+  ipcMain.handle('localAsr:cancel', () => api.localAsrCancel())
+  ipcMain.handle('localAsr:openDir', async (_event, dir: string) => {
+    const target = String(dir || '').trim()
+    if (!target) return ''
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(target, { recursive: true })
+    return shell.openPath(target)
+  })
   ipcMain.handle('app:log', (_event, level: string, scope: string, message: string) => {
     if (level === 'error') clientLog.error(scope || 'renderer', message)
     else if (level === 'warn') clientLog.warn(scope || 'renderer', message)

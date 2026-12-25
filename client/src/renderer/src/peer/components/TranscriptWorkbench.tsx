@@ -288,7 +288,7 @@ export function TranscriptWorkbench({
           className="p-textarea"
           rows={6}
           value={text}
-          placeholder="粘贴口播文案，或点「带入作品描述」作为校对/改写的基础（本机提取文案下一版支持）"
+          placeholder="粘贴口播文案，或点「带入作品描述」作为校对/改写的基础"
           onChange={(event) => setText(event.target.value)}
         />
         <p className="p-hint">
@@ -296,7 +296,7 @@ export function TranscriptWorkbench({
         </p>
 
         {model && !model.supported && (
-          <p className="p-hint">电脑版的「本机提取文案」将在下一版支持，请先把口播文案粘贴到上方。</p>
+          <p className="p-hint">当前环境暂不支持本机提取文案，请先把口播文案粘贴到上方。</p>
         )}
 
         {model?.supported && !model.installed && (
