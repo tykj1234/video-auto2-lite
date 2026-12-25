@@ -14,6 +14,7 @@ import { useRelayBalance, balanceText } from './relayBalance'
 import { RelayRechargeDialog } from './RelayRechargeDialog'
 import { renumberMentions, mentionsMaterial } from './promptHtml'
 import { PromptEditor } from './PromptEditor'
+import { MobileModelPicker, MODEL_PRESETS, type BillingFilter } from './ModelPicker'
 
 // 创作页草稿常驻：存在本地，重新挂载、切页或重启都不会丢。
 const CREATE_DRAFT_KEY = 'video2:create-draft:v1'
@@ -21,20 +22,6 @@ const CREATE_DRAFT_KEY = 'video2:create-draft:v1'
 function restoredMedia(items: DraftMedia[] | undefined): ReferenceImage[] {
   return (items || []).map((item) => ({ ...item, size: item.size ?? 0 }))
 }
-
-
-/** 模型计费方式筛选：全部 / 按次 / 按秒 / 按 Token。 */
-type BillingFilter = 'all' | 'per_request' | 'per_second' | 'token'
-
-/** 常用模型快捷胶囊：点一下等于往搜索框里填对应关键词。 */
-const MODEL_PRESETS: Array<{ label: string; query: string }> = [
-  { label: '全部', query: '' },
-  { label: 'SD 2.5', query: 'sd2.5' },
-  { label: 'SD 2.0', query: 'sd2.0' },
-  { label: '可灵', query: '可灵' },
-  { label: '万相', query: '万相' },
-  { label: 'H3', query: 'h3' },
-]
 
 
 /** 建议口播字数：按 15 秒约 110 字等比换算（5 秒约 37 字、10 秒约 73 字、30 秒约 220 字）。 */
@@ -181,6 +168,24 @@ export function CreatePage({
   function applyModelQuery(next: string) {
     setModelQuery(next)
     ensureModelInList(filteredModels(billingFilter, next))
+  }
+
+  /** 选中某个模型：同步把清晰度、时长修正到该模型支持的档位（下拉和手机弹层共用）。 */
+  function selectModel(nextModel: string) {
+    const nextInfo = generator?.models.find((item) => item.value === nextModel)
+    const nextResolution = nextInfo?.resolutions?.includes(resolution)
+      ? resolution
+      : (nextInfo?.resolutions?.[0] || resolution)
+    const nextDurations = durationOptionsFor(
+      nextInfo,
+      nextInfo?.durations?.length ? nextInfo.durations : [duration],
+      nextResolution,
+    )
+    setModel(nextModel)
+    if (!nextDurations.includes(duration)) {
+      setDuration(nearestDuration(nextDurations, duration))
+    }
+    if (nextResolution !== resolution) setResolution(nextResolution)
   }
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
@@ -810,92 +815,103 @@ export function CreatePage({
           )}
 
           <div className="field">
-            <div className="field-head">
-              <span>模型</span>
-              <div className="billing-filter">
-                <button
-                  type="button"
-                  className="model-refresh"
-                  onClick={() => void refreshModelInfo()}
-                  disabled={modelRefreshing}
-                  title="从上游重新获取模型价格、能力、清晰度与时长"
-                >
-                  {modelRefreshing ? '更新中…' : '更新模型信息'}
-                </button>
-                {([
-                  ['all', '全部'],
-                  ['per_request', '按次'],
-                  ['per_second', '按秒'],
-                  ['token', '按Token'],
-                ] as const).map(([value, text]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className={billingFilter === value ? 'active' : ''}
-                    onClick={() => applyBillingFilter(value)}
-                  >
-                    {text}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <input
-              className="model-search"
-              value={modelQuery}
-              placeholder="搜索模型：SD2.5 / 可灵 / 万相 / H3"
-              onChange={(event) => applyModelQuery(event.target.value)}
-            />
-            <div className="model-presets">
-              {MODEL_PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  className={
-                    normalizeModelText(modelQuery) === normalizeModelText(preset.query) ? 'active' : ''
-                  }
-                  onClick={() => applyModelQuery(
-                    normalizeModelText(modelQuery) === normalizeModelText(preset.query)
-                      ? ''
-                      : preset.query,
-                  )}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-            <select value={model} onChange={(event) => {
-              const nextModel = event.target.value
-              const nextInfo = generator?.models.find((item) => item.value === nextModel)
-              const nextResolution = nextInfo?.resolutions?.includes(resolution)
-                ? resolution
-                : (nextInfo?.resolutions?.[0] || resolution)
-              const nextDurations = durationOptionsFor(
-                nextInfo,
-                nextInfo?.durations?.length ? nextInfo.durations : [duration],
-                nextResolution,
-              )
-              setModel(nextModel)
-              if (!nextDurations.includes(duration)) {
-                setDuration(nearestDuration(nextDurations, duration))
-              }
-              if (nextResolution !== resolution) setResolution(nextResolution)
-            }}>
-              {billingModels.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                  {item.pricing ? ` · ${modelPriceLabel(item.pricing, resolution)}` : ' · 价格未收录'}
-                  {modelStatsShort(item.stats)}
-                  {modelLatencyShort(item.stats)}
-                  {modelTagsText(item)}
-                </option>
-              ))}
-            </select>
-            {billingModels.length === 0 ? (
-              <span className="field-hint">
-                没有匹配的模型，换个关键词或切回「全部」。
-              </span>
+            {isMobileClient() ? (
+              <>
+                <div className="field-head"><span>模型</span></div>
+                <MobileModelPicker
+                  models={generator?.models || []}
+                  value={model}
+                  resolution={resolution}
+                  billingFilter={billingFilter}
+                  query={modelQuery}
+                  refreshing={modelRefreshing}
+                  onBillingFilter={applyBillingFilter}
+                  onQuery={applyModelQuery}
+                  onSelect={selectModel}
+                  onRefresh={() => void refreshModelInfo()}
+                />
+                {billingModels.length === 0 ? (
+                  <span className="field-hint">
+                    没有匹配的模型，换个关键词或切回「全部」。
+                  </span>
+                ) : (
+                  <span className="field-hint">共 {billingModels.length} 个模型</span>
+                )}
+              </>
             ) : (
-              <span className="field-hint">共 {billingModels.length} 个模型</span>
+              <>
+                <div className="field-head">
+                  <span>模型</span>
+                  <div className="billing-filter">
+                    <button
+                      type="button"
+                      className="model-refresh"
+                      onClick={() => void refreshModelInfo()}
+                      disabled={modelRefreshing}
+                      title="从上游重新获取模型价格、能力、清晰度与时长"
+                    >
+                      {modelRefreshing ? '更新中…' : '更新模型信息'}
+                    </button>
+                    {([
+                      ['all', '全部'],
+                      ['per_request', '按次'],
+                      ['per_second', '按秒'],
+                      ['token', '按Token'],
+                    ] as const).map(([value, text]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        className={billingFilter === value ? 'active' : ''}
+                        onClick={() => applyBillingFilter(value)}
+                      >
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <input
+                  className="model-search"
+                  value={modelQuery}
+                  placeholder="搜索模型：SD2.5 / 可灵 / 万相 / H3"
+                  onChange={(event) => applyModelQuery(event.target.value)}
+                />
+                <div className="model-presets">
+                  {MODEL_PRESETS.map((preset) => (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      className={
+                        normalizeModelText(modelQuery) === normalizeModelText(preset.query) ? 'active' : ''
+                      }
+                      onClick={() => applyModelQuery(
+                        normalizeModelText(modelQuery) === normalizeModelText(preset.query)
+                          ? ''
+                          : preset.query,
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <select value={model} onChange={(event) => selectModel(event.target.value)}>
+                  {billingModels.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {item.label}
+                      {item.pricing ? ` · ${modelPriceLabel(item.pricing, resolution)}` : ' · 价格未收录'}
+                      {modelStatsShort(item.stats)}
+                      {modelLatencyShort(item.stats)}
+                      {modelTagsText(item)}
+                    </option>
+                  ))}
+                </select>
+                {billingModels.length === 0 ? (
+                  <span className="field-hint">
+                    没有匹配的模型，换个关键词或切回「全部」。
+                  </span>
+                ) : (
+                  <span className="field-hint">共 {billingModels.length} 个模型</span>
+                )}
+              </>
             )}
           </div>
           {generator && generator.models.length === 0 && (

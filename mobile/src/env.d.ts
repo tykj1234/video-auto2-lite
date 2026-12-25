@@ -9,8 +9,11 @@ import type { KeepAliveApi } from './core/keepAlive'
 declare global {
   interface Window {
     video2: Video2Api & { peer: PeerApi; localAsr: LocalAsrApi; keepAlive: KeepAliveApi }
-    /** 与电脑版同名的补充通道，目前只挂兑换码充值。 */
-    video2Peer?: { relayRedeem(code: string): Promise<RelayRedeemResult> }
+    /** 与电脑版同名的补充通道：兑换码充值、保存图片到相册。 */
+    video2Peer?: {
+      relayRedeem(code: string): Promise<RelayRedeemResult>
+      saveImage?(dataUrl: string, name: string): Promise<{ ok: boolean; path?: string; error?: string }>
+    }
     /** 移动端入口打标：让复用的设置/关于页始终按安卓端分支渲染。 */
     __wolongMobile?: boolean
   }

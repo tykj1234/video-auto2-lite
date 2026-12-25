@@ -1290,3 +1290,16 @@ input::placeholder, textarea::placeholder { color: #56789a; }
 .qr-download-item img { max-width: 150px; }
 .qr-download-item strong { font-size: 13.5px; }
 .qr-download-item small { font-size: 11.5px; }
+.qr-zoom-tip { font-size: 11px; color: #5f86a6; }
+.qr-preview-mask { padding: 12px; }
+.qr-preview-dialog { padding: 14px; gap: 9px; }
+.qr-preview-head .secondary { min-height: 40px; padding: 8px 14px; }
+.qr-preview-image { max-width: min(360px, 82vw); }
+.qr-save-btn { min-height: 46px; font-size: 15px; }
+/* 手机端模型选择底部弹层 */
+.model-picker-trigger { min-height: 58px; border-radius: 14px; }
+.model-picker-current strong { font-size: 14.5px; }
+.model-sheet input { min-height: 46px; font-size: 16px; }
+.model-sheet .billing-filter button, .model-sheet .model-presets button { min-height: 36px; padding: 6px 12px; font-size: 12.5px; border-radius: 9px; }
+.model-sheet-item { min-height: 56px; padding: 12px; }
+.model-sheet-head .secondary { min-height: 40px; }

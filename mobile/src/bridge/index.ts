@@ -176,8 +176,13 @@ interface LogExportPlugin {
   exportLogs(): Promise<{ file: string; name: string; size: number }>
 }
 
+interface SaveImagePlugin {
+  saveImage(options: { dataUrl: string; name: string }): Promise<{ ok: boolean; path?: string }>
+}
+
 const FileOpen = registerPlugin<FileOpenPlugin>('FileOpen')
 const LogExport = registerPlugin<LogExportPlugin>('LogExport')
+const SaveImage = registerPlugin<SaveImagePlugin>('SaveImage')
 
 const app: Video2Api['app'] = {
   pathForFile: (file) => registerPickedFile(file),
@@ -324,8 +329,18 @@ const peer: PeerApi = {
 export function installBridge(): void {
   if (window.video2) return
   window.video2 = { settings, app, api, updater, peer, localAsr: localAsrApi, keepAlive: keepAliveApi }
-  // 与电脑版同名通道：共用页面里的兑换码充值通过 video2Peer.relayRedeem 调用。
-  window.video2Peer = { relayRedeem: (code: string) => redeemRelayCode(code) }
+  // 与电脑版同名通道：共用页面里的兑换码充值通过 video2Peer.relayRedeem 调用；保存图片走安卓原生插件。
+  window.video2Peer = {
+    relayRedeem: (code: string) => redeemRelayCode(code),
+    saveImage: async (dataUrl: string, name: string) => {
+      if (!Capacitor.isNativePlatform()) return { ok: false, error: '仅安卓 App 支持保存图片' }
+      try {
+        return await SaveImage.saveImage({ dataUrl, name })
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) }
+      }
+    },
+  }
   setTaskConcurrency(loadConcurrency())
   void startTaskScheduler()
   startPeerDailyScheduler()

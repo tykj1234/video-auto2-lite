@@ -1,9 +1,27 @@
 // 关于与更新页（两端共用）：版本信息与更新。
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { UpdateDownloadLink, UpdateStatus } from '../../../shared/types'
 import { copyPlainText, isMobileClient, errorText } from './common'
 import qrDesktop from '../assets/qr-desktop.webp'
 import qrAndroid from '../assets/qr-android.webp'
+
+const QR_ITEMS = [
+  {
+    key: 'desktop',
+    title: '电脑版（Windows）',
+    src: qrDesktop,
+    hint: '扫码打开下载页，选择 Windows 安装包（在电脑上下载安装）',
+    fileName: 'wolong-qr-desktop',
+  },
+  {
+    key: 'android',
+    title: '手机版（安卓）',
+    src: qrAndroid,
+    hint: '扫码打开下载页，点最新「安卓版」附件下载安装',
+    fileName: 'wolong-qr-android',
+  },
+]
 
 function updateErrorText(message: string) {
   if (/ERR_CONNECTION|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ETIMEDOUT|timeout|socket/i.test(message)) {
@@ -35,7 +53,37 @@ export function AboutPage() {
   const [manualUrl, setManualUrl] = useState('')
   const [sourceMessage, setSourceMessage] = useState('')
   const [copiedUrl, setCopiedUrl] = useState('')
+  const [qrPreview, setQrPreview] = useState<(typeof QR_ITEMS)[number] | null>(null)
+  const [qrSaving, setQrSaving] = useState(false)
+  const [qrMessage, setQrMessage] = useState('')
   const isMobileApp = isMobileClient()
+
+  async function saveQrImage() {
+    if (!qrPreview || qrSaving) return
+    setQrSaving(true)
+    setQrMessage('')
+    try {
+      const bridge = (window as unknown as {
+        video2Peer?: { saveImage?: (dataUrl: string, name: string) => Promise<{ ok: boolean; error?: string }> }
+      }).video2Peer
+      if (!bridge || typeof bridge.saveImage !== 'function') throw new Error('当前版本不支持保存图片')
+      const response = await fetch(qrPreview.src)
+      const blob = await response.blob()
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(String(reader.result || ''))
+        reader.onerror = () => reject(new Error('读取图片失败'))
+        reader.readAsDataURL(blob)
+      })
+      const result = await bridge.saveImage(dataUrl, qrPreview.fileName)
+      if (!result?.ok) throw new Error(result?.error || '保存失败')
+      setQrMessage('已保存到相册，可在「图库 → 卧龙AI」里查看')
+    } catch (error) {
+      setQrMessage(`保存失败：${errorText(error)}`)
+    } finally {
+      setQrSaving(false)
+    }
+  }
 
   useEffect(() => {
     window.video2.app.version().then(setVersion)
@@ -327,18 +375,60 @@ export function AboutPage() {
           <span>微信或浏览器扫码，也可截图发给朋友</span>
         </div>
         <div className="qr-download-grid">
-          <div className="qr-download-item">
-            <img src={qrDesktop} alt="电脑版下载二维码" loading="lazy" />
-            <strong>电脑版（Windows）</strong>
-            <small>扫码打开下载页，选择 Windows 安装包（在电脑上下载安装）</small>
-          </div>
-          <div className="qr-download-item">
-            <img src={qrAndroid} alt="手机版下载二维码" loading="lazy" />
-            <strong>手机版（安卓）</strong>
-            <small>扫码打开下载页，点最新「安卓版」附件下载安装</small>
-          </div>
+          {QR_ITEMS.map((item) => (
+            <button
+              type="button"
+              className="qr-download-item"
+              key={item.key}
+              onClick={() => {
+                setQrMessage('')
+                setQrPreview(item)
+              }}
+            >
+              <img src={item.src} alt={`${item.title}下载二维码`} loading="lazy" />
+              <strong>{item.title}</strong>
+              <small>{item.hint}</small>
+              <span className="qr-zoom-tip">点击放大</span>
+            </button>
+          ))}
         </div>
       </div>
+
+      {qrPreview && createPortal(
+        <div className="qr-preview-mask" onClick={() => setQrPreview(null)}>
+          <div
+            className="qr-preview-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${qrPreview.title}下载二维码`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="qr-preview-head">
+              <strong>{qrPreview.title}</strong>
+              <button type="button" className="secondary" onClick={() => setQrPreview(null)}>关闭</button>
+            </div>
+            <img className="qr-preview-image" src={qrPreview.src} alt={`${qrPreview.title}下载二维码`} />
+            <p className="qr-preview-hint">{qrPreview.hint}</p>
+            {isMobileApp && (
+              <button
+                type="button"
+                className="primary qr-save-btn"
+                onClick={() => void saveQrImage()}
+                disabled={qrSaving}
+              >
+                {qrSaving ? '保存中…' : '保存图片到相册'}
+              </button>
+            )}
+            <small className="qr-preview-note">
+              {isMobileApp
+                ? '也可以长按图片，用系统菜单保存或分享。'
+                : '用手机扫码下载；需要发给别人时，可截屏或右键保存图片。'}
+            </small>
+            {qrMessage && <div className="message">{qrMessage}</div>}
+          </div>
+        </div>,
+        document.body,
+      )}
 
     </section>
   )

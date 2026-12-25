@@ -759,8 +759,45 @@ textarea { resize: vertical; line-height: 1.7; }
 /* ---------- 关于与更新页底部：扫码下载 ---------- */
 .qr-download-card { margin-top: 18px; }
 .qr-download-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.qr-download-item { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; min-width: 0; }
+.qr-download-item { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; min-width: 0; border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+.qr-download-item:active { opacity: 0.86; }
 .qr-download-item img { width: 100%; max-width: 220px; height: auto; border-radius: 12px; border: 1px solid #252c3b; }
 .qr-download-item strong { font-size: 14px; color: #e8ecf4; }
 .qr-download-item small { font-size: 12px; color: #8e9ab2; line-height: 1.5; }
+.qr-zoom-tip { font-size: 11px; color: #6f8fb5; }
+
+/* 二维码点击放大弹窗（手机端带「保存图片到相册」） */
+.qr-preview-mask { position: fixed; inset: 0; z-index: 130; display: grid; place-items: center; padding: 20px; background: rgba(4, 6, 10, 0.86); backdrop-filter: blur(6px); }
+.qr-preview-dialog { width: min(460px, 94vw); max-height: 94vh; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px; border: 1px solid #2b3548; border-radius: 18px; background: #111620; box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6); }
+.qr-preview-head { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.qr-preview-head strong { font-size: 16px; color: #e8ecf4; }
+.qr-preview-image { width: 100%; max-width: 360px; height: auto; border-radius: 14px; border: 1px solid #252c3b; }
+.qr-preview-hint { margin: 0; text-align: center; color: #aab5c9; font-size: 13px; line-height: 1.6; }
+.qr-save-btn { width: 100%; max-width: 360px; min-height: 42px; }
+.qr-preview-note { color: #7f8aa3; font-size: 12px; text-align: center; line-height: 1.5; }
+.qr-preview-dialog .message { width: 100%; max-width: 360px; margin: 0; }
+
+/* ---------- 手机端模型选择：触发按钮 + 底部弹层 ---------- */
+.model-picker-trigger { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #30394c; background: #111620; color: #e8ecf4; text-align: left; }
+.model-picker-trigger:disabled { opacity: 0.6; }
+.model-picker-current { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.model-picker-current strong { font-size: 14px; color: #e8ecf4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-picker-current small { font-size: 12px; color: #8e9ab2; line-height: 1.4; }
+.model-picker-arrow { flex: 0 0 auto; color: #7f8aa3; font-size: 14px; }
+.model-sheet-mask { position: fixed; inset: 0; z-index: 130; display: flex; align-items: flex-end; justify-content: center; background: rgba(4, 6, 10, 0.72); backdrop-filter: blur(4px); }
+.model-sheet { width: min(560px, 100%); max-height: 88dvh; display: flex; flex-direction: column; gap: 10px; padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0px)); border-radius: 18px 18px 0 0; border: 1px solid #2b3548; border-bottom: 0; background: #0f1624; box-shadow: 0 -18px 50px rgba(0, 0, 0, 0.55); }
+.model-sheet-head { display: flex; align-items: center; gap: 8px; }
+.model-sheet-head strong { font-size: 16px; color: #e8ecf4; }
+.model-sheet-head span { flex: 1; color: #7f8aa3; font-size: 12px; }
+.model-sheet-head .secondary { min-height: 34px; padding: 6px 12px; border-radius: 9px; font-size: 12.5px; }
+.model-sheet-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 4px; }
+.model-sheet-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 12px; border-radius: 12px; border: 1px solid #252c3b; background: #111a29; text-align: left; }
+.model-sheet-item.active { border-color: #2a9fc7; background: #10293b; }
+.model-sheet-radio { flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #4b5b74; }
+.model-sheet-item.active .model-sheet-radio { border-color: #3fd0f0; background: radial-gradient(circle, #3fd0f0 0 45%, transparent 50%); }
+.model-sheet-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.model-sheet-text strong { font-size: 13.5px; color: #e8f4ff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-sheet-text small { font-size: 11.5px; color: #8e9ab2; line-height: 1.4; }
+.model-sheet-check { flex: 0 0 auto; font-size: 11px; color: #6ff0d8; }
+.model-sheet-empty { padding: 24px 12px; text-align: center; color: #8e9ab2; font-size: 13px; }
 
