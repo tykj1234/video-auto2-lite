@@ -76,7 +76,7 @@ npm run check:all
 - 拆分创作页组件内部。`pages/CreatePage.tsx` 约 1280 行，是 `client/src` 里唯一超千行的文件：约 40 个状态和处理函数交织，界面部分 560 行没有分区标记。要拆得重新组织状态，不是搬移，等 0.1.91 发版后单独做，做完要在电脑版实际走查。`pages/SettingsPage.tsx` 约 590 行、`pages/TasksPage.tsx` 约 440 行，暂不拆。
 - 电脑版本机离线转写已实现并随 0.1.95 发布：首次使用下载运行库（Gitee 预发行 `asr-runtime-2.0.5` 附件约 79MB，内含独立 ffmpeg）和 SenseVoice 语音包（约 239MB）到 `local-asr/`，安装包不增大；文档见 `docs/电脑版本机离线转写.md`。
 - 爆款改写用真实抖音链接解析的链路还没验证过，走查用的是假数据（短链跟随本身实测过 `v.douyin.com` 跳转）。
-- 0.1.96 已发布（2026-12-26，GitHub + Gitee 双源；Gitee 桌面版保留 0.1.95 与 0.1.96，安卓版保留 0.1.95-android 与 0.1.96-android，另有 `asr-runtime-2.0.5` 运行库预发行）。安装包 98,619,836 字节（SHA-512 `E6NRvmqtzmSpT+/kkPM+UDJnsW7StIqkCBQ5u99P/F7prDanemxi3bfPhmRPsVB49f1Ly8WlCUDSf9uAY2tRzA==`），APK 43,360,992 字节、versionCode 27；本机 `D:\软件\VideoAuto2` 已装 0.1.96，真机已装安卓版 0.1.96。真实供应商联调留待用户验收。
+- 0.1.97 已发布（2026-12-26，GitHub + Gitee 双源；Gitee 桌面版保留 0.1.96 与 0.1.97，安卓版保留 0.1.96-android 与 0.1.97-android，另有 `asr-runtime-2.0.5` 运行库预发行）。安装包 98,762,088 字节（SHA-512 `H3LuT/1PivPTG7HyO2vcafRYmbF6RZ8jH2om4wf3weGjXFMx1js2TbJC6TbkxmBb9FqxCwoOlfIk8zDJR3RMFw==`），APK 43,501,870 字节、versionCode 28；本机 `D:\软件\VideoAuto2` 已装 0.1.97，真机已装安卓版 0.1.97。真实供应商联调留待用户验收。
 - 审计后暂不改的小项，要动时先确认产品取舍：本地库没建索引（账号、作品上千条前不影响）；搜爆款和爆款改写落库的作品（`account_id` 以 `hot_`、`link_` 开头）没有清理入口；AI 费用预估按目录单一 token 单价算，输出是否更贵取决于供应商；同步连续失败 3 次一律标「已暂停」；失败时也会更新「上次同步」时间（实际是上次尝试）；两个弹窗没有焦点管理。
 - Electron 33 已过官方安全支持期，升级到受支持版本要单独验证更新、内置后端拉起和打包，暂缓。
 - 注册入口已做并随 0.1.95 发布：设置页“还没有账号？”外链打开中转注册页 `https://122.51.215.66/portal/register`，同时显示和复制注册网址；注册登录后到「API Keys」复制 Key 回软件。后续如做弹出注册页或注册后自动带 Key，需要中转提供对应 API。
