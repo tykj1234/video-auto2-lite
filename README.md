@@ -52,6 +52,7 @@ video2/
 | `client/src/shared/` 的基础模块 | 类型（`types`）、草稿（`draft`）、分辨率（`modelResolution`、`modelSearch`、`modelDuration`）、素材拖放（`materialDrop`）、账号状态（`account`）、兑换码（`redeem`）；`peer` 开头的只属于电脑版 |
 | `client/src/preload/index.ts` | `Video2Api` 接口定义，安卓版按它做类型检查 |
 | `client/src/renderer/src/assets/dragon-icon.png` | 图标 |
+| `client/src/renderer/src/assets/qr-desktop.webp`、`qr-android.webp` | 关于与更新页的两张下载二维码 |
 
 影响是单向的：
 
@@ -315,13 +316,14 @@ npm run check:all
 - 模型下拉显示 `¥/秒`、`¥/次` 或 Token 估算价格；上游 /v1/models 提供动态价格时优先使用，30 分钟缓存，未知模型显示“价格未收录”。
 - 真实中转 Key 已用于 5 秒生成：`doubao-seedance-2-0-mini-jy`，任务 `vt_e11d06921ed94faa90525acfebc87e4e`，输出约 4.8MB。
 - 多源更新已本机实测：镜像选择、更新发现、全量下载、SHA-512 校验、静默安装、内置后端启动均通过。
-- Windows NSIS 安装包构建通过：0.1.70 产物约 99MB，位于 `client/dist/VideoAuto2-0.1.70-x64-setup.exe`；0.1.91–0.1.97 已发布（GitHub/Gitee 双源），产物约 94.2MiB（GitHub 发行版 `VideoAuto2-0.1.97-x64-setup.exe`，98,762,088 字节）。
+- Windows NSIS 安装包构建通过：0.1.70 产物约 99MB，位于 `client/dist/VideoAuto2-0.1.70-x64-setup.exe`；0.1.91–0.1.98 已发布（GitHub/Gitee 双源），产物约 94.2MiB（GitHub 发行版 `VideoAuto2-0.1.98-x64-setup.exe`，98,761,773 字节）。
 - 0.1.91 新增同行监控、搜爆款、爆款改写、AI 校对/改写、每日自动同步和启动更新弹窗；0.1.92 新增兑换码充值（创作页/设置页余额旁入口、兑换码弹窗、去购买入口），电脑版与安卓版同步支持；后端测试 77 项、客户端单测 81 项与类型检查已通过，已完成本地安装验证并发布到 GitHub 与 Gitee 双源；真实供应商联调留待验收。
 - 0.1.93 设置页新增默认中转网站登录获取 Key 入口，关于与更新页显示并支持复制下载地址；安卓/电脑发行版分别保留各自下载入口，安卓发行版标为预发行以确保电脑版为 latest；安卓 0.1.93 APK 已装真机验证（versionCode 24，43,357,437 字节）。
 - 0.1.94 作品详情和爆款改写的「文案提取与校对」去掉重复标题行；电脑版和安卓版已发布，安卓 0.1.94 APK 43,357,361 字节、versionCode 25。
 - 0.1.95 电脑版新增本机离线语音转写（`local-asr/` 目录管理、断点续传、缓存自动清理），设置页新增中转注册入口；电脑版安装包 98,612,916 字节，安卓版 APK 43,357,608 字节、versionCode 26，已发布到 GitHub 与 Gitee 双源，已装本机与真机验证。
 - 0.1.96 新增账号卡片（安卓首页与「我的」、电脑侧边栏底部：未登录引导登录/注册，登录后显示余额、充值、刷新）；设置页第一块改为账号与 API Key，保存后自动拉取并启用视频模型，其余收进高级设置；余额状态各处共用；电脑版安装包 98,619,836 字节，安卓版 APK 43,360,992 字节、versionCode 27，已发布到 GitHub 与 Gitee 双源并已装本机与真机验证。
 - 0.1.97 修复手机版充值弹窗被遮挡（弹窗改为全屏 Portal 覆盖）；设置页已登录保留注册/获取 Key 入口并新增退出登录（清 Key 保留地址和模型）；创作页未登录顶部提示并可去登录；关于与更新页底部新增电脑版、手机版下载二维码（WebP）；电脑版安装包 98,762,088 字节，安卓版 APK 43,501,870 字节、versionCode 28，已发布到 GitHub 与 Gitee 双源并已装本机与真机验证。
+- 0.1.98 更新页下载二维码支持点击放大弹窗；安卓弹窗新增「保存图片到相册」（原生 SaveImage 插件写入系统图库 `Pictures/卧龙AI`）；手机版创作页模型选择改为底部弹层（搜索、计费筛选、快捷标签、完整价格与成功率），电脑版保持原下拉；电脑版安装包 98,761,773 字节，安卓版 APK 43,503,909 字节、versionCode 29，已发布到 GitHub 与 Gitee 双源，已装本机与真机并实测保存两张二维码到相册。
 - 当前本地构建使用 `win.signAndEditExecutable=false`，用于避开无管理员权限环境下的 winCodeSign 符号链接问题；正式发布必须配置代码签名并改回 `true`。
 
 ## 客户端下载入口（API 中转门户）
