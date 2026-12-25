@@ -262,3 +262,25 @@ def test_task_failure_reason_does_not_keep_the_key(monkeypatch):
     assert seen["status"] == "failed"
     assert "***" in seen["error"]
     assert KEY not in seen["error"]
+
+
+def test_logout_clears_key_but_keeps_address_and_models():
+    provider = create_provider_profile(
+        base_url="https://relay.test",
+        api_key="sk-ok",
+        model_ids=["m1", "m2"],
+        provider_name="卧龙AI",
+    )
+    updated = relay_config.update_provider_profile(provider["id"], clear_api_key=True)
+    assert updated["has_api_key"] is False
+    assert updated["api_key_masked"] == ""
+    stored = relay_config._find_provider(provider["id"])
+    assert stored["api_key"] == ""
+    # 退出登录只清 Key，供应商地址和已选模型保留，重新登录不用重新拉模型。
+    assert stored["base_url"] == "https://relay.test"
+    assert stored["model_ids"] == ["m1", "m2"]
+    assert stored["provider_name"] == "卧龙AI"
+    assert get_api_key() == ""
+    # 退出后再以空 Key 更新（界面留空表示保持不变）不会把旧 Key 写回。
+    relay_config.update_provider_profile(provider["id"], api_key="")
+    assert relay_config._find_provider(provider["id"])["api_key"] == ""

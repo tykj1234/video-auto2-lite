@@ -256,7 +256,10 @@ export function updateProvider(providerId: string, patch: Partial<ProviderPayloa
   const provider = state.providers.find((item) => item.id === providerId)
   if (!provider) throw new Error('供应商不存在')
   if (patch.base_url !== undefined) provider.base_url = cleanBaseUrl(patch.base_url, true)
-  if (patch.api_key !== undefined) {
+  if (patch.clear_api_key) {
+    // 退出登录：只清掉 Key，供应商地址和已选模型保留。
+    provider.api_key = ''
+  } else if (patch.api_key !== undefined) {
     const key = String(patch.api_key || '').trim()
     // 留空表示沿用已保存的 Key；带 * 的脱敏占位同样不覆盖。
     if (key && !key.includes('*')) provider.api_key = key

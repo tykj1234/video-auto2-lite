@@ -660,6 +660,44 @@ def test_multi_provider_profiles():
         assert cleared.json()["active_provider_id"] == initial_active
 
 
+def test_provider_update_can_clear_api_key_for_logout():
+    from relay_config import get_api_key
+
+    with TestClient(app) as client:
+        created = client.post(
+            "/api/v1/settings/providers",
+            headers=HEADERS,
+            json={
+                "provider_name": "退出测试",
+                "provider_type": "newapi",
+                "base_url": "https://logout.example",
+                "api_key": "key-logout",
+                "model_ids": ["doubao-seedance-2-0-mini"],
+                "activate": True,
+            },
+        )
+        assert created.status_code == 200, created.text
+        provider_id = created.json()["provider"]["id"]
+        assert get_api_key() == "key-logout"
+
+        logged_out = client.put(
+            f"/api/v1/settings/providers/{provider_id}",
+            headers=HEADERS,
+            json={"clear_api_key": True},
+        )
+        assert logged_out.status_code == 200, logged_out.text
+        provider = logged_out.json()["provider"]
+        assert provider["has_api_key"] is False
+        assert provider["api_key_masked"] == ""
+        # 退出登录保留地址和已选模型，重新登录不用重新拉模型。
+        assert provider["base_url"] == "https://logout.example"
+        assert provider["model_ids"] == ["doubao-seedance-2-0-mini"]
+        assert get_api_key() == ""
+
+        deleted = client.delete(f"/api/v1/settings/providers/{provider_id}", headers=HEADERS)
+        assert deleted.status_code == 200, deleted.text
+
+
 def test_dynamic_catalog_pricing_is_preferred():
     from generators.newapi_models import ui_models
     from relay_client import _extract_models

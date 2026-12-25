@@ -406,10 +406,14 @@ def _update_provider_in_place(
     ref_mode,
     provider_name,
     provider_type,
+    clear_api_key: bool = False,
 ) -> None:
     if base_url is not None:
         provider["base_url"] = _clean_base_url(base_url, required=True)
-    if api_key is not None:
+    if clear_api_key:
+        # 退出登录：只清掉 Key，供应商地址和已选模型保留，下次登录不用重新拉模型。
+        provider["api_key"] = ""
+    elif api_key is not None:
         candidate_key = _clean_api_key(api_key)
         if candidate_key and "*" not in candidate_key:
             provider["api_key"] = candidate_key
@@ -462,6 +466,7 @@ def update_provider_profile(
     ref_mode: Optional[str] = None,
     provider_name: Optional[str] = None,
     provider_type: Optional[str] = None,
+    clear_api_key: bool = False,
 ) -> dict:
     with _LOCK:
         provider = _find_provider(provider_id)
@@ -475,6 +480,7 @@ def update_provider_profile(
             ref_mode=ref_mode,
             provider_name=provider_name,
             provider_type=provider_type,
+            clear_api_key=clear_api_key,
         )
         _save_state()
         return _public_provider(provider)

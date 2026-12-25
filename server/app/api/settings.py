@@ -75,6 +75,8 @@ class ProviderUpdateRequest(BaseModel):
     ref_mode: Optional[str] = Field(default=None, max_length=16)
     provider_name: Optional[str] = Field(default=None, max_length=120)
     provider_type: Optional[str] = Field(default=None, max_length=20)
+    # 退出登录用：清空已保存的 Key，地址和模型保留。
+    clear_api_key: bool = False
 
 
 class ProviderTestRequest(BaseModel):
@@ -192,6 +194,7 @@ def update_provider(provider_id: str, body: ProviderUpdateRequest):
             ref_mode=body.ref_mode,
             provider_name=body.provider_name,
             provider_type=body.provider_type,
+            clear_api_key=body.clear_api_key,
         )
     except (OSError, ValueError) as exc:
         logger.warning("update provider failed id=%s error=%s", provider_id, exc)

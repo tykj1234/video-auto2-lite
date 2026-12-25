@@ -305,6 +305,35 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
     }
   }
 
+  /** 退出登录：清掉当前供应商保存的 API Key（地址和已选模型保留），回到未登录状态。 */
+  async function logoutAccount() {
+    if (!activeProvider || accountBusy) return
+    if (
+      !window.confirm(
+        '退出登录？会清除当前供应商保存的 API Key，供应商地址和已选模型保留；余额和充值要重新登录后才能查看。',
+      )
+    ) {
+      return
+    }
+    setAccountBusy(true)
+    setAccountNotice('')
+    setAccountError('')
+    try {
+      const result = await window.video2.api.updateProvider(activeProvider.id, { clear_api_key: true })
+      setProviders(result.providers)
+      applyProvider(result.provider || result.providers.find((item) => item.id === activeProvider.id) || null)
+      setChangingKey(false)
+      setAccountKey('')
+      notifyAccountChanged()
+      onModelsChanged?.()
+      setAccountNotice('已退出登录')
+    } catch (error) {
+      setAccountError(errorText(error))
+    } finally {
+      setAccountBusy(false)
+    }
+  }
+
   async function saveProvider(silent = false): Promise<ProviderProfile | null> {
     if (!silent) setRelayMessage('')
     const cleanBase = relayBaseUrl.trim()
@@ -558,6 +587,9 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                 >
                   更换 API Key
                 </button>
+                <button className="secondary" onClick={() => void logoutAccount()} disabled={accountBusy}>
+                  退出登录
+                </button>
               </div>
             )}
             <div className="key-portal-links">
@@ -596,6 +628,9 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                 </button>
               )}
               <button className="secondary" onClick={() => setAdvancedOpen(true)}>管理自定义供应商</button>
+              <button className="secondary" onClick={() => void logoutAccount()} disabled={accountBusy}>
+                退出登录
+              </button>
             </div>
           </div>
         ) : (

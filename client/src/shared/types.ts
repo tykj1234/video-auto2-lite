@@ -203,6 +203,8 @@ export interface ProviderPayload {
   ref_mode: string
   provider_name: string
   provider_type: 'newapi' | 'generic'
+  /** 退出登录用：清空已保存的 Key，地址和已选模型保留。只在更新供应商时传。 */
+  clear_api_key?: boolean
 }
 
 export interface RelayModel {
