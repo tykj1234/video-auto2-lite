@@ -2,8 +2,11 @@
 """参考视频复用相关：纯 Python MP4 探测、本机下载/转写保留原视频。"""
 from __future__ import annotations
 
+import os
 import struct
 import time
+
+os.environ.setdefault("VIDEO2_ACCESS_TOKEN", "test-token")
 
 from fastapi.testclient import TestClient
 
@@ -55,10 +58,8 @@ def test_local_asr_download_video_endpoint(monkeypatch):
             headers={"Authorization": "Bearer test-token"},
             json={"url": "https://www.douyin.com/video/1", "aweme_id": "1"},
         )
-        assert resp.status_code in (200, 401)
-    # 测试环境 HEADERS 里的令牌可能不同，直接验证接口已注册。
-    paths = {route.path for route in app.routes}
-    assert "/api/v1/local-asr/video" in paths
+        assert resp.status_code == 200
+        assert resp.json()["job"]["id"] == "job-v"
 
 
 def _wait_job(local_asr, timeout: float = 5.0):
