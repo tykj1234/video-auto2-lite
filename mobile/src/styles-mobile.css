@@ -1255,3 +1255,29 @@ input::placeholder, textarea::placeholder { color: #56789a; }
   flex-direction: column;
   gap: 8px;
 }
+
+/* 账号卡片（首页 / 我的顶部）：跟随移动端深蓝青色风格 */
+.m-home .account-card, .m-me .account-card {
+  border-radius: 18px;
+  border: 1px solid rgba(56, 189, 248, 0.18);
+  background: linear-gradient(140deg, rgba(9, 38, 64, 0.86) 0%, rgba(8, 22, 42, 0.88) 100%);
+  box-shadow: 0 14px 32px rgba(2, 10, 22, 0.4);
+  backdrop-filter: blur(14px);
+  padding: 15px 16px;
+  gap: 11px;
+}
+.m-home .account-card-head strong, .m-me .account-card-head strong { color: #eefaff; font-size: 15px; }
+.m-home .account-card-chip, .m-me .account-card-chip { background: rgba(45, 212, 191, 0.16); color: #6ff0d8; }
+.m-home .account-card-chip-muted, .m-me .account-card-chip-muted { background: rgba(245, 190, 90, 0.14); color: #f3c97a; }
+.m-home .account-card-sub, .m-me .account-card-sub { color: #7fa4c2; font-size: 12px; }
+.m-home .account-card-tip, .m-me .account-card-tip { color: #5f86a6; }
+.m-home .account-card-balance span, .m-me .account-card-balance span { color: #7fa4c2; }
+.m-home .account-card-balance strong, .m-me .account-card-balance strong { color: #7fe6f7; font-size: 24px; }
+.m-home .account-card-balance strong.muted, .m-me .account-card-balance strong.muted { color: #f3c97a; font-size: 14px; }
+.m-home .account-card-actions button, .m-me .account-card-actions button { min-height: 42px; border-radius: 12px; font-size: 13.5px; }
+/* 设置页账号区（两端共用页面，移动端加大触控尺寸） */
+.account-status { align-items: flex-start; }
+.account-status-side { align-items: flex-start; }
+.account-status-ops button { min-height: 40px; padding: 8px 16px; font-size: 13px; }
+.advanced-toggle { padding: 14px 16px; min-height: 54px; }
+.key-portal-more summary { padding: 4px 0; font-size: 12.5px; }

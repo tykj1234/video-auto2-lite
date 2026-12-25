@@ -11,7 +11,7 @@
 ## 两端的边界
 
 - 电脑版不引用 `mobile/`。未经用户明确要求，不改 `mobile/` 下的文件。
-- 安卓版打包时直接取用 `client/` 里的共用文件：`renderer/src/pages/` 整个目录（创作、任务记录、设置、作品权属、关于与更新 5 个页面及其辅助模块）、`renderer/src/styles.css`、`src/shared/` 的基础模块（`types`、`draft`、`modelResolution`、`modelSearch`、`modelDuration`、`materialDrop`）、`src/preload/index.ts` 里的 `Video2Api` 类型、`dragon-icon.png`。清单和规则见 README「两端共用的代码」。
+- 安卓版打包时直接取用 `client/` 里的共用文件：`renderer/src/pages/` 整个目录（创作、任务记录、设置、作品权属、关于与更新 5 个页面及其辅助模块，含账号卡片 `AccountCard` 和余额状态 `relayBalance`）、`renderer/src/styles.css`、`src/shared/` 的基础模块（`types`、`draft`、`modelResolution`、`modelSearch`、`modelDuration`、`materialDrop`、`account`、`redeem`）、`src/preload/index.ts` 里的 `Video2Api` 类型、`dragon-icon.png`。清单和规则见 README「两端共用的代码」。
 - `renderer/src/App.tsx` 只剩转出，为的是让安卓版 `mobile/src/MobileShell.tsx` 的引用路径不用改。新页面直接放 `pages/`，不要往 `App.tsx` 里加代码。
 - 影响是单向的：改共用文件会带到安卓版；改 `mobile/` 或电脑版专有文件，另一端不受影响。
 - `Video2Api` 不能新增必填成员、不能改签名，安卓版按它做类型检查。电脑版的新通道走独立全局，现有 `window.video2Peer`，在 `preload/index.ts` 和 `env.d.ts` 里声明。

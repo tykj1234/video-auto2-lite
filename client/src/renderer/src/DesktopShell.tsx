@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import dragonIcon from './assets/dragon-icon.png'
 import { AboutPage } from './pages/AboutPage'
+import { AccountCard } from './pages/AccountCard'
 import { CreatePage } from './pages/CreatePage'
 import { RightsPage } from './pages/RightsPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -150,6 +151,10 @@ export default function DesktopShell() {
             </button>
           ))}
         </nav>
+        {/* 侧边栏底部账号卡片：登录状态、余额、充值与刷新，点一下进设置页 */}
+        <div className="sidebar-account">
+          <AccountCard variant="sidebar" onOpenSettings={() => setTab('settings')} onToast={showToast} />
+        </div>
       </aside>
       <main className="content">
         {/* 创作页常驻挂载：切到其它页面时只隐藏，参考图/提示词等草稿不会丢 */}

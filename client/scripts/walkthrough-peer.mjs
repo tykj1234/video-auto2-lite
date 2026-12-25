@@ -407,6 +407,27 @@ try {
     await page(`click('.peer-main .m-subhead-right button', '监控设置')`)
     await wait(500)
     expect('设置页标题', (await page(`texts('.peer-main .m-subhead h1')`))[0], '监控设置')
+    // 把页面时间固定到当天 09:00，任何时候跑走查都能验证“到点补跑”（凌晨跑时真实时间是 8 点前）。
+    await script(`(() => {
+      const RealDate = window.Date
+      window.__walkRealDate = RealDate
+      const fixed = new RealDate()
+      fixed.setHours(9, 0, 0, 0)
+      class WalkDate extends RealDate {
+        constructor(...args) {
+          if (args.length === 0) super(fixed.getTime())
+          else super(...args)
+        }
+        static now() { return fixed.getTime() }
+      }
+      window.Date = WalkDate
+      return true
+    })()`)
+    // 本地残留可能让开关本来是开的，先关掉，再测“开启”这一步。
+    if ((await page(`attr('.peer-main .p-switch', 'aria-checked')`)) === 'true') {
+      await page(`click('.peer-main .p-switch')`)
+      await wait(300)
+    }
     await page(`click('.peer-main .p-switch')`)
     await wait(400)
     expect('开关状态', await page(`attr('.peer-main .p-switch', 'aria-checked')`), 'true')
@@ -430,6 +451,7 @@ try {
     await page(`click('.peer-main .p-switch')`)
     await wait(300)
     expect('关闭开关', await page(`attr('.peer-main .p-switch', 'aria-checked')`), 'false')
+    await script(`window.Date = window.__walkRealDate || window.Date; delete window.__walkRealDate; true`)
     await page(`click('.peer-main .m-back')`)
     await wait(400)
   })

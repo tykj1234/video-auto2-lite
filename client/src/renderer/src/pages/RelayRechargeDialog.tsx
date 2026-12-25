@@ -1,9 +1,9 @@
-// 充值兑换码弹窗（两端共用）：输入兑换码充值到默认供应商账户，成功后刷新余额。
+// 充值兑换码弹窗（两端共用）：输入兑换码充值到默认供应商账户，成功后自动刷新各处余额。
 import { useEffect, useRef, useState } from 'react'
 import type { RelayRedeemResult } from '../../../shared/types'
 import { normalizeRedeemCode, redeemAmount, redeemErrorMessage } from '../../../shared/redeem'
 import { cny, errorText } from './common'
-import { redeemRelayCode } from './relayBalance'
+import { notifyBalanceChanged, redeemRelayCode } from './relayBalance'
 
 /** 去购买跳转地址：默认打开卧龙AI平台门户。 */
 const BUY_URL = 'https://122.51.215.66/portal/'
@@ -12,8 +12,8 @@ interface RelayRechargeDialogProps {
   /** 当前余额文案，直接复用页面余额行的显示。 */
   balanceLabel: string
   onClose: () => void
-  /** 兑换成功回调：页面借此刷新余额。 */
-  onSuccess: (amount: number | null) => void
+  /** 兑换成功回调：页面借此弹提示或做其它处理（余额会自动刷新）。 */
+  onSuccess?: (amount: number | null) => void
   /** 超时等结果未知的情况：先刷新余额确认是否到账。 */
   onRefresh?: () => void
 }
@@ -71,7 +71,9 @@ export function RelayRechargeDialog({
       const amount = redeemAmount(result.redemption)
       setSuccess({ amount })
       setCode('')
-      onSuccess(amount)
+      // 广播给所有显示余额的地方（创作页、设置页、账号卡片）一起刷新。
+      notifyBalanceChanged()
+      onSuccess?.(amount)
       return
     }
     const errCode = result.error?.code || ''

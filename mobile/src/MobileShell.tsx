@@ -9,6 +9,7 @@ import {
   SettingsPage,
   TasksPage,
 } from '../../client/src/renderer/src/App'
+import { AccountCard } from '../../client/src/renderer/src/pages/AccountCard'
 import { parseDraft, serializeDraft, type CreateDraft } from '../../client/src/shared/draft'
 import type { UpdateStatus, VideoTask } from '../../client/src/shared/types'
 import PeerMonitor from './PeerMonitor'
@@ -290,6 +291,8 @@ export default function MobileShell() {
         </div>
       </header>
 
+      <AccountCard variant="mobile" onOpenSettings={() => pushSub({ name: 'settings' })} onToast={showToast} />
+
       {HOME_SECTIONS.map((section) => (
         <section className="m-section" key={section.id}>
           <div className="m-section-head">
@@ -334,6 +337,8 @@ export default function MobileShell() {
         </div>
         <p className="m-hero-tag">供应商 Key、任务与素材都保存在本机，不依赖电脑。</p>
       </header>
+
+      <AccountCard variant="mobile" onOpenSettings={() => pushSub({ name: 'settings' })} onToast={showToast} />
 
       {ME_MENU.map((group) => (
         <div className="m-menu-group" key={group.title}>

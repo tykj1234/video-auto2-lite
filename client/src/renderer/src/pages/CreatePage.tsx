@@ -1285,7 +1285,6 @@ export function CreatePage({
         <RelayRechargeDialog
           balanceLabel={balanceLoading ? '刷新中…' : balanceText(relayBalance, balanceLoading)}
           onClose={() => setRechargeOpen(false)}
-          onSuccess={() => refreshBalance()}
           onRefresh={refreshBalance}
         />
       )}

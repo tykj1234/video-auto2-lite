@@ -49,7 +49,7 @@ video2/
 | `client/src/renderer/src/pages/` | 创作、任务记录、设置、作品权属、关于与更新 5 个页面，以及它们的辅助模块 |
 | `client/src/renderer/src/App.tsx` | 只做转出：安卓版按原路径从这里引用上面 5 个页面 |
 | `client/src/renderer/src/styles.css` | 基础样式 |
-| `client/src/shared/` 的基础模块 | 类型（`types`）、草稿（`draft`）、分辨率（`modelResolution`、`modelSearch`、`modelDuration`）、素材拖放（`materialDrop`）；`peer` 开头的只属于电脑版 |
+| `client/src/shared/` 的基础模块 | 类型（`types`）、草稿（`draft`）、分辨率（`modelResolution`、`modelSearch`、`modelDuration`）、素材拖放（`materialDrop`）、账号状态（`account`）、兑换码（`redeem`）；`peer` 开头的只属于电脑版 |
 | `client/src/preload/index.ts` | `Video2Api` 接口定义，安卓版按它做类型检查 |
 | `client/src/renderer/src/assets/dragon-icon.png` | 图标 |
 

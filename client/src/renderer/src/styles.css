@@ -42,6 +42,11 @@ button { cursor: pointer; }
   display: flex;
   flex-direction: column;
   gap: 28px;
+  /* 固定在窗口左侧：内容滚动时导航和底部账号卡片一直可见 */
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
 }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 8px; }
 .logo {
@@ -663,4 +668,77 @@ textarea { resize: vertical; line-height: 1.7; }
 }
 .recharge-success strong { color: #79dfa7; font-size: 15px; }
 .recharge-success p { margin: 0; color: #c7d1e4; font-size: 13px; line-height: 1.6; }
+
+/* ---------- 账号卡片（电脑侧边栏 / 安卓首页与「我的」共用） ---------- */
+.account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid #252c3b;
+  background: rgba(19, 23, 33, 0.9);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+}
+.account-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  cursor: pointer;
+}
+.account-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.account-card-head strong { font-size: 14px; color: #e8ecf4; }
+.account-card-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: #163327;
+  color: #79dfa7;
+}
+.account-card-chip-muted { background: #2c2a1e; color: #e2c879; }
+.account-card-sub { font-size: 12px; color: #7f8aa3; line-height: 1.5; }
+.account-card-balance { display: flex; align-items: baseline; gap: 8px; }
+.account-card-balance span { font-size: 12px; color: #8e9ab2; }
+.account-card-balance strong {
+  font-size: 22px; color: #79dfa7; font-weight: 600;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.account-card-balance strong.muted { color: #f0b36b; font-size: 14px; }
+.account-card-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.account-card-actions button {
+  flex: 1 1 0; min-height: 34px; padding: 7px 10px;
+  border-radius: 10px; font-size: 13px; white-space: nowrap;
+}
+.account-card-tip { font-size: 11px; color: #69758d; line-height: 1.5; }
+
+/* ---------- 设置页：账号与 API Key（第一块） ---------- */
+.account-status { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.account-status-main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.account-status-main strong { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; color: #e8ecf4; }
+.account-status-main small { color: #7f8aa3; font-size: 12px; overflow-wrap: anywhere; }
+.account-status-side { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.account-status-side small { font-size: 13px; }
+.account-status-ops { display: flex; gap: 8px; }
+.account-status-ops button { min-height: 32px; padding: 6px 12px; border-radius: 9px; font-size: 12.5px; }
+.key-portal-sep { color: #4b566c; }
+.key-portal-more summary { cursor: pointer; color: #7f8aa3; font-size: 12px; }
+.key-portal-more[open] summary { margin-bottom: 6px; }
+.key-portal-more .key-portal-url + .key-portal-url { margin-top: 6px; }
+
+/* ---------- 设置页：高级设置折叠入口 ---------- */
+.advanced-toggle {
+  display: flex; flex-direction: column; gap: 3px; align-items: flex-start;
+  width: 100%; padding: 13px 16px; border-radius: 12px; text-align: left;
+  border: 1px dashed #2b3548; background: rgba(15, 20, 29, 0.6); color: #c7d1e4;
+}
+.advanced-toggle span { font-size: 14px; font-weight: 600; color: #dbe3f2; }
+.advanced-toggle small { font-size: 12px; color: #7f8aa3; }
+.advanced-toggle:hover { border-color: #415c9d; }
+.advanced-toggle.open small { color: #8fb7ff; }
 

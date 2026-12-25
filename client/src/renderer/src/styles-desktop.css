@@ -50,3 +50,12 @@
 .update-state.is-error { color: #ff9bab; }
 .update-actions { display: flex; gap: 10px; margin-top: 16px; }
 .update-actions button { flex: 1; min-height: 40px; border-radius: 10px; font-size: 13.5px; }
+
+/* ---------- 侧边栏底部账号卡片 ---------- */
+.sidebar-account { margin-top: auto; }
+.sidebar .account-card { padding: 12px; gap: 10px; border-radius: 14px; }
+.sidebar .account-card-head strong { font-size: 12.5px; }
+.sidebar .account-card-sub, .sidebar .account-card-tip { font-size: 11px; }
+.sidebar .account-card-balance strong { font-size: 18px; }
+.sidebar .account-card-actions { flex-direction: column; }
+.sidebar .account-card-actions button { width: 100%; min-height: 30px; padding: 6px 8px; font-size: 12px; }
