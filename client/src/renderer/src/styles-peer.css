@@ -367,3 +367,10 @@
 .peer-page .p-model-info { display: flex; flex-direction: column; gap: 4px; }
 .peer-page .p-model-info strong { font-size: 13px; color: var(--peer-text); }
 .peer-page .p-model-info span { font-size: 12.5px; line-height: 1.6; color: var(--peer-muted); }
+
+/* 同行监控：制作视频时同时带入原视频作参考视频 */
+.p-bring-video { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border-radius: 10px; border: 1px solid #2a3448; background: #111a29; color: #dbe6f5; font-size: 12.5px; line-height: 1.5; cursor: pointer; }
+.p-bring-video input { margin: 2px 0 0; width: 16px; height: 16px; flex: none; accent-color: #3fd0f0; }
+.p-bring-video > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.p-bring-video small { color: #8e9ab2; font-size: 11.5px; line-height: 1.5; }
+.p-bring-video input:disabled { opacity: 0.6; }

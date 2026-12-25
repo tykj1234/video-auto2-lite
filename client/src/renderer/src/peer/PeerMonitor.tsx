@@ -15,11 +15,12 @@ import { PeerSettings } from './views/PeerSettings'
 import { PeerSearch } from './views/PeerSearch'
 import type { PeerAccount, PeerSyncProgress } from '../../../shared/peerTypes'
 import { formatChargedCents } from '../../../shared/peerPure'
+import type { PendingReferenceVideo } from '../../../shared/refVideo'
 
 export interface PeerMonitorProps {
   onOpenProviderSettings: () => void
   onOpenRewrite: () => void
-  onCreateWithText: (text: string) => void
+  onCreateWithText: (text: string, video?: PendingReferenceVideo) => void
   onToast: (message: string) => void
 }
 
@@ -275,9 +276,9 @@ export default function PeerMonitor({
             <PeerDetail
               awemeId={detail.awemeId}
               onBack={closeDetail}
-              onCreateWithText={(text) => {
+              onCreateWithText={(text, video) => {
                 closeDetail()
-                onCreateWithText(text)
+                onCreateWithText(text, video)
               }}
               onToast={onToast}
             />

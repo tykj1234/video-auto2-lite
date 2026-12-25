@@ -25,6 +25,7 @@ from typing import Callable, Optional
 import httpx
 
 from config import settings
+from video_probe import probe_mp4
 
 logger = logging.getLogger("video2.local_asr")
 
@@ -668,25 +669,32 @@ def start_transcribe(url: str, aweme_id: str = "") -> Optional[dict]:
             raise RuntimeError("解析视频地址失败（抖音页面可能已更新或需要验证）")
         _ensure_runtime_path()
         video_path: Optional[Path] = None
+        keep_video = False
         try:
             _set_progress("downloading", percent=0, received=0, total=0)
             video_path, video_bytes = _download_video(candidates)
+            video_duration, video_width, video_height = probe_mp4(video_path)
             _set_progress("extracting", percent=0)
             extract_start = time.time()
             samples = _decode_audio(video_path)
             extract_ms = (time.time() - extract_start) * 1000
-            _safe_unlink(video_path)
-            video_path = None
             _set_progress("transcribing", percent=0, chunk=0, chunks=0)
             text, segments, model_load_ms, asr_ms = _recognize(samples)
             if not text:
                 raise RuntimeError("没有识别到口播内容（可能是纯音乐或无人声）")
+            # 转写成功后保留视频，供「同时带入原视频作参考视频」复用；下次下载/删除语音包时清理。
+            keep_video = True
             return {
                 "text": text,
                 "duration_ms": int(len(samples) * 1000 / TARGET_SAMPLE_RATE),
                 "segments": segments,
                 "elapsed_ms": int((time.time() - total_start) * 1000),
                 "video_bytes": video_bytes,
+                "video_path": str(video_path),
+                "video_name": video_path.name,
+                "video_duration_sec": video_duration,
+                "video_width": video_width,
+                "video_height": video_height,
                 "audio_ms": int(len(samples) * 1000 / TARGET_SAMPLE_RATE),
                 "extract_ms": int(extract_ms),
                 "asr_ms": int(asr_ms),
@@ -694,8 +702,39 @@ def start_transcribe(url: str, aweme_id: str = "") -> Optional[dict]:
                 "author": author,
             }
         finally:
-            if video_path is not None:
+            if video_path is not None and not keep_video:
                 _safe_unlink(video_path)
-            _cleanup_cache()
+            if not keep_video:
+                _cleanup_cache()
 
     return _run_job("transcribe", runner)
+
+
+def start_download_video(url: str, aweme_id: str = "") -> Optional[dict]:
+    """只下载抖音原视频到缓存并返回本地路径，不转写、不需要离线语音包。"""
+    if not _platform_supported():
+        raise RuntimeError("当前系统不支持本机下载视频")
+
+    def runner() -> dict:
+        total_start = time.time()
+        _set_progress("resolving", percent=0)
+        candidates, author, _resolved_id, notice = _resolve_video(url, aweme_id)
+        if not candidates:
+            if notice:
+                raise RuntimeError(f"无法访问：{notice}，该作品可能已删除或仅自己可见")
+            raise RuntimeError("解析视频地址失败（抖音页面可能已更新或需要验证）")
+        _set_progress("downloading", percent=0, received=0, total=0)
+        video_path, video_bytes = _download_video(candidates)
+        duration, width, height = probe_mp4(video_path)
+        return {
+            "video_path": str(video_path),
+            "video_name": video_path.name,
+            "video_bytes": video_bytes,
+            "duration_sec": duration,
+            "width": width,
+            "height": height,
+            "author": author,
+            "elapsed_ms": int((time.time() - total_start) * 1000),
+        }
+
+    return _run_job("video", runner)

@@ -44,6 +44,11 @@ export interface LocalResult {
   segments: LocalSegment[]
   elapsed_ms: number
   video_bytes: number
+  video_path?: string
+  video_name?: string
+  video_duration_sec?: number
+  video_width?: number
+  video_height?: number
   audio_ms?: number
   extract_ms: number
   asr_ms: number
@@ -51,11 +56,21 @@ export interface LocalResult {
   author?: LocalAuthor | null
 }
 
+export interface LocalVideoResult {
+  video_path: string
+  video_name: string
+  video_bytes: number
+  duration_sec: number
+  width: number
+  height: number
+}
+
 interface LocalTranscribePlugin {
   status(): Promise<Omit<LocalModelStatus, 'supported'>>
   downloadModel(options?: { baseUrl?: string }): Promise<Omit<LocalModelStatus, 'supported'>>
   deleteModel(): Promise<{ ok: boolean }>
   transcribe(options: { url: string; awemeId?: string }): Promise<LocalResult>
+  downloadVideo(options: { url: string; awemeId?: string }): Promise<LocalVideoResult>
   cancel(): Promise<{ ok: boolean }>
   addListener(eventName: 'progress', listener: (data: LocalProgress) => void): Promise<PluginListenerHandle>
 }
@@ -235,7 +250,31 @@ export interface LocalAsrApi {
   downloadModel(options?: { baseUrl?: string }, onProgress?: (progress: LocalProgress) => void): Promise<LocalModelStatus>
   deleteModel(): Promise<{ ok: boolean }>
   transcribe(url: string, awemeId?: string, onProgress?: (progress: LocalProgress) => void): Promise<LocalResult>
+  downloadVideo(url: string, awemeId?: string, onProgress?: (progress: LocalProgress) => void): Promise<LocalVideoResult>
   cancel(): Promise<{ ok: boolean }>
+}
+
+async function downloadVideoLocalWork(
+  url: string,
+  awemeId?: string,
+  onProgress?: (progress: LocalProgress) => void,
+): Promise<LocalVideoResult> {
+  if (!isNative()) throw new Error('仅安卓 App 支持下载原视频，网页版请手动上传参考视频')
+  let handle: PluginListenerHandle | null = null
+  try {
+    if (onProgress) {
+      handle = await plugin.addListener('progress', (data) => {
+        try {
+          onProgress(data)
+        } catch {
+          // 忽略界面回调异常。
+        }
+      })
+    }
+    return await plugin.downloadVideo({ url, awemeId })
+  } finally {
+    if (handle) await handle.remove().catch(() => undefined)
+  }
 }
 
 export const localAsrApi: LocalAsrApi = {
@@ -243,5 +282,6 @@ export const localAsrApi: LocalAsrApi = {
   downloadModel: downloadLocalModel,
   deleteModel: deleteLocalModel,
   transcribe: transcribeLocalWork,
+  downloadVideo: downloadVideoLocalWork,
   cancel: cancelLocalTranscribe,
 }

@@ -4,6 +4,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
 import android.os.Handler
 import android.os.Looper
 import com.getcapacitor.JSObject
@@ -33,7 +34,7 @@ import kotlin.math.min
 /**
  * 本机离线语音转写（全本机链路，不上传视频/音频）：
  * 抖音分享页解析播放地址 → 本机下载视频到缓存 → MediaExtractor/MediaCodec 抽音频 →
- * sherpa-onnx + SenseVoice int8 本机识别 → 返回文案；视频临时文件用完即删。
+ * sherpa-onnx + SenseVoice int8 本机识别 → 返回文案；转写成功后保留视频供带入参考视频，下次下载时清理。
  */
 @CapacitorPlugin(name = "LocalTranscribe")
 class LocalTranscribePlugin : Plugin() {
@@ -230,6 +231,7 @@ class LocalTranscribePlugin : Plugin() {
             cancelled.set(false)
             val totalStart = System.currentTimeMillis()
             var videoFile: File? = null
+            var keepVideo = false
             try {
                 emitProgress("resolving")
                 val page = resolvePage(url, awemeId)
@@ -242,22 +244,21 @@ class LocalTranscribePlugin : Plugin() {
 
                 emitProgress("downloading") { put("percent", 0) }
                 val downloadStart = System.currentTimeMillis()
-                videoFile = downloadVideo(page.candidates)
+                val downloaded = downloadVideo(page.candidates)
+                videoFile = downloaded
                 val downloadMs = System.currentTimeMillis() - downloadStart
-                val videoBytes = videoFile.length()
+                val videoBytes = downloaded.length()
+                val (videoDuration, videoWidth, videoHeight) = probeVideo(downloaded)
 
                 emitProgress("extracting") { put("percent", 0) }
                 val extractStart = System.currentTimeMillis()
-                val samples = extractAudio(videoFile) { pct ->
+                val samples = extractAudio(downloaded) { pct ->
                     emitProgress("extracting") { put("percent", pct) }
                 }
                 val extractMs = System.currentTimeMillis() - extractStart
                 if (samples.isEmpty()) {
                     throw IOException("该作品没有可识别的音轨（可能是图文或纯音乐），请手动粘贴口播文案")
                 }
-                // 抽完音频立刻删视频，释放空间。
-                videoFile.delete()
-                videoFile = null
 
                 emitProgress("transcribing") { put("percent", 0); put("chunk", 0); put("chunks", 0) }
                 val asrStart = System.currentTimeMillis()
@@ -285,20 +286,85 @@ class LocalTranscribePlugin : Plugin() {
                 ret.put("segments", segArr)
                 ret.put("elapsed_ms", System.currentTimeMillis() - totalStart)
                 ret.put("video_bytes", videoBytes)
+                ret.put("video_path", downloaded.name)
+                ret.put("video_name", downloaded.name)
+                ret.put("video_duration_sec", videoDuration)
+                ret.put("video_width", videoWidth)
+                ret.put("video_height", videoHeight)
                 ret.put("audio_ms", samples.size * 1000L / TARGET_SAMPLE_RATE)
                 ret.put("extract_ms", extractMs)
                 ret.put("asr_ms", asrMs)
                 ret.put("model_load_ms", modelLoadMs)
                 ret.put("download_ms", downloadMs)
                 ret.put("author", page.author ?: JSONObject.NULL)
+                // 成功后保留原视频，供「带入参考视频」直接复用；下一次下载/转写前会清理旧的。
+                keepVideo = true
                 emitProgress("done") { put("percent", 100) }
                 call.resolve(ret)
             } finally {
-                try {
-                    videoFile?.delete()
-                } catch (_: Exception) {
-                    // 忽略临时文件清理失败。
+                if (!keepVideo) {
+                    try {
+                        videoFile?.delete()
+                    } catch (_: Exception) {
+                        // 忽略临时文件清理失败。
+                    }
                 }
+            }
+        }
+    }
+
+    @PluginMethod
+    fun downloadVideo(call: PluginCall) {
+        val url = call.getString("url")?.trim() ?: ""
+        val awemeId = call.getString("awemeId")?.trim() ?: ""
+        if (url.isEmpty() && awemeId.isEmpty()) {
+            call.reject("缺少作品链接")
+            return
+        }
+        runExclusive(call, "正在下载原视频…") {
+            cancelled.set(false)
+            val totalStart = System.currentTimeMillis()
+            emitProgress("resolving")
+            val page = resolvePage(url, awemeId)
+            if (page.candidates.isEmpty()) {
+                if (page.notice.isNotEmpty()) {
+                    throw IOException("该作品无法访问：${page.notice}，请换一条作品")
+                }
+                throw IOException("解析视频地址失败（抖音页面可能已更新或需要验证），请稍后重试")
+            }
+            emitProgress("downloading") { put("percent", 0) }
+            val video = downloadVideo(page.candidates)
+            val (duration, width, height) = probeVideo(video)
+            emitProgress("done") { put("percent", 100) }
+            val ret = JSObject()
+            ret.put("video_path", video.name)
+            ret.put("video_name", video.name)
+            ret.put("video_bytes", video.length())
+            ret.put("duration_sec", duration)
+            ret.put("width", width)
+            ret.put("height", height)
+            ret.put("elapsed_ms", System.currentTimeMillis() - totalStart)
+            ret.put("author", page.author ?: JSONObject.NULL)
+            call.resolve(ret)
+        }
+    }
+
+    /** 读取视频时长（秒）与宽高；失败返回 (0, 0, 0)，由界面决定是否继续。 */
+    private fun probeVideo(file: File): Triple<Double, Int, Int> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val width = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
+            val height = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
+            Triple(durationMs / 1000.0, width, height)
+        } catch (_: Exception) {
+            Triple(0.0, 0, 0)
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Exception) {
+                // 忽略释放失败。
             }
         }
     }

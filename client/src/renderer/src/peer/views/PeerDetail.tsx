@@ -7,6 +7,7 @@ import { PeerHeader } from '../components/PeerHeader'
 import { TranscriptWorkbench } from '../components/TranscriptWorkbench'
 import type { PeerRewrite, PeerTranscript, PeerWork } from '../../../../shared/peerTypes'
 import { formatCount, formatDuration, formatPublishTime } from '../../../../shared/peerPure'
+import type { PendingReferenceVideo } from '../../../../shared/refVideo'
 
 export function PeerDetail({
   awemeId,
@@ -16,7 +17,7 @@ export function PeerDetail({
 }: {
   awemeId: string
   onBack: () => void
-  onCreateWithText: (text: string) => void
+  onCreateWithText: (text: string, video?: PendingReferenceVideo) => void
   onToast: (message: string) => void
 }) {
   const [video, setVideo] = useState<PeerWork | null>(null)

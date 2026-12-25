@@ -30,9 +30,11 @@ interface MobileModelPickerProps {
   value: string
   resolution: string
   billingFilter: BillingFilter
+  refVideoOnly: boolean
   query: string
   refreshing: boolean
   onBillingFilter: (value: BillingFilter) => void
+  onRefVideoOnly: (value: boolean) => void
   onQuery: (value: string) => void
   onSelect: (modelId: string) => void
   onRefresh: () => void
@@ -52,9 +54,11 @@ export function MobileModelPicker({
   value,
   resolution,
   billingFilter,
+  refVideoOnly,
   query,
   refreshing,
   onBillingFilter,
+  onRefVideoOnly,
   onQuery,
   onSelect,
   onRefresh,
@@ -62,7 +66,9 @@ export function MobileModelPicker({
   const [open, setOpen] = useState(false)
   const current = models.find((item) => item.value === value) || null
   const visible = models.filter(
-    (item) => (billingFilter === 'all' || item.pricing?.mode === billingFilter) && matchModelQuery(item, query),
+    (item) => (billingFilter === 'all' || item.pricing?.mode === billingFilter)
+      && (!refVideoOnly || Number(item.ref_video_cap || 0) > 0)
+      && matchModelQuery(item, query),
   )
 
   function close() {
@@ -118,6 +124,13 @@ export function MobileModelPicker({
                   {text}
                 </button>
               ))}
+              <button
+                type="button"
+                className={refVideoOnly ? 'active' : ''}
+                onClick={() => onRefVideoOnly(!refVideoOnly)}
+              >
+                支持参考视频
+              </button>
             </div>
             <div className="model-presets model-sheet-presets">
               {MODEL_PRESETS.map((preset) => (

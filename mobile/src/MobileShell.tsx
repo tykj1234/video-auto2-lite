@@ -12,6 +12,7 @@ import {
 import { AccountCard } from '../../client/src/renderer/src/pages/AccountCard'
 import { parseDraft, serializeDraft, type CreateDraft } from '../../client/src/shared/draft'
 import type { UpdateStatus, VideoTask } from '../../client/src/shared/types'
+import type { PendingReferenceVideo } from '../../client/src/shared/refVideo'
 import PeerMonitor from './PeerMonitor'
 import { Icon } from './icons'
 import { HOME_SECTIONS, ME_MENU, type HomeAction } from './homeSections'
@@ -58,6 +59,7 @@ export default function MobileShell() {
   // 复用桌面端创作页/任务页所需的状态（与 App.tsx 同契约）。
   const [downloaded, setDownloaded] = useState<Record<string, string>>({})
   const [reuseTarget, setReuseTarget] = useState<{ task: VideoTask; number: number } | null>(null)
+  const [pendingRefVideo, setPendingRefVideo] = useState<PendingReferenceVideo | null>(null)
   const [modelsVersion, setModelsVersion] = useState(0)
   const [createKey, setCreateKey] = useState(0)
 
@@ -233,7 +235,7 @@ export default function MobileShell() {
   }
 
   // 同行监控「制作视频」：把文案写进创作草稿并重挂创作页，切到创作 Tab。
-  const startCreateWithText = (text: string) => {
+  const startCreateWithText = (text: string, video?: PendingReferenceVideo) => {
     const content = String(text || '').trim()
     if (!content) {
       showToast('文案为空，无法带入创作页')
@@ -247,10 +249,11 @@ export default function MobileShell() {
     } catch {
       // 本地存储写入失败时仍切换页面，用户可手动粘贴。
     }
+    setPendingRefVideo(video || null)
     setCreateKey((value) => value + 1)
     setStack([])
     setTab('create')
-    showToast('文案已带入创作页，选好模型和素材后点生成')
+    showToast(video ? '文案和原视频已带入创作页，正在准备参考视频' : '文案已带入创作页，选好模型和素材后点生成')
   }
 
   function handleAction(action: HomeAction) {
@@ -411,6 +414,8 @@ export default function MobileShell() {
             onReuseConsumed={() => setReuseTarget(null)}
             onReuse={startReuse}
             modelsVersion={modelsVersion}
+            pendingRefVideo={pendingRefVideo}
+            onPendingRefVideoConsumed={() => setPendingRefVideo(null)}
           />
         </div>
         {/* 作品（任务）页常驻挂载，切页不丢筛选和列表状态 */}

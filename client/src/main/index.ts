@@ -62,6 +62,9 @@ function registerIpc() {
   ipcMain.handle('localAsr:transcribe', (_event, url: string, awemeId: string) =>
     api.localAsrTranscribe(String(url || ''), String(awemeId || '')),
   )
+  ipcMain.handle('localAsr:downloadVideo', (_event, url: string, awemeId: string) =>
+    api.localAsrDownloadVideo(String(url || ''), String(awemeId || '')),
+  )
   ipcMain.handle('localAsr:cancel', () => api.localAsrCancel())
   ipcMain.handle('localAsr:openDir', async (_event, dir: string) => {
     const target = String(dir || '').trim()

@@ -57,6 +57,15 @@ def local_asr_transcribe(body: LocalTranscribeRequest):
     return {"ok": True, "job": job}
 
 
+@router.post("/local-asr/video", dependencies=[Depends(require_access_token)])
+def local_asr_video(body: LocalTranscribeRequest):
+    try:
+        job = asr.start_download_video(body.url, body.aweme_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return {"ok": True, "job": job}
+
+
 @router.post("/local-asr/cancel", dependencies=[Depends(require_access_token)])
 def local_asr_cancel():
     return asr.cancel_job()

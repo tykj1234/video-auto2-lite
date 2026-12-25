@@ -7,6 +7,7 @@ import { planMaterialDrop, type MaterialKind } from '../../../shared/materialDro
 import { parseDraft, serializeDraft, type CreateDraft, type DraftMedia } from '../../../shared/draft'
 import { aliasResolution } from '../../../shared/modelResolution'
 import { accountStateOf } from '../../../shared/account'
+import { pickRefVideoModel, refVideoIssue, type PendingReferenceVideo } from '../../../shared/refVideo'
 import { isMobileClient, errorText } from './common'
 import { STATUS_TEXT, taskNumberMap, DOWNLOAD_HINT, MessageText, TaskErrorBlock } from './taskUi'
 import { modelTagsText, modelLatencyShort, modelStatsText, modelStatsShort, modelPriceLabel, priceDetail, resolutionPricesText, resolutionUnitPrice, modelCapabilitiesText } from './modelLabels'
@@ -15,6 +16,7 @@ import { RelayRechargeDialog } from './RelayRechargeDialog'
 import { renumberMentions, mentionsMaterial } from './promptHtml'
 import { PromptEditor } from './PromptEditor'
 import { MobileModelPicker, MODEL_PRESETS, type BillingFilter } from './ModelPicker'
+import { MobileOptionPicker } from './OptionPicker'
 
 // 创作页草稿常驻：存在本地，重新挂载、切页或重启都不会丢。
 const CREATE_DRAFT_KEY = 'video2:create-draft:v1'
@@ -49,6 +51,8 @@ export function CreatePage({
   onReuse,
   modelsVersion = 0,
   onOpenSettings,
+  pendingRefVideo,
+  onPendingRefVideoConsumed,
 }: {
   onOpenTasks?: () => void
   /** 安卓端：创作页顶部返回按钮（回到首页）。 */
@@ -61,6 +65,9 @@ export function CreatePage({
   onReuseConsumed: () => void
   onReuse: (task: VideoTask, number: number) => void
   modelsVersion?: number
+  /** 同行监控「制作视频」勾选带入的原视频：自动切模型并上传为参考视频。 */
+  pendingRefVideo?: PendingReferenceVideo | null
+  onPendingRefVideoConsumed?: () => void
 }) {
   const restoredDraft = useRef(parseDraft(window.localStorage.getItem(CREATE_DRAFT_KEY))).current
   const [generators, setGenerators] = useState<GeneratorInfo[]>([])
@@ -101,6 +108,7 @@ export function CreatePage({
   // 提交成功后锁定 5 秒，按钮显示倒计时，防止连点重复提交。
   const [submitCooldown, setSubmitCooldown] = useState(0)
   const submitLockRef = useRef(false)
+  const [pendingVideoUploading, setPendingVideoUploading] = useState(false)
 
   useEffect(() => {
     if (submitCooldown <= 0) return
@@ -140,12 +148,15 @@ export function CreatePage({
   const generator = generators.find((item) => item.kind === generatorKind) || generators[0]
   const modelInfo = generator?.models.find((item) => item.value === model)
   const [billingFilter, setBillingFilter] = useState<BillingFilter>('all')
+  const [refVideoOnly, setRefVideoOnly] = useState(false)
   const [modelQuery, setModelQuery] = useState('')
-  const filteredModels = (billing: BillingFilter, query: string) =>
+  const filteredModels = (billing: BillingFilter, query: string, refOnly = refVideoOnly) =>
     (generator?.models || []).filter((item) =>
-      (billing === 'all' || item.pricing?.mode === billing) && matchModelQuery(item, query),
+      (billing === 'all' || item.pricing?.mode === billing)
+      && (!refOnly || Number(item.ref_video_cap || 0) > 0)
+      && matchModelQuery(item, query),
     )
-  const billingModels = filteredModels(billingFilter, modelQuery)
+  const billingModels = filteredModels(billingFilter, modelQuery, refVideoOnly)
 
   // 筛选/搜索后如果当前模型不在结果里，自动切到第一个可用模型并同步时长、清晰度。
   function ensureModelInList(list: ModelInfo[]) {
@@ -162,12 +173,19 @@ export function CreatePage({
 
   function applyBillingFilter(next: BillingFilter) {
     setBillingFilter(next)
-    ensureModelInList(filteredModels(next, modelQuery))
+    ensureModelInList(filteredModels(next, modelQuery, refVideoOnly))
   }
 
   function applyModelQuery(next: string) {
     setModelQuery(next)
-    ensureModelInList(filteredModels(billingFilter, next))
+    ensureModelInList(filteredModels(billingFilter, next, refVideoOnly))
+  }
+
+  function applyRefVideoOnly(next: boolean) {
+    setRefVideoOnly(next)
+    const list = filteredModels(billingFilter, modelQuery, next)
+    ensureModelInList(list)
+    if (next && list.length === 0) setMessage('当前筛选条件下没有支持参考视频的模型，可清空搜索或切回「全部」')
   }
 
   /** 选中某个模型：同步把清晰度、时长修正到该模型支持的档位（下拉和手机弹层共用）。 */
@@ -189,6 +207,80 @@ export function CreatePage({
   }
   const videoCap = modelInfo?.ref_video_cap || 0
   const audioCap = modelInfo?.ref_audio_cap || 0
+
+  // 草稿里已有参考视频、但当前模型不支持时，模型列表加载后自动切到第一个支持参考视频的模型。
+  const refVideoAutoSwitched = useRef(false)
+  useEffect(() => {
+    if (refVideoAutoSwitched.current) return
+    const models = generator?.models || []
+    if (!models.length) return
+    refVideoAutoSwitched.current = true
+    if (videos.length === 0 || Number(modelInfo?.ref_video_cap || 0) > 0) return
+    const eligible = models.find((item) => Number(item.ref_video_cap || 0) > 0)
+    if (!eligible) return
+    selectModel(eligible.value)
+    setMessage(`当前模型不支持参考视频，已自动切换到支持参考视频的模型：${eligible.label}`)
+  }, [generator, modelInfo, videos.length])
+
+  // 同行监控带入的原视频：先校验大小/分辨率/时长，自动选支持参考视频的模型，再上传为参考视频。
+  const pendingVideoHandled = useRef('')
+  useEffect(() => {
+    if (!pendingRefVideo || !generator?.models?.length) return
+    const key = `${pendingRefVideo.path}|${pendingRefVideo.filename}|${pendingRefVideo.size || 0}`
+    if (pendingVideoHandled.current === key) return
+    pendingVideoHandled.current = key
+    const finish = () => onPendingRefVideoConsumed?.()
+    const issue = refVideoIssue(pendingRefVideo)
+    if (issue) {
+      setMessage(issue)
+      finish()
+      return
+    }
+    const picked = pickRefVideoModel(generator.models, model, pendingRefVideo.durationSec || 0)
+    if (!picked) {
+      setMessage(
+        (pendingRefVideo.durationSec || 0) > 15
+          ? '当前供应商没有支持 30 秒参考视频的模型，原视频未带入；文案已带入'
+          : '当前供应商没有支持参考视频的模型，原视频未带入；文案已带入',
+      )
+      finish()
+      return
+    }
+    if (picked.value !== model) {
+      selectModel(picked.value)
+      setBillingFilter('all')
+      setModelQuery('')
+      setRefVideoOnly(false)
+    }
+    const cap = Number(picked.ref_video_cap || 0)
+    if (cap <= 0) {
+      setMessage('当前模型不支持参考视频，原视频未带入；文案已带入')
+      finish()
+      return
+    }
+    if (videos.length >= cap) {
+      setMessage(`参考视频最多 ${cap} 个，已选满，原视频未带入；可移除已有视频后重试`)
+      finish()
+      return
+    }
+    setPendingVideoUploading(true)
+    setMessage(`已自动切换到支持参考视频的模型：${picked.label}，正在上传原视频…`)
+    void (async () => {
+      try {
+        const rawPath = window.video2Peer?.prepareReferenceVideo
+          ? await window.video2Peer.prepareReferenceVideo(pendingRefVideo.path, pendingRefVideo.filename)
+          : pendingRefVideo.path
+        const uploaded = await window.video2.api.uploadReferenceVideo(rawPath)
+        setVideos((current) => (current.length >= cap ? current : [...current, uploaded]))
+        setMessage(`已带入原视频作参考视频：${pendingRefVideo.filename}（当前模型：${picked.label}）`)
+      } catch (error) {
+        setMessage(`原视频带入失败：${errorText(error)}`)
+      } finally {
+        setPendingVideoUploading(false)
+        finish()
+      }
+    })()
+  }, [pendingRefVideo, generator, model, videos.length])
   // 提示词上限优先用供应商 prompt_max_chars，缺失时按网关默认 30000。
   const promptLimit = Number(modelInfo?.prompt_max_chars || 0) || 30000
   const isSeedance25 = /seedance[-_.]?2[-_.]5/i.test(model)
@@ -781,21 +873,38 @@ export function CreatePage({
 
       <div className="create-layout">
         <div className="card form-card">
-          <label className="field">
+          <div className="field">
             <span>供应商</span>
-            <select
-              value={activeProviderId}
-              onChange={(event) => void switchProvider(event.target.value)}
-              disabled={busy || providers.length === 0}
-            >
-              {providers.length === 0 && <option value="">未配置供应商</option>}
-              {providers.map((provider) => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.provider_name}{provider.active ? '（当前）' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+            {isMobileClient() ? (
+              <MobileOptionPicker
+                title="选择供应商"
+                value={activeProviderId}
+                options={
+                  providers.length
+                    ? providers.map((provider) => ({
+                        value: provider.id,
+                        label: `${provider.provider_name}${provider.active ? '（当前）' : ''}`,
+                      }))
+                    : [{ value: '', label: '未配置供应商' }]
+                }
+                onChange={(value) => void switchProvider(value)}
+                disabled={busy || providers.length === 0}
+              />
+            ) : (
+              <select
+                value={activeProviderId}
+                onChange={(event) => void switchProvider(event.target.value)}
+                disabled={busy || providers.length === 0}
+              >
+                {providers.length === 0 && <option value="">未配置供应商</option>}
+                {providers.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.provider_name}{provider.active ? '（当前）' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
           <div className="path-hint">
             {providers.length > 1
               ? '切换供应商会同时切换供应商地址、Key 和模型列表。'
@@ -823,9 +932,11 @@ export function CreatePage({
                   value={model}
                   resolution={resolution}
                   billingFilter={billingFilter}
+                  refVideoOnly={refVideoOnly}
                   query={modelQuery}
                   refreshing={modelRefreshing}
                   onBillingFilter={applyBillingFilter}
+                  onRefVideoOnly={applyRefVideoOnly}
                   onQuery={applyModelQuery}
                   onSelect={selectModel}
                   onRefresh={() => void refreshModelInfo()}
@@ -867,6 +978,14 @@ export function CreatePage({
                         {text}
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      className={refVideoOnly ? 'active' : ''}
+                      onClick={() => applyRefVideoOnly(!refVideoOnly)}
+                      title="只显示支持参考视频的模型"
+                    >
+                      支持参考视频
+                    </button>
                   </div>
                 </div>
                 <input
@@ -960,24 +1079,48 @@ export function CreatePage({
                 </div>
               </div>
             </label>
-            <label className="field">
+            <div className="field">
               <span>画面比例</span>
-              <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value)}>
-                {(generator?.aspect_ratios || ['9:16', '16:9', '1:1']).map((value) => (
-                  <option key={value} value={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
+              {isMobileClient() ? (
+                <MobileOptionPicker
+                  title="选择画面比例"
+                  value={aspectRatio}
+                  options={(generator?.aspect_ratios || ['9:16', '16:9', '1:1']).map((value) => ({
+                    value,
+                    label: value,
+                  }))}
+                  onChange={setAspectRatio}
+                />
+              ) : (
+                <select value={aspectRatio} onChange={(event) => setAspectRatio(event.target.value)}>
+                  {(generator?.aspect_ratios || ['9:16', '16:9', '1:1']).map((value) => (
+                    <option key={value} value={value}>{value}</option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className="field">
               <span>清晰度</span>
-              <select value={resolution} onChange={(event) => setResolution(event.target.value)}>
-                {resolutionOptions.map((value) => (
-                  <option key={value} value={value}>
-                    {value}{resolutionUnitPrice(modelInfo?.pricing, value) ? `（${resolutionUnitPrice(modelInfo?.pricing, value)}）` : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+              {isMobileClient() ? (
+                <MobileOptionPicker
+                  title="选择清晰度"
+                  value={resolution}
+                  options={resolutionOptions.map((value) => {
+                    const price = resolutionUnitPrice(modelInfo?.pricing, value)
+                    return { value, label: `${value}${price ? `（${price}）` : ''}` }
+                  })}
+                  onChange={setResolution}
+                />
+              ) : (
+                <select value={resolution} onChange={(event) => setResolution(event.target.value)}>
+                  {resolutionOptions.map((value) => (
+                    <option key={value} value={value}>
+                      {value}{resolutionUnitPrice(modelInfo?.pricing, value) ? `（${resolutionUnitPrice(modelInfo?.pricing, value)}）` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
           </div>
 
           <div className="reference-head">
@@ -1083,6 +1226,14 @@ export function CreatePage({
               </div>
             </div>
           </div>
+          {videos.length > 0 && !videoCap && (
+            <div className="notice">
+              当前模型不支持参考视频，已选的 {videos.length} 个视频提交时不会带上。
+              <button type="button" className="link-button" onClick={() => applyRefVideoOnly(true)}>
+                换用支持参考视频的模型
+              </button>
+            </div>
+          )}
 
           <div className="field">
             <div className="field-head">
@@ -1126,7 +1277,7 @@ export function CreatePage({
           <button
             className={`primary submit${busy ? ' is-busy' : ''}${submitCooldown > 0 ? ' is-cooldown' : ''}`}
             onClick={submit}
-            disabled={busy || !model || submitCooldown > 0}
+            disabled={busy || !model || submitCooldown > 0 || pendingVideoUploading}
           >
             {busy
               ? '正在提交，请稍候…'

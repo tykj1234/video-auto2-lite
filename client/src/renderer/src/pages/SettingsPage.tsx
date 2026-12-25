@@ -7,6 +7,7 @@ import { modelTagsText, modelStatsText } from './modelLabels'
 import { notifyAccountChanged } from './accountStore'
 import { useRelayBalance, balanceText, notifyBalanceChanged } from './relayBalance'
 import { RelayRechargeDialog } from './RelayRechargeDialog'
+import { MobileOptionPicker } from './OptionPicker'
 import { DEFAULT_RELAY_BASE_URL, RELAY_KEYS_URL, RELAY_REGISTER_URL } from './siteLinks'
 
 // 官方默认供应商，添加供应商时地址默认就填好，不用客户自己想。
@@ -776,13 +777,25 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                 <span>供应商名称</span>
                 <input value={providerName} onChange={(event) => setProviderName(event.target.value)} placeholder="卧龙AI" />
               </label>
-              <label className="field">
+              <div className="field">
                 <span>供应商类型</span>
-                <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'newapi' | 'generic')}>
-                  <option value="newapi">卧龙AI默认</option>
-                  <option value="generic">通用兼容（仅模型列表和视频提交）</option>
-                </select>
-              </label>
+                {isMobileApp ? (
+                  <MobileOptionPicker
+                    title="选择供应商类型"
+                    value={providerType}
+                    options={[
+                      { value: 'newapi', label: '卧龙AI默认' },
+                      { value: 'generic', label: '通用兼容（仅模型列表和视频提交）' },
+                    ]}
+                    onChange={(value) => setProviderType(value as 'newapi' | 'generic')}
+                  />
+                ) : (
+                  <select value={providerType} onChange={(event) => setProviderType(event.target.value as 'newapi' | 'generic')}>
+                    <option value="newapi">卧龙AI默认</option>
+                    <option value="generic">通用兼容（仅模型列表和视频提交）</option>
+                  </select>
+                )}
+              </div>
               <label className="field">
                 <span>供应商地址</span>
                 <input value={relayBaseUrl} onChange={(event) => setRelayBaseUrl(event.target.value)} placeholder="https://relay.example.com 或 https://relay.example.com/v1" />
@@ -887,18 +900,31 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                 <strong>并发任务数</strong>
                 <span>同时执行的视频任务，超出的自动排队</span>
               </div>
-              <label className="field">
+              <div className="field">
                 <span>同时执行</span>
-                <select
-                  value={workerConcurrency}
-                  onChange={(event) => void changeWorkerConcurrency(Number(event.target.value))}
-                  disabled={busy}
-                >
-                  {Array.from({ length: workerMax }, (_, index) => index + 1).map((value) => (
-                    <option key={value} value={value}>{value} 个任务</option>
-                  ))}
-                </select>
-              </label>
+                {isMobileApp ? (
+                  <MobileOptionPicker
+                    title="选择并发任务数"
+                    value={String(workerConcurrency)}
+                    options={Array.from({ length: workerMax }, (_, index) => index + 1).map((value) => ({
+                      value: String(value),
+                      label: `${value} 个任务`,
+                    }))}
+                    onChange={(value) => void changeWorkerConcurrency(Number(value))}
+                    disabled={busy}
+                  />
+                ) : (
+                  <select
+                    value={workerConcurrency}
+                    onChange={(event) => void changeWorkerConcurrency(Number(event.target.value))}
+                    disabled={busy}
+                  >
+                    {Array.from({ length: workerMax }, (_, index) => index + 1).map((value) => (
+                      <option key={value} value={value}>{value} 个任务</option>
+                    ))}
+                  </select>
+                )}
+              </div>
               <div className="path-hint">
                 提交后由空闲并发位立即发给上游，不再按顺序一个个等。调小后正在执行的任务会跑完，新任务等出空位再发。
               </div>

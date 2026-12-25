@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../icons'
 import { localAsrApi } from '../localAsr'
+import { refVideoIssue, type PendingReferenceVideo } from '../../../../shared/refVideo'
 import { peer } from '../peerApi'
 import { estimatePeerChatCost } from '../core/peerRelay'
 import { usePeerEnvVersion } from '../usePeerEnv'
@@ -34,7 +35,7 @@ interface TranscriptWorkbenchProps {
   initialText: string
   /** 显示在「AI 改写」卡片里的错误；不传就只上报、不显示。 */
   error?: string
-  onCreateWithText: (text: string) => void
+  onCreateWithText: (text: string, video?: PendingReferenceVideo) => void
   onToast: (message: string) => void
   /** 校对/改写开始时传空串清掉旧错误，出错时传错误文案；显示在哪里由外层决定。 */
   onError: (message: string) => void
@@ -69,6 +70,10 @@ export function TranscriptWorkbench({
   const [transcribing, setTranscribing] = useState(false)
   const [transcribeProgress, setTranscribeProgress] = useState<LocalProgress | null>(null)
   const [localError, setLocalError] = useState('')
+  const [localVideo, setLocalVideo] = useState<PendingReferenceVideo | null>(null)
+  const [bringVideo, setBringVideo] = useState(false)
+  const [preparingVideo, setPreparingVideo] = useState(false)
+  const [videoProgress, setVideoProgress] = useState<LocalProgress | null>(null)
   // 费用预估同步读运行环境缓存，切换供应商或目录刷新后要重新渲染。
   usePeerEnvVersion()
 
@@ -119,6 +124,16 @@ export function TranscriptWorkbench({
       const result = await localAsrApi.transcribe(work.video_url, awemeId, (next) => setTranscribeProgress(next))
       const textValue = String(result.text || '').trim()
       setText(textValue)
+      if (result.video_path) {
+        setLocalVideo({
+          path: String(result.video_path),
+          filename: String(result.video_name || `${awemeId || 'video'}.mp4`),
+          durationSec: Number(result.video_duration_sec || 0),
+          size: Number(result.video_bytes || 0),
+          width: Number(result.video_width || 0),
+          height: Number(result.video_height || 0),
+        })
+      }
       // 识别完自动落库，避免用户忘记保存。
       let saved = true
       try {
@@ -247,7 +262,56 @@ export function TranscriptWorkbench({
     }
   }
 
+  /** 取原视频：转写时已保留就直接用，否则临时下载；不满足参考视频限制时提示并返回 null。 */
+  async function prepareVideoForCreate(): Promise<PendingReferenceVideo | null> {
+    if (localVideo) {
+      const issue = refVideoIssue(localVideo)
+      if (issue) {
+        setLocalError(issue)
+        onToast(issue)
+        return null
+      }
+      return localVideo
+    }
+    if (!model?.supported) {
+      onToast('当前环境暂不支持自动下载原视频，请在创作页手动上传参考视频')
+      return null
+    }
+    setPreparingVideo(true)
+    setLocalError('')
+    setVideoProgress(null)
+    try {
+      const result = await localAsrApi.downloadVideo(work.video_url, awemeId, (next) => setVideoProgress(next))
+      const video: PendingReferenceVideo = {
+        path: String(result.video_path || ''),
+        filename: String(result.video_name || `${awemeId || 'video'}.mp4`),
+        durationSec: Number(result.duration_sec || 0),
+        size: Number(result.video_bytes || 0),
+        width: Number(result.width || 0),
+        height: Number(result.height || 0),
+      }
+      if (!video.path) throw new Error('原视频下载失败')
+      const issue = refVideoIssue(video)
+      if (issue) {
+        setLocalError(issue)
+        onToast(issue)
+        return null
+      }
+      setLocalVideo(video)
+      return video
+    } catch (err) {
+      const hint = localErrorHint(errorText(err))
+      setLocalError(hint)
+      onToast(`下载原视频失败：${hint}`)
+      return null
+    } finally {
+      setPreparingVideo(false)
+      setVideoProgress(null)
+    }
+  }
+
   async function makeVideo(content: string, saveFirst: boolean) {
+    if (preparingVideo) return
     const value = content.trim()
     if (!value) {
       onToast('文案为空，无法带入创作页')
@@ -260,7 +324,13 @@ export function TranscriptWorkbench({
         // 保存失败不阻断带入创作页。
       }
     }
-    onCreateWithText(value)
+    let video: PendingReferenceVideo | undefined
+    if (bringVideo && !work.is_image) {
+      const prepared = await prepareVideoForCreate()
+      if (!prepared) return
+      video = prepared
+    }
+    onCreateWithText(value, video)
   }
 
   const hasText = Boolean(text.trim())
@@ -350,6 +420,19 @@ export function TranscriptWorkbench({
           </div>
         )}
 
+        {preparingVideo && (
+          <div className="p-progress">
+            <div className="p-progress-head">
+              <span>{videoProgress ? localProgressText(videoProgress) : '正在准备原视频…'}</span>
+              <span>{Math.round(videoProgress?.percent || 0)}%</span>
+            </div>
+            <div className="p-progress-bar">
+              <span style={{ width: `${Math.max(0, Math.min(100, Math.round(videoProgress?.percent || 0)))}%` }} />
+            </div>
+            <p className="p-hint">原视频只在本机下载，带入创作页后作为参考视频上传。</p>
+          </div>
+        )}
+
         {localError && <div className="p-error">{localError}</div>}
 
         {model?.supported && model.installed && !work.is_image && (
@@ -384,12 +467,27 @@ export function TranscriptWorkbench({
           <p className="p-cost muted">提取或填写文案后显示费用预估</p>
         )}
 
+        {!work.is_image && model?.supported && (
+          <label className="p-bring-video">
+            <input
+              type="checkbox"
+              checked={bringVideo}
+              onChange={(event) => setBringVideo(event.target.checked)}
+              disabled={transcribing || preparingVideo}
+            />
+            <span>
+              同时带入原视频作参考视频
+              <small>需使用支持参考视频的模型；原视频可能按输入时长计费，超过 15/30 秒、50MB 或低于 480P 暂不能带入。</small>
+            </span>
+          </label>
+        )}
+
         <div className="p-btn-grid">
           <button className="secondary" onClick={fillDesc} disabled={!work.desc_text}>
             {text.trim() && !text.includes((work.desc_text || '').trim()) ? '追加作品描述' : '带入作品描述'}
           </button>
           <button className="secondary" onClick={() => void doCopy(text, '文案')}>复制文案</button>
-          <button className="secondary" onClick={() => void makeVideo(text, true)}>制作视频</button>
+          <button className="secondary" onClick={() => void makeVideo(text, true)} disabled={preparingVideo}>制作视频</button>
           <button className="primary" onClick={() => void saveText()} disabled={saving}>
             {saving ? '保存中…' : '保存文案'}
           </button>
@@ -434,7 +532,7 @@ export function TranscriptWorkbench({
               <button className="p-op" onClick={() => void doCopy(rewrite.content, '改写稿')}>
                 <Icon name="copy" size={14} />复制
               </button>
-              <button className="p-op accent" onClick={() => void makeVideo(rewrite.content, false)}>
+              <button className="p-op accent" onClick={() => void makeVideo(rewrite.content, false)} disabled={preparingVideo}>
                 <Icon name="video" size={14} />制作视频
               </button>
             </div>

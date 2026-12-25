@@ -8,12 +8,13 @@ import { PeerHeader } from '../components/PeerHeader'
 import { TranscriptWorkbench } from '../components/TranscriptWorkbench'
 import type { PeerRewrite, PeerTranscript, PeerWork } from '../../../../shared/peerTypes'
 import { formatDuration } from '../../../../shared/peerPure'
+import type { PendingReferenceVideo } from '../../../../shared/refVideo'
 
 export function PeerRewritePage({
   onCreateWithText,
   onToast,
 }: {
-  onCreateWithText: (text: string) => void
+  onCreateWithText: (text: string, video?: PendingReferenceVideo) => void
   onToast: (message: string) => void
 }) {
   const [input, setInput] = useState('')

@@ -5,6 +5,7 @@ import type {
   LocalModelStatus,
   LocalProgress,
   LocalResult,
+  LocalVideoResult,
 } from '../../../shared/peerTranscribe'
 
 function sleep(ms: number): Promise<void> {
@@ -38,6 +39,10 @@ export const localAsrApi: LocalAsrApi = {
   transcribe: async (url, awemeId, onProgress) => {
     await window.video2Peer.localAsrTranscribe(url, awemeId || '')
     return waitForJob<LocalResult>(onProgress)
+  },
+  downloadVideo: async (url, awemeId, onProgress) => {
+    await window.video2Peer.localAsrDownloadVideo(url, awemeId || '')
+    return waitForJob<LocalVideoResult>(onProgress)
   },
   cancel: async () => {
     const result = (await window.video2Peer.localAsrCancel()) as { ok?: boolean }

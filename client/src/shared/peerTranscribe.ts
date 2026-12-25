@@ -44,11 +44,26 @@ export interface LocalResult {
   segments: LocalSegment[]
   elapsed_ms: number
   video_bytes: number
+  /** 转写成功后保留下来的原视频（供「带入参考视频」复用）；旧版后端可能不返回。 */
+  video_path?: string
+  video_name?: string
+  video_duration_sec?: number
+  video_width?: number
+  video_height?: number
   audio_ms?: number
   extract_ms: number
   asr_ms: number
   model_load_ms: number
   author?: LocalAuthor | null
+}
+
+export interface LocalVideoResult {
+  video_path: string
+  video_name: string
+  video_bytes: number
+  duration_sec: number
+  width: number
+  height: number
 }
 
 export interface LocalAsrJobSnapshot {
@@ -65,6 +80,7 @@ export interface LocalAsrApi {
   downloadModel(options?: { baseUrl?: string }, onProgress?: (progress: LocalProgress) => void): Promise<LocalModelStatus>
   deleteModel(): Promise<{ ok: boolean }>
   transcribe(url: string, awemeId: string | undefined, onProgress?: (progress: LocalProgress) => void): Promise<LocalResult>
+  downloadVideo(url: string, awemeId: string | undefined, onProgress?: (progress: LocalProgress) => void): Promise<LocalVideoResult>
   cancel(): Promise<{ ok: boolean }>
 }
 

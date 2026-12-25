@@ -60,7 +60,7 @@ class RefVideoPolicy:
 
 
 def probe_video(path) -> Tuple[float, int, int]:
-    """ffprobe/ffmpeg 探测 (时长秒, 宽, 高)；探测不到返回 (0.0, 0, 0)（软跳过）。"""
+    """ffprobe/ffmpeg 探测 (时长秒, 宽, 高)；ffmpeg 不可用时用纯 Python 解析 MP4 兜底。"""
     try:
         from imageio_ffmpeg import get_ffmpeg_exe as _gfe
         exe = _gfe()
@@ -75,7 +75,13 @@ def probe_video(path) -> Tuple[float, int, int]:
         dur = (int(dm.group(1)) * 3600 + int(dm.group(2)) * 60
                + float(dm.group(3))) if dm else 0.0
         w, h = (int(rm.group(1)), int(rm.group(2))) if rm else (0, 0)
-        return dur, w, h
+        if dur > 0 or (w > 0 and h > 0):
+            return dur, w, h
+    except Exception:
+        pass
+    try:
+        from video_probe import probe_mp4
+        return probe_mp4(path)
     except Exception:
         return 0.0, 0, 0
 

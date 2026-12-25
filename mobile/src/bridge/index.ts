@@ -326,12 +326,41 @@ const peer: PeerApi = {
   checkDailySync: () => checkDailyPeerSync(),
 }
 
+function base64ToBytes(text: string): Uint8Array<ArrayBuffer> {
+  const binary = atob(text)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+/** 安卓原生插件把视频下载到 cacheDir；读出字节登记成 File，沿用现有参考视频上传链路。 */
+async function prepareReferenceVideo(path: string, filename?: string): Promise<string> {
+  const raw = String(path || '').trim()
+  if (!raw) throw new Error('原视频路径为空')
+  if (raw.startsWith('mem://')) return raw
+  if (!Capacitor.isNativePlatform()) throw new Error('仅安卓 App 支持带入本机原视频')
+  const name = raw.split(/[\\/]/).pop() || filename || 'video.mp4'
+  let data = ''
+  try {
+    const { Directory, Filesystem } = await import('@capacitor/filesystem')
+    const result = await Filesystem.readFile({ path: name, directory: Directory.Cache })
+    data = typeof result.data === 'string' ? result.data : ''
+  } catch {
+    throw new Error('原视频缓存已失效，请重新点「制作视频」或手动上传')
+  }
+  if (!data) throw new Error('原视频文件为空，请重新下载')
+  const bytes = base64ToBytes(data)
+  const file = new File([bytes], filename || name, { type: 'video/mp4' })
+  return registerPickedFile(file)
+}
+
 export function installBridge(): void {
   if (window.video2) return
   window.video2 = { settings, app, api, updater, peer, localAsr: localAsrApi, keepAlive: keepAliveApi }
   // 与电脑版同名通道：共用页面里的兑换码充值通过 video2Peer.relayRedeem 调用；保存图片走安卓原生插件。
   window.video2Peer = {
     relayRedeem: (code: string) => redeemRelayCode(code),
+    prepareReferenceVideo: (path: string, filename?: string) => prepareReferenceVideo(path, filename),
     saveImage: async (dataUrl: string, name: string) => {
       if (!Capacitor.isNativePlatform()) return { ok: false, error: '仅安卓 App 支持保存图片' }
       try {

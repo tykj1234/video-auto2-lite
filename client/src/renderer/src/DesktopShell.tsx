@@ -11,6 +11,7 @@ import { TasksPage } from './pages/TasksPage'
 import { parseDraft, serializeDraft, type CreateDraft } from '../../shared/draft'
 import { formatChargedCents } from '../../shared/peerPure'
 import type { VideoTask } from '../../shared/types'
+import type { PendingReferenceVideo } from '../../shared/refVideo'
 import PeerMonitor from './peer/PeerMonitor'
 import { PeerRewritePage } from './peer/views/PeerRewritePage'
 import { startPeerDailyScheduler } from './peer/core/peerSettings'
@@ -60,6 +61,7 @@ export default function DesktopShell() {
   const [modelsVersion, setModelsVersion] = useState(0)
   // 同行监控「制作视频」带入文案后递增，强制创作页重新挂载以读取新草稿。
   const [createKey, setCreateKey] = useState(0)
+  const [pendingRefVideo, setPendingRefVideo] = useState<PendingReferenceVideo | null>(null)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | undefined>(undefined)
 
@@ -110,7 +112,7 @@ export default function DesktopShell() {
   }, [isPeerTab, modelsVersion])
 
   // 同行监控「制作视频」：把文案写进创作草稿并重挂创作页，切到创作页。
-  function startCreateWithText(text: string) {
+  function startCreateWithText(text: string, video?: PendingReferenceVideo) {
     const content = String(text || '').trim()
     if (!content) {
       showToast('文案为空，无法带入创作页')
@@ -124,9 +126,10 @@ export default function DesktopShell() {
     } catch {
       // 本地存储写入失败时仍切换页面，用户可手动粘贴。
     }
+    setPendingRefVideo(video || null)
     setCreateKey((value) => value + 1)
     setTab('create')
-    showToast('文案已带入创作页，选好模型和素材后点生成')
+    showToast(video ? '文案和原视频已带入创作页，正在准备参考视频' : '文案已带入创作页，选好模型和素材后点生成')
   }
 
   return (
@@ -169,6 +172,8 @@ export default function DesktopShell() {
             onReuseConsumed={() => setReuseTarget(null)}
             onReuse={startReuse}
             modelsVersion={modelsVersion}
+            pendingRefVideo={pendingRefVideo}
+            onPendingRefVideoConsumed={() => setPendingRefVideo(null)}
           />
         </div>
         {/* 任务页同样常驻挂载，切换页签不会丢掉筛选和列表状态 */}

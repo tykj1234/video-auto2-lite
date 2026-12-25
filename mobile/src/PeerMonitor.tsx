@@ -35,6 +35,8 @@ import {
   type LocalProgress,
 } from './core/localTranscribe'
 import { withKeepAlive } from './core/keepAlive'
+import { refVideoIssue, type PendingReferenceVideo } from '../../client/src/shared/refVideo'
+import { MobileOptionPicker } from '../../client/src/renderer/src/pages/OptionPicker'
 
 interface PeerMonitorProps {
   view: PeerView
@@ -42,7 +44,7 @@ interface PeerMonitorProps {
   awemeId?: string
   onBack: () => void
   onPush: (route: SubRoute) => void
-  onCreateWithText: (text: string) => void
+  onCreateWithText: (text: string, video?: PendingReferenceVideo) => void
   onToast: (message: string) => void
 }
 
@@ -900,7 +902,7 @@ function PeerDetail({
 }: {
   awemeId: string
   onBack: () => void
-  onCreateWithText: (text: string) => void
+  onCreateWithText: (text: string, video?: PendingReferenceVideo) => void
   onToast: (message: string) => void
 }) {
   const [video, setVideo] = useState<PeerWork | null>(null)
@@ -921,6 +923,10 @@ function PeerDetail({
   const [transcribing, setTranscribing] = useState(false)
   const [transcribeProgress, setTranscribeProgress] = useState<LocalProgress | null>(null)
   const [localError, setLocalError] = useState('')
+  const [localVideo, setLocalVideo] = useState<PendingReferenceVideo | null>(null)
+  const [bringVideo, setBringVideo] = useState(false)
+  const [preparingVideo, setPreparingVideo] = useState(false)
+  const [videoProgress, setVideoProgress] = useState<LocalProgress | null>(null)
   const loadedRef = useRef(false)
 
   async function load(keepText = false) {
@@ -991,6 +997,16 @@ function PeerDetail({
       const result = await window.video2.localAsr.transcribe(video.video_url, awemeId, (next) => setTranscribeProgress(next))
       const textValue = String(result.text || '').trim()
       setText(textValue)
+      if (result.video_path) {
+        setLocalVideo({
+          path: String(result.video_path),
+          filename: String(result.video_name || `${awemeId || 'video'}.mp4`),
+          durationSec: Number(result.video_duration_sec || 0),
+          size: Number(result.video_bytes || 0),
+          width: Number(result.video_width || 0),
+          height: Number(result.video_height || 0),
+        })
+      }
       // 识别完自动落库，避免用户忘记保存。
       try {
         const saved = await window.video2.peer.saveTranscript(awemeId, textValue)
@@ -1119,7 +1135,55 @@ function PeerDetail({
     }
   }
 
+  async function prepareVideoForCreate(workUrl: string, isImage: boolean): Promise<PendingReferenceVideo | null> {
+    if (localVideo) {
+      const issue = refVideoIssue(localVideo)
+      if (issue) {
+        setLocalError(issue)
+        onToast(issue)
+        return null
+      }
+      return localVideo
+    }
+    if (!model?.supported || isImage) {
+      onToast('当前环境暂不支持自动下载原视频，请在创作页手动上传参考视频')
+      return null
+    }
+    setPreparingVideo(true)
+    setLocalError('')
+    setVideoProgress(null)
+    try {
+      const result = await window.video2.localAsr.downloadVideo(workUrl, awemeId, (next) => setVideoProgress(next))
+      const prepared: PendingReferenceVideo = {
+        path: String(result.video_path || ''),
+        filename: String(result.video_name || `${awemeId || 'video'}.mp4`),
+        durationSec: Number(result.duration_sec || 0),
+        size: Number(result.video_bytes || 0),
+        width: Number(result.width || 0),
+        height: Number(result.height || 0),
+      }
+      if (!prepared.path) throw new Error('原视频下载失败')
+      const issue = refVideoIssue(prepared)
+      if (issue) {
+        setLocalError(issue)
+        onToast(issue)
+        return null
+      }
+      setLocalVideo(prepared)
+      return prepared
+    } catch (err) {
+      const hint = localErrorHint(errorText(err))
+      setLocalError(hint)
+      onToast(`下载原视频失败：${hint}`)
+      return null
+    } finally {
+      setPreparingVideo(false)
+      setVideoProgress(null)
+    }
+  }
+
   async function makeVideo(content: string, saveFirst: boolean) {
+    if (preparingVideo) return
     const value = content.trim()
     if (!value) {
       onToast('文案为空，无法带入创作页')
@@ -1133,7 +1197,13 @@ function PeerDetail({
         // 保存失败不阻断带入创作页。
       }
     }
-    onCreateWithText(value)
+    let referenceVideo: PendingReferenceVideo | undefined
+    if (bringVideo && video && !video.is_image) {
+      const prepared = await prepareVideoForCreate(video.video_url, video.is_image)
+      if (!prepared) return
+      referenceVideo = prepared
+    }
+    onCreateWithText(value, referenceVideo)
   }
 
   const hasText = Boolean(text.trim())
@@ -1277,6 +1347,19 @@ function PeerDetail({
           </div>
         )}
 
+        {preparingVideo && (
+          <div className="p-progress">
+            <div className="p-progress-head">
+              <span>{videoProgress ? localProgressText(videoProgress) : '正在准备原视频…'}</span>
+              <span>{Math.round(videoProgress?.percent || 0)}%</span>
+            </div>
+            <div className="p-progress-bar">
+              <span style={{ width: `${Math.max(0, Math.min(100, Math.round(videoProgress?.percent || 0)))}%` }} />
+            </div>
+            <p className="p-hint">原视频只在本机下载，带入创作页后作为参考视频上传。</p>
+          </div>
+        )}
+
         {localError && <div className="p-error">{localError}</div>}
 
         {model?.supported && model.installed && !video.is_image && (
@@ -1311,12 +1394,27 @@ function PeerDetail({
           <p className="p-cost muted">提取或填写文案后显示费用预估</p>
         )}
 
+        {!video.is_image && model?.supported && (
+          <label className="p-bring-video">
+            <input
+              type="checkbox"
+              checked={bringVideo}
+              onChange={(event) => setBringVideo(event.target.checked)}
+              disabled={transcribing || preparingVideo}
+            />
+            <span>
+              同时带入原视频作参考视频
+              <small>需使用支持参考视频的模型；原视频可能按输入时长计费，超过 15/30 秒、50MB 或低于 480P 暂不能带入。</small>
+            </span>
+          </label>
+        )}
+
         <div className="p-btn-grid">
           <button className="secondary" onClick={fillDesc} disabled={!video.desc_text}>
             {text.trim() && !text.includes((video.desc_text || '').trim()) ? '追加作品描述' : '带入作品描述'}
           </button>
           <button className="secondary" onClick={() => void doCopy(text, '文案')}>复制文案</button>
-          <button className="secondary" onClick={() => void makeVideo(text, true)}>制作视频</button>
+          <button className="secondary" onClick={() => void makeVideo(text, true)} disabled={preparingVideo}>制作视频</button>
           <button className="primary" onClick={() => void saveText()} disabled={saving}>
             {saving ? '保存中…' : '保存文案'}
           </button>
@@ -1330,11 +1428,14 @@ function PeerDetail({
         </div>
         <p className="p-hint">基于上方文案生成改写变体，使用当前启用供应商的对话模型。</p>
         <div className="p-rewrite-ops">
-          <select value={rwCount} onChange={(event) => setRwCount(Number(event.target.value))} disabled={rewriting}>
-            <option value={1}>1 条</option>
-            <option value={2}>2 条</option>
-            <option value={3}>3 条</option>
-          </select>
+          <MobileOptionPicker
+            title="改写条数"
+            value={String(rwCount)}
+            options={[1, 2, 3].map((count) => ({ value: String(count), label: `${count} 条` }))}
+            onChange={(value) => setRwCount(Number(value))}
+            disabled={rewriting}
+            className="rewrite-count-picker"
+          />
           <button className="primary" onClick={() => void doRewrite()} disabled={rewriting}>
             <Icon name="magic" size={16} />
             {rewriting ? '改写中…' : rewriteCostTag ? `AI 改写 · ${rewriteCostTag}` : 'AI 改写'}
@@ -1361,7 +1462,7 @@ function PeerDetail({
               <button className="p-op" onClick={() => void doCopy(rewrite.content, '改写稿')}>
                 <Icon name="copy" size={14} />复制
               </button>
-              <button className="p-op accent" onClick={() => void makeVideo(rewrite.content, false)}>
+              <button className="p-op accent" onClick={() => void makeVideo(rewrite.content, false)} disabled={preparingVideo}>
                 <Icon name="video" size={14} />制作视频
               </button>
             </div>
@@ -1778,7 +1879,7 @@ function PeerRewritePage({
   onToast,
 }: {
   onBack: () => void
-  onCreateWithText: (text: string) => void
+  onCreateWithText: (text: string, video?: PendingReferenceVideo) => void
   onToast: (message: string) => void
 }) {
   const [input, setInput] = useState('')
@@ -1801,6 +1902,10 @@ function PeerRewritePage({
   const [transcribing, setTranscribing] = useState(false)
   const [transcribeProgress, setTranscribeProgress] = useState<LocalProgress | null>(null)
   const [localError, setLocalError] = useState('')
+  const [localVideo, setLocalVideo] = useState<PendingReferenceVideo | null>(null)
+  const [bringVideo, setBringVideo] = useState(false)
+  const [preparingVideo, setPreparingVideo] = useState(false)
+  const [videoProgress, setVideoProgress] = useState<LocalProgress | null>(null)
 
   const awemeId = work?.aweme_id || ''
 
@@ -1924,6 +2029,16 @@ function PeerRewritePage({
       const result = await window.video2.localAsr.transcribe(work.video_url, awemeId, (next) => setTranscribeProgress(next))
       const textValue = String(result.text || '').trim()
       setText(textValue)
+      if (result.video_path) {
+        setLocalVideo({
+          path: String(result.video_path),
+          filename: String(result.video_name || `${awemeId || 'video'}.mp4`),
+          durationSec: Number(result.video_duration_sec || 0),
+          size: Number(result.video_bytes || 0),
+          width: Number(result.video_width || 0),
+          height: Number(result.video_height || 0),
+        })
+      }
       try {
         const saved = await window.video2.peer.saveTranscript(awemeId, textValue)
         setTranscript(saved)
@@ -2053,7 +2168,55 @@ function PeerRewritePage({
     }
   }
 
+  async function prepareVideoForCreate(workUrl: string, isImage: boolean): Promise<PendingReferenceVideo | null> {
+    if (localVideo) {
+      const issue = refVideoIssue(localVideo)
+      if (issue) {
+        setLocalError(issue)
+        onToast(issue)
+        return null
+      }
+      return localVideo
+    }
+    if (!model?.supported || isImage) {
+      onToast('当前环境暂不支持自动下载原视频，请在创作页手动上传参考视频')
+      return null
+    }
+    setPreparingVideo(true)
+    setLocalError('')
+    setVideoProgress(null)
+    try {
+      const result = await window.video2.localAsr.downloadVideo(workUrl, awemeId, (next) => setVideoProgress(next))
+      const prepared: PendingReferenceVideo = {
+        path: String(result.video_path || ''),
+        filename: String(result.video_name || `${awemeId || 'video'}.mp4`),
+        durationSec: Number(result.duration_sec || 0),
+        size: Number(result.video_bytes || 0),
+        width: Number(result.width || 0),
+        height: Number(result.height || 0),
+      }
+      if (!prepared.path) throw new Error('原视频下载失败')
+      const issue = refVideoIssue(prepared)
+      if (issue) {
+        setLocalError(issue)
+        onToast(issue)
+        return null
+      }
+      setLocalVideo(prepared)
+      return prepared
+    } catch (err) {
+      const hint = localErrorHint(errorText(err))
+      setLocalError(hint)
+      onToast(`下载原视频失败：${hint}`)
+      return null
+    } finally {
+      setPreparingVideo(false)
+      setVideoProgress(null)
+    }
+  }
+
   async function makeVideo(content: string, saveFirst: boolean) {
+    if (preparingVideo) return
     const value = content.trim()
     if (!value) {
       onToast('文案为空，无法带入创作页')
@@ -2067,7 +2230,13 @@ function PeerRewritePage({
         // 保存失败不阻断带入创作页。
       }
     }
-    onCreateWithText(value)
+    let referenceVideo: PendingReferenceVideo | undefined
+    if (bringVideo && work && !work.is_image) {
+      const prepared = await prepareVideoForCreate(work.video_url, work.is_image)
+      if (!prepared) return
+      referenceVideo = prepared
+    }
+    onCreateWithText(value, referenceVideo)
   }
 
   const hasText = Boolean(text.trim())
@@ -2211,6 +2380,19 @@ function PeerRewritePage({
               </div>
             )}
 
+            {preparingVideo && (
+              <div className="p-progress">
+                <div className="p-progress-head">
+                  <span>{videoProgress ? localProgressText(videoProgress) : '正在准备原视频…'}</span>
+                  <span>{Math.round(videoProgress?.percent || 0)}%</span>
+                </div>
+                <div className="p-progress-bar">
+                  <span style={{ width: `${Math.max(0, Math.min(100, Math.round(videoProgress?.percent || 0)))}%` }} />
+                </div>
+                <p className="p-hint">原视频只在本机下载，带入创作页后作为参考视频上传。</p>
+              </div>
+            )}
+
             {localError && <div className="p-error">{localError}</div>}
 
             {model?.supported && model.installed && !work.is_image && (
@@ -2245,12 +2427,27 @@ function PeerRewritePage({
               <p className="p-cost muted">提取或填写文案后显示费用预估</p>
             )}
 
+            {!work.is_image && model?.supported && (
+              <label className="p-bring-video">
+                <input
+                  type="checkbox"
+                  checked={bringVideo}
+                  onChange={(event) => setBringVideo(event.target.checked)}
+                  disabled={transcribing || preparingVideo}
+                />
+                <span>
+                  同时带入原视频作参考视频
+                  <small>需使用支持参考视频的模型；原视频可能按输入时长计费，超过 15/30 秒、50MB 或低于 480P 暂不能带入。</small>
+                </span>
+              </label>
+            )}
+
             <div className="p-btn-grid">
               <button className="secondary" onClick={fillDesc} disabled={!work.desc_text}>
                 {text.trim() && !text.includes((work.desc_text || '').trim()) ? '追加作品描述' : '带入作品描述'}
               </button>
               <button className="secondary" onClick={() => void doCopy(text, '文案')}>复制文案</button>
-              <button className="secondary" onClick={() => void makeVideo(text, true)}>制作视频</button>
+              <button className="secondary" onClick={() => void makeVideo(text, true)} disabled={preparingVideo}>制作视频</button>
               <button className="primary" onClick={() => void saveText()} disabled={saving}>
                 {saving ? '保存中…' : '保存文案'}
               </button>
@@ -2264,11 +2461,14 @@ function PeerRewritePage({
             </div>
             <p className="p-hint">基于上方文案生成改写变体，使用当前启用供应商的对话模型。</p>
             <div className="p-rewrite-ops">
-              <select value={rwCount} onChange={(event) => setRwCount(Number(event.target.value))} disabled={rewriting}>
-                <option value={1}>1 条</option>
-                <option value={2}>2 条</option>
-                <option value={3}>3 条</option>
-              </select>
+              <MobileOptionPicker
+                title="改写条数"
+                value={String(rwCount)}
+                options={[1, 2, 3].map((count) => ({ value: String(count), label: `${count} 条` }))}
+                onChange={(value) => setRwCount(Number(value))}
+                disabled={rewriting}
+                className="rewrite-count-picker"
+              />
               <button className="primary" onClick={() => void doRewrite()} disabled={rewriting}>
                 <Icon name="magic" size={16} />
                 {rewriting ? '改写中…' : rewriteCostTag ? `AI 改写 · ${rewriteCostTag}` : 'AI 改写'}
@@ -2294,7 +2494,7 @@ function PeerRewritePage({
                   <button className="p-op" onClick={() => void doCopy(rewrite.content, '改写稿')}>
                     <Icon name="copy" size={14} />复制
                   </button>
-                  <button className="p-op accent" onClick={() => void makeVideo(rewrite.content, false)}>
+                  <button className="p-op accent" onClick={() => void makeVideo(rewrite.content, false)} disabled={preparingVideo}>
                     <Icon name="video" size={14} />制作视频
                   </button>
                 </div>

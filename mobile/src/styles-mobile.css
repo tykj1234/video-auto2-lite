@@ -1147,7 +1147,7 @@ input::placeholder, textarea::placeholder { color: #56789a; }
   gap: 6px;
 }
 .p-rewrite-ops { display: flex; gap: 8px; }
-.p-rewrite-ops select { width: 96px; flex: none; border-radius: 12px; padding: 9px 10px; }
+.p-rewrite-ops select, .p-rewrite-ops .option-picker-trigger { width: 96px; flex: none; border-radius: 12px; padding: 9px 10px; }
 .p-rewrite-ops button { flex: 1; min-height: 42px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; }
 .p-rw-card { border-radius: 14px; border: 1px solid rgba(56, 189, 248, 0.18); background: rgba(5, 18, 34, 0.72); padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; }
 .p-rw-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -1303,3 +1303,13 @@ input::placeholder, textarea::placeholder { color: #56789a; }
 .model-sheet .billing-filter button, .model-sheet .model-presets button { min-height: 36px; padding: 6px 12px; font-size: 12.5px; border-radius: 9px; }
 .model-sheet-item { min-height: 56px; padding: 12px; }
 .model-sheet-head .secondary { min-height: 40px; }
+.option-picker-trigger { min-height: 46px; border-radius: 12px; font-size: 14px; background: rgba(4, 14, 28, 0.82); border-color: rgba(56, 189, 248, 0.22); color: #e6f3ff; }
+.option-picker-trigger:focus { border-color: #22d3ee; box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16); }
+.p-rewrite-ops .option-picker-trigger { min-height: 42px; justify-content: center; gap: 4px; padding: 9px 10px; }
+
+/* 同行监控：制作视频时同时带入原视频作参考视频 */
+.p-bring-video { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border-radius: 10px; border: 1px solid #2a3448; background: #111a29; color: #dbe6f5; font-size: 12.5px; line-height: 1.5; cursor: pointer; }
+.p-bring-video input { margin: 2px 0 0; width: 16px; height: 16px; flex: none; accent-color: #3fd0f0; }
+.p-bring-video > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.p-bring-video small { color: #8e9ab2; font-size: 11.5px; line-height: 1.5; }
+.p-bring-video input:disabled { opacity: 0.6; }
