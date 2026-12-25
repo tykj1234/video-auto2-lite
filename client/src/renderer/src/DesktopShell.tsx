@@ -162,6 +162,7 @@ export default function DesktopShell() {
           <CreatePage
             key={createKey}
             onOpenTasks={() => setTab('tasks')}
+            onOpenSettings={() => setTab('settings')}
             downloaded={downloaded}
             onDownloaded={markDownloaded}
             reuseTarget={reuseTarget}

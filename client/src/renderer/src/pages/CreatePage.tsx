@@ -6,6 +6,7 @@ import { durationOptionsFor, nearestDuration } from '../../../shared/modelDurati
 import { planMaterialDrop, type MaterialKind } from '../../../shared/materialDrop'
 import { parseDraft, serializeDraft, type CreateDraft, type DraftMedia } from '../../../shared/draft'
 import { aliasResolution } from '../../../shared/modelResolution'
+import { accountStateOf } from '../../../shared/account'
 import { isMobileClient, errorText } from './common'
 import { STATUS_TEXT, taskNumberMap, DOWNLOAD_HINT, MessageText, TaskErrorBlock } from './taskUi'
 import { modelTagsText, modelLatencyShort, modelStatsText, modelStatsShort, modelPriceLabel, priceDetail, resolutionPricesText, resolutionUnitPrice, modelCapabilitiesText } from './modelLabels'
@@ -60,10 +61,13 @@ export function CreatePage({
   onReuseConsumed,
   onReuse,
   modelsVersion = 0,
+  onOpenSettings,
 }: {
   onOpenTasks?: () => void
   /** 安卓端：创作页顶部返回按钮（回到首页）。 */
   onBack?: () => void
+  /** 未登录时提示条上的「去登录」：跳到设置页的账号与 API Key。 */
+  onOpenSettings?: () => void
   downloaded: Record<string, string>
   onDownloaded: (taskId: string, path: string) => void
   reuseTarget: { task: VideoTask; number: number } | null
@@ -83,6 +87,7 @@ export function CreatePage({
   const [videos, setVideos] = useState<ReferenceImage[]>(restoredMedia(restoredDraft?.videos))
   const [audios, setAudios] = useState<ReferenceImage[]>(restoredMedia(restoredDraft?.audios))
   const [providers, setProviders] = useState<ProviderProfile[]>([])
+  const [providersLoaded, setProvidersLoaded] = useState(false)
   const [activeProviderId, setActiveProviderId] = useState('')
   const [busy, setBusy] = useState(false)
   const [modelRefreshing, setModelRefreshing] = useState(false)
@@ -302,6 +307,7 @@ export function CreatePage({
         setActiveProviderId(active?.id || '')
       })
       .catch((error) => setMessage(errorText(error)))
+      .finally(() => setProvidersLoaded(true))
   }, [modelsVersion])
 
   // 启动时后台强制刷新一次模型价格/能力，成功后静默更新下拉，不打扰正常使用。
@@ -719,6 +725,9 @@ export function CreatePage({
     }
   }
 
+  // 还没登录（当前启用的供应商没保存 API Key）时，在页头下方提示去登录，避免进来只见空模型列表。
+  const showLoginBanner = providersLoaded && accountStateOf(activeProvider) === 'unlogged'
+
   return (
     <section
       className={`page create-drop-zone${dragActive ? ' drag-active' : ''}`}
@@ -747,6 +756,18 @@ export function CreatePage({
         <span className="pill">Lite</span>
       </div>
 
+      {showLoginBanner && (
+        <div className="login-banner" role="alert">
+          <div className="login-banner-text">
+            <strong>还没有登录</strong>
+            <span>填写 API Key 保存并登录后，才能看到可用模型并生成视频。</span>
+          </div>
+          {onOpenSettings && (
+            <button type="button" className="primary" onClick={onOpenSettings}>去登录</button>
+          )}
+        </div>
+      )}
+
       {dropUploading > 0 && (
         <div className="drop-upload-status" role="status">
           正在上传 {dropUploading} 个拖入素材，请稍候…
@@ -773,7 +794,7 @@ export function CreatePage({
           <div className="path-hint">
             {providers.length > 1
               ? '切换供应商会同时切换供应商地址、Key 和模型列表。'
-              : '供应商和 Key 在“设置 → 供应商”中管理。'}
+              : '供应商和 Key 在「设置 → 账号与 API Key」里管理。'}
           </div>
           {activeProvider?.default_relay && (
             <div className={`balance-line${relayBalance?.ok ? '' : ' balance-line-muted'}`}>
@@ -879,7 +900,7 @@ export function CreatePage({
           </div>
           {generator && generator.models.length === 0 && (
             <div className="notice">
-              尚未同步模型。请先到“设置 → 供应商”配置地址和 Key，拉取模型并勾选保存。
+              尚未同步模型。请先到「设置 → 账号与 API Key」填写 Key 保存并登录，会自动拉取并启用模型。
             </div>
           )}
           {modelInfo?.pricing && (

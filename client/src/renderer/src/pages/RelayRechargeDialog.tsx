@@ -1,5 +1,6 @@
 // 充值兑换码弹窗（两端共用）：输入兑换码充值到默认供应商账户，成功后自动刷新各处余额。
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { RelayRedeemResult } from '../../../shared/types'
 import { normalizeRedeemCode, redeemAmount, redeemErrorMessage } from '../../../shared/redeem'
 import { cny, errorText } from './common'
@@ -89,7 +90,8 @@ export function RelayRechargeDialog({
     }
   }
 
-  return (
+  // 挂到 body 上：弹窗可能渲染在带毛玻璃/变换的卡片里，直接放在里面会被卡片限制定位、还可能被后面的模块盖住。
+  return createPortal(
     <div
       className="preview-overlay"
       onClick={() => {
@@ -155,6 +157,7 @@ export function RelayRechargeDialog({
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

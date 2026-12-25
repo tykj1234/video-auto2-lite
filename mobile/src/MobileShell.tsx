@@ -403,6 +403,7 @@ export default function MobileShell() {
           <CreatePage
             key={createKey}
             onOpenTasks={() => switchTab('tasks')}
+            onOpenSettings={() => pushSub({ name: 'settings' })}
             onBack={() => switchTab('home')}
             downloaded={downloaded}
             onDownloaded={markDownloaded}

@@ -742,3 +742,25 @@ textarea { resize: vertical; line-height: 1.7; }
 .advanced-toggle:hover { border-color: #415c9d; }
 .advanced-toggle.open small { color: #8fb7ff; }
 
+/* ---------- 设置页：已登录时也保留获取 Key 入口 ---------- */
+.key-portal-links { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: #7f8aa3; font-size: 12px; }
+
+/* ---------- 创作页：未登录提示条 ---------- */
+.login-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  margin-bottom: 16px; padding: 12px 16px; border-radius: 12px;
+  border: 1px solid #4b4527; background: #201f17;
+}
+.login-banner-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.login-banner-text strong { font-size: 14px; color: #f0d78b; }
+.login-banner-text span { font-size: 12px; color: #b9ad87; line-height: 1.5; }
+.login-banner button { flex: 0 0 auto; min-height: 36px; padding: 8px 18px; border-radius: 10px; font-size: 13px; }
+
+/* ---------- 关于与更新页底部：扫码下载 ---------- */
+.qr-download-card { margin-top: 18px; }
+.qr-download-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.qr-download-item { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; min-width: 0; }
+.qr-download-item img { width: 100%; max-width: 220px; height: auto; border-radius: 12px; border: 1px solid #252c3b; }
+.qr-download-item strong { font-size: 14px; color: #e8ecf4; }
+.qr-download-item small { font-size: 12px; color: #8e9ab2; line-height: 1.5; }
+

@@ -560,6 +560,12 @@ export function SettingsPage({ onModelsChanged }: { onModelsChanged?: () => void
                 </button>
               </div>
             )}
+            <div className="key-portal-links">
+              <span>没有 Key？</span>
+              <button type="button" className="link-button" onClick={() => void openPortalRegister()}>注册新账号</button>
+              <span className="key-portal-sep">·</span>
+              <button type="button" className="link-button" onClick={() => void openPortalKeys()}>去获取 API Key</button>
+            </div>
             {accountNotice && <div className="message">{accountNotice}</div>}
             {accountError && <div className="error">{accountError}</div>}
           </div>

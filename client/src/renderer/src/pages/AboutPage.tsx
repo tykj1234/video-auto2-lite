@@ -2,6 +2,8 @@
 import { useEffect, useState } from 'react'
 import type { UpdateDownloadLink, UpdateStatus } from '../../../shared/types'
 import { copyPlainText, isMobileClient, errorText } from './common'
+import qrDesktop from '../assets/qr-desktop.png'
+import qrAndroid from '../assets/qr-android.png'
 
 function updateErrorText(message: string) {
   if (/ERR_CONNECTION|ERR_INTERNET|ERR_NAME_NOT_RESOLVED|ETIMEDOUT|timeout|socket/i.test(message)) {
@@ -317,6 +319,26 @@ export function AboutPage() {
       </div>
       </>
       )}
+
+      {/* 下载二维码：电脑版固定入口、安卓版发行版下载页，两个都是长期地址不用换图 */}
+      <div className="card form-card qr-download-card">
+        <div className="section-title">
+          <strong>扫码下载</strong>
+          <span>微信或浏览器扫码，也可截图发给朋友</span>
+        </div>
+        <div className="qr-download-grid">
+          <div className="qr-download-item">
+            <img src={qrDesktop} alt="电脑版下载二维码" loading="lazy" />
+            <strong>电脑版（Windows）</strong>
+            <small>扫码打开下载页，选择 Windows 安装包（在电脑上下载安装）</small>
+          </div>
+          <div className="qr-download-item">
+            <img src={qrAndroid} alt="手机版下载二维码" loading="lazy" />
+            <strong>手机版（安卓）</strong>
+            <small>扫码打开下载页，点最新「安卓版」附件下载安装</small>
+          </div>
+        </div>
+      </div>
 
     </section>
   )
