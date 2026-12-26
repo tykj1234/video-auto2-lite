@@ -6,6 +6,7 @@ import { getActiveProvider } from './providers'
 import { modelsForBase, pricingForModel } from './catalog'
 import type { CatalogModelEntry } from './models'
 import { fetchModels, normalizeBaseUrl } from './relayClient'
+import { localAsrApi } from './localTranscribe'
 
 const DATA_WORKS_ENDPOINT = '/v1/data/douyin/account/works'
 const DATA_BATCH_WORKS_ENDPOINT = '/v1/data/douyin/accounts/works'
@@ -141,6 +142,8 @@ export interface PeerResolveResult {
   account_id: string
   /** 通过视频链接解析时带回的来源作品（用于界面展示）。 */
   work?: PeerWork | null
+  /** 供应商接口解析失败后改走本机解析抖音页面时标记，界面据此提示。 */
+  resolved_by?: 'api' | 'local'
 }
 
 export interface PeerSyncResult {
@@ -665,30 +668,99 @@ async function resolveWorkDetail(payload: Record<string, unknown>): Promise<{ ca
   return { card, work, videoId }
 }
 
+async function resolveByLocalPage(url: string, videoId = ''): Promise<PeerResolveResult | null> {
+  try {
+    const local = await localAsrApi.resolveLink(url, videoId)
+    const awemeId = String(local.aweme_id || videoId || '').trim()
+    if (!awemeId && !local.author) return null
+    const card = cardFromAuthor((local.author || {}) as Record<string, unknown>)
+    if (!card.unique_id && !card.platform_uid && !card.sec_uid && !card.nickname) return null
+    const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
+    const existing = findExistingAccount(card, accounts)
+    const work: PeerWork | null = awemeId
+      ? {
+          aweme_id: awemeId,
+          account_id: '',
+          account_nickname: card.nickname,
+          desc_text: String(local.desc_text || '').trim(),
+          cover_url: String(local.cover_url || ''),
+          video_url: String(local.video_url || `https://www.douyin.com/video/${awemeId}`),
+          duration_ms: Number(local.duration_ms || 0),
+          create_time: 0,
+          digg_count: 0,
+          comment_count: 0,
+          collect_count: 0,
+          share_count: 0,
+          is_image: Boolean(local.is_image),
+          is_new: false,
+          transcript_status: 'none',
+          synced_at: nowText(),
+        }
+      : null
+    return {
+      kind: 'video',
+      card,
+      source_video_id: awemeId,
+      exists: Boolean(existing),
+      account_id: existing?.id || '',
+      work,
+      resolved_by: 'local',
+    }
+  } catch {
+    return null
+  }
+}
+
 export async function resolvePeerLink(text: string): Promise<PeerResolveResult> {
   let parsed = parseDouyinInput(text)
   const originalUrl = parsed.url
   if (parsed.kind === 'short') {
-    const finalUrl = await followShortLink(parsed.url)
-    const followed = parseDouyinInput(finalUrl)
-    if (followed.kind !== 'short') parsed = followed
+    try {
+      const finalUrl = await followShortLink(parsed.url)
+      const followed = parseDouyinInput(finalUrl)
+      if (followed.kind !== 'short') parsed = followed
+    } catch {
+      // 短链跟随失败时继续尝试本机解析兜底。
+    }
   }
 
-  // 视频链接/分享短链：走作品详情接口反查作者（未收录不扣费，提示改用抖音号）。
+  // 视频链接/分享短链：走作品详情接口反查作者；接口解析失败或未收录时改用本机解析抖音页面。
   if (parsed.kind === 'video' || parsed.kind === 'short') {
     const payload: Record<string, unknown> = parsed.kind === 'video' && parsed.videoId
       ? { work_id: parsed.videoId }
       : { work_url: originalUrl || parsed.url }
-    const { card, work, videoId } = await resolveWorkDetail(payload)
-    const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
-    const existing = findExistingAccount(card, accounts)
-    return {
-      kind: 'video',
-      card,
-      source_video_id: videoId,
-      exists: Boolean(existing),
-      account_id: existing?.id || '',
-      work,
+    try {
+      const { card, work, videoId } = await resolveWorkDetail(payload)
+      if (videoId || work) {
+        const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
+        const existing = findExistingAccount(card, accounts)
+        return {
+          kind: 'video',
+          card,
+          source_video_id: videoId,
+          exists: Boolean(existing),
+          account_id: existing?.id || '',
+          work,
+          resolved_by: 'api',
+        }
+      }
+      const local = await resolveByLocalPage(originalUrl || parsed.url, parsed.kind === 'video' ? parsed.videoId : '')
+      if (local) return local
+      const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
+      const existing = findExistingAccount(card, accounts)
+      return {
+        kind: 'video',
+        card,
+        source_video_id: videoId,
+        exists: Boolean(existing),
+        account_id: existing?.id || '',
+        work,
+        resolved_by: 'api',
+      }
+    } catch (apiError) {
+      const local = await resolveByLocalPage(originalUrl || parsed.url, parsed.kind === 'video' ? parsed.videoId : '')
+      if (local) return local
+      throw apiError
     }
   }
   if (parsed.kind === 'user') {

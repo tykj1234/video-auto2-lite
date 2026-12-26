@@ -66,6 +66,17 @@ export interface LocalVideoResult {
   height: number
 }
 
+/** 本机解析抖音分享页得到的作品与作者信息（不经过供应商接口）。 */
+export interface LocalResolvedWork {
+  aweme_id: string
+  desc_text: string
+  cover_url: string
+  video_url: string
+  duration_ms: number
+  is_image: boolean
+  author?: LocalAuthor | null
+}
+
 export interface LocalAsrJobSnapshot {
   id: string
   kind: 'model' | 'transcribe' | string
@@ -81,6 +92,7 @@ export interface LocalAsrApi {
   deleteModel(): Promise<{ ok: boolean }>
   transcribe(url: string, awemeId: string | undefined, onProgress?: (progress: LocalProgress) => void): Promise<LocalResult>
   downloadVideo(url: string, awemeId: string | undefined, onProgress?: (progress: LocalProgress) => void): Promise<LocalVideoResult>
+  resolveLink(url: string, awemeId?: string): Promise<LocalResolvedWork>
   cancel(): Promise<{ ok: boolean }>
 }
 

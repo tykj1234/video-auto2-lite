@@ -65,12 +65,23 @@ export interface LocalVideoResult {
   height: number
 }
 
+export interface LocalResolvedWork {
+  aweme_id: string
+  desc_text: string
+  cover_url: string
+  video_url: string
+  duration_ms: number
+  is_image: boolean
+  author?: LocalAuthor | null
+}
+
 interface LocalTranscribePlugin {
   status(): Promise<Omit<LocalModelStatus, 'supported'>>
   downloadModel(options?: { baseUrl?: string }): Promise<Omit<LocalModelStatus, 'supported'>>
   deleteModel(): Promise<{ ok: boolean }>
   transcribe(options: { url: string; awemeId?: string }): Promise<LocalResult>
   downloadVideo(options: { url: string; awemeId?: string }): Promise<LocalVideoResult>
+  resolveLink(options: { url: string; awemeId?: string }): Promise<LocalResolvedWork>
   cancel(): Promise<{ ok: boolean }>
   addListener(eventName: 'progress', listener: (data: LocalProgress) => void): Promise<PluginListenerHandle>
 }
@@ -251,6 +262,7 @@ export interface LocalAsrApi {
   deleteModel(): Promise<{ ok: boolean }>
   transcribe(url: string, awemeId?: string, onProgress?: (progress: LocalProgress) => void): Promise<LocalResult>
   downloadVideo(url: string, awemeId?: string, onProgress?: (progress: LocalProgress) => void): Promise<LocalVideoResult>
+  resolveLink(url: string, awemeId?: string): Promise<LocalResolvedWork>
   cancel(): Promise<{ ok: boolean }>
 }
 
@@ -277,11 +289,17 @@ async function downloadVideoLocalWork(
   }
 }
 
+async function resolveLinkLocalWork(url: string, awemeId?: string): Promise<LocalResolvedWork> {
+  if (!isNative()) throw new Error('本机解析仅在安卓 App 可用')
+  return plugin.resolveLink({ url, awemeId })
+}
+
 export const localAsrApi: LocalAsrApi = {
   status: getLocalModelStatus,
   downloadModel: downloadLocalModel,
   deleteModel: deleteLocalModel,
   transcribe: transcribeLocalWork,
   downloadVideo: downloadVideoLocalWork,
+  resolveLink: resolveLinkLocalWork,
   cancel: cancelLocalTranscribe,
 }

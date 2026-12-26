@@ -136,6 +136,8 @@ const video2Peer = {
     ipcRenderer.invoke('localAsr:transcribe', url, awemeId || ''),
   localAsrDownloadVideo: (url: string, awemeId?: string) =>
     ipcRenderer.invoke('localAsr:downloadVideo', url, awemeId || ''),
+  localAsrResolve: (url: string, awemeId?: string) =>
+    ipcRenderer.invoke('localAsr:resolve', url, awemeId || ''),
   /** 电脑版本地文件路径可直接上传；手机版由桥接层把原生缓存文件转成可上传路径。 */
   prepareReferenceVideo: (path: string, _filename?: string) => Promise.resolve(path),
   localAsrCancel: () => ipcRenderer.invoke('localAsr:cancel'),

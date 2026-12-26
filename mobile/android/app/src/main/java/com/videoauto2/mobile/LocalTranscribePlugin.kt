@@ -79,6 +79,11 @@ class LocalTranscribePlugin : Plugin() {
         val author: JSONObject?,
         val awemeId: String,
         val notice: String = "",
+        val descText: String = "",
+        val coverUrl: String = "",
+        val durationMs: Long = 0L,
+        val isImage: Boolean = false,
+        val videoUrl: String = "",
     )
 
     private fun modelDir(): File = File(context.filesDir, MODEL_DIR_NAME)
@@ -527,6 +532,8 @@ class LocalTranscribePlugin : Plugin() {
         if (shortId.isNotEmpty() && shortId != "0") out.put("short_id", shortId)
         val uid = author.optString("uid", "")
         if (uid.isNotEmpty()) out.put("platform_uid", uid)
+        val secUid = author.optString("sec_uid", "")
+        if (secUid.isNotEmpty()) out.put("sec_uid", secUid)
         val nickname = author.optString("nickname", "")
         if (nickname.isNotEmpty()) out.put("nickname", nickname)
         val avatar = author.optJSONObject("avatar_thumb")?.optJSONArray("url_list")?.optString(0, "") ?: ""
@@ -562,12 +569,21 @@ class LocalTranscribePlugin : Plugin() {
 
         var author: JSONObject? = null
         var notice = ""
+        var descText = ""
+        var coverUrl = ""
+        var durationMs = 0L
+        var isImage = false
         val router = if (html.isNotEmpty()) parseRouterData(html) else null
         if (router != null) notice = extractFilterNotice(router)
         val item = if (router != null) findVideoItem(router) else null
         if (item != null) {
             author = extractAuthor(item)
+            descText = item.optString("desc", "")
             val video = item.optJSONObject("video")
+            coverUrl = video?.optJSONObject("cover")?.optJSONArray("url_list")?.optString(0, "") ?: ""
+            durationMs = video?.optLong("duration", 0L) ?: 0L
+            val images = item.optJSONArray("images")
+            isImage = images != null && images.length() > 0
             val playAddr = video?.optJSONObject("play_addr")
             val urlList = playAddr?.optJSONArray("url_list")
             if (urlList != null) {
@@ -594,7 +610,37 @@ class LocalTranscribePlugin : Plugin() {
             val regex = Regex("\"play_addr\"\\s*:\\s*\\{[^}]*\"url_list\"\\s*:\\s*\\[\\s*\"([^\"]+)\"")
             regex.find(html)?.groupValues?.getOrNull(1)?.let { if (it.isNotEmpty()) candidates.add(it.replace("playwm", "play")) }
         }
-        return ResolvedPage(candidates.toList(), author, resolvedAwemeId, notice)
+        val canonicalUrl = if (resolvedAwemeId.isNotEmpty()) "https://www.douyin.com/video/$resolvedAwemeId" else finalUrl
+        return ResolvedPage(
+            candidates.toList(), author, resolvedAwemeId, notice,
+            descText, coverUrl, durationMs, isImage, canonicalUrl,
+        )
+    }
+
+    @PluginMethod
+    fun resolveLink(call: PluginCall) {
+        val url = call.getString("url")?.trim() ?: ""
+        val awemeId = call.getString("awemeId")?.trim() ?: ""
+        if (url.isEmpty() && awemeId.isEmpty()) {
+            call.reject("缺少作品链接")
+            return
+        }
+        runExclusive(call, "正在本机解析链接…") {
+            val page = resolvePage(url, awemeId)
+            if (page.candidates.isEmpty() && page.author == null) {
+                if (page.notice.isNotEmpty()) throw IOException("该作品无法访问：${page.notice}")
+                throw IOException("本机解析失败（抖音页面可能已更新或需要验证）")
+            }
+            val ret = JSObject()
+            ret.put("aweme_id", page.awemeId)
+            ret.put("desc_text", page.descText)
+            ret.put("cover_url", page.coverUrl)
+            ret.put("video_url", page.videoUrl)
+            ret.put("duration_ms", page.durationMs)
+            ret.put("is_image", page.isImage)
+            ret.put("author", page.author ?: JSONObject.NULL)
+            call.resolve(ret)
+        }
     }
 
     // ---------- 下载视频 ----------

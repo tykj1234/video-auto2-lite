@@ -4,6 +4,7 @@ import type {
   LocalAsrJobSnapshot,
   LocalModelStatus,
   LocalProgress,
+  LocalResolvedWork,
   LocalResult,
   LocalVideoResult,
 } from '../../../shared/peerTranscribe'
@@ -43,6 +44,11 @@ export const localAsrApi: LocalAsrApi = {
   downloadVideo: async (url, awemeId, onProgress) => {
     await window.video2Peer.localAsrDownloadVideo(url, awemeId || '')
     return waitForJob<LocalVideoResult>(onProgress)
+  },
+  resolveLink: async (url, awemeId) => {
+    const result = (await window.video2Peer.localAsrResolve(url, awemeId || '')) as { work?: LocalResolvedWork }
+    if (!result?.work) throw new Error('本机解析没有返回作品信息')
+    return result.work
   },
   cancel: async () => {
     const result = (await window.video2Peer.localAsrCancel()) as { ok?: boolean }

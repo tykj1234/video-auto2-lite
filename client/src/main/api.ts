@@ -20,6 +20,7 @@ import type { RelayCatalog, RelayProxyResult } from '../shared/peerTypes'
 import type {
   LocalAsrJobSnapshot,
   LocalModelStatus,
+  LocalResolvedWork,
 } from '../shared/peerTranscribe'
 
 // 服务端 422 的字段名是英文字段，翻成中文后用户才知道该改哪里。
@@ -448,6 +449,17 @@ export class LiteApi {
   localAsrTranscribe(url: string, awemeId = '') {
     return this.request<{ ok: boolean; job: LocalAsrJobSnapshot | null }>(
       '/api/v1/local-asr/transcribe',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url, aweme_id: awemeId }),
+      },
+    )
+  }
+
+  localAsrResolve(url: string, awemeId = '') {
+    return this.request<{ ok: boolean; work: LocalResolvedWork }>(
+      '/api/v1/local-asr/resolve',
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

@@ -57,6 +57,14 @@ def local_asr_transcribe(body: LocalTranscribeRequest):
     return {"ok": True, "job": job}
 
 
+@router.post("/local-asr/resolve", dependencies=[Depends(require_access_token)])
+def local_asr_resolve(body: LocalTranscribeRequest):
+    try:
+        return {"ok": True, "work": asr.resolve_link(body.url, body.aweme_id)}
+    except RuntimeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.post("/local-asr/video", dependencies=[Depends(require_access_token)])
 def local_asr_video(body: LocalTranscribeRequest):
     try:

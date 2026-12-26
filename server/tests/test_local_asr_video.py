@@ -126,3 +126,89 @@ def test_transcribe_keeps_video_on_success(tmp_path, monkeypatch):
     assert result["video_path"] == str(video)
     assert result["video_duration_sec"] == 9.0
     assert video.exists()
+
+
+def _router_html() -> str:
+    payload = {
+        "loaderData": {
+            "video_(id)/page": {
+                "videoInfoRes": {
+                    "item_list": [{
+                        "aweme_id": "7723316148678368858",
+                        "desc": "#灭霸 #漫威  #网管 #网吧#我是灭霸",
+                        "author": {
+                            "unique_id": "240409Kq",
+                            "short_id": "1125796483",
+                            "uid": "111",
+                            "sec_uid": "MS4w-test",
+                            "nickname": "爱吃恰巴塔.",
+                            "follower_count": 123,
+                            "avatar_thumb": {"url_list": ["https://img.example/a.jpeg"]},
+                        },
+                        "video": {
+                            "duration": 47809,
+                            "play_addr": {"url_list": ["https://v.example/playwm/a.mp4"], "uri": "vid1"},
+                            "cover": {"url_list": ["https://img.example/cover.webp"]},
+                        },
+                    }]
+                }
+            }
+        }
+    }
+    import json
+    return '<script>_ROUTER_DATA = ' + json.dumps(payload, ensure_ascii=False) + '</script>'
+
+
+def test_resolve_link_parses_douyin_share_text(monkeypatch):
+    import local_asr
+
+    monkeypatch.setattr(
+        local_asr,
+        "_http_get_page",
+        lambda url: ("https://www.iesdouyin.com/share/video/7723316148678368858/", _router_html()),
+    )
+    text = (
+        "7.99 复制打开抖音，看看【爱吃恰巴塔.的作品】# 灭霸 # 漫威 # 网管 # 网吧# 我是灭霸... "
+        "https://v.douyin.com/bDb2j08zqw0/ 02/24 :4pm o@D.ho xfo:/"
+    )
+    data = local_asr.resolve_link(text)
+    assert data["aweme_id"] == "7723316148678368858"
+    assert data["desc_text"].startswith("#灭霸")
+    assert data["video_url"] == "https://www.douyin.com/video/7723316148678368858"
+    assert data["cover_url"] == "https://img.example/cover.webp"
+    assert data["duration_ms"] == 47809
+    assert data["is_image"] is False
+    assert data["author"]["nickname"] == "爱吃恰巴塔."
+    assert data["author"]["unique_id"] == "240409Kq"
+    assert data["author"]["sec_uid"] == "MS4w-test"
+    assert data["author"]["platform_uid"] == "111"
+
+
+def test_resolve_link_rejects_non_douyin_host():
+    import local_asr
+
+    try:
+        local_asr.resolve_link("https://example.com/video/1")
+    except RuntimeError as exc:
+        assert "抖音" in str(exc)
+    else:
+        raise AssertionError("应拒绝非抖音域名")
+
+
+def test_local_asr_resolve_endpoint(monkeypatch):
+    import local_asr
+    from main import app
+
+    monkeypatch.setattr(
+        local_asr,
+        "resolve_link",
+        lambda url, aweme_id="": {"aweme_id": "7723316148678368858", "desc_text": "文案", "author": {"nickname": "作者"}},
+    )
+    with TestClient(app) as client:
+        resp = client.post(
+            "/api/v1/local-asr/resolve",
+            headers={"Authorization": "Bearer test-token"},
+            json={"url": "https://v.douyin.com/bDb2j08zqw0/", "aweme_id": ""},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["work"]["aweme_id"] == "7723316148678368858"

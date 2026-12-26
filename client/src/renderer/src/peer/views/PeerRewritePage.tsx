@@ -95,7 +95,9 @@ export function PeerRewritePage({
         setLoadingDetail(false)
       }
       setParsedCount((value) => value + 1)
-      onToast(result.work?.desc_text ? '解析成功，可开始提取文案' : '解析成功')
+      onToast(result.resolved_by === 'local'
+        ? '接口未解析出，已用本机解析成功，可开始提取文案'
+        : (result.work?.desc_text ? '解析成功，可开始提取文案' : '解析成功'))
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -134,7 +136,7 @@ export function PeerRewritePage({
           {resolving ? '解析中…' : work ? '重新解析链接' : '解析链接'}
         </button>
         {error && <div className="p-error">{error}</div>}
-        <p className="p-hint">解析走供应商作品详情接口（未收录不扣费）；解析成功后粘贴口播文案，再 AI 校对、AI 改写。</p>
+        <p className="p-hint">解析优先走供应商作品详情接口（未收录不扣费）；接口未收录或解析失败时自动改用本机解析抖音页面，不扣接口费。解析成功后可粘贴或本机提取文案，再 AI 校对、AI 改写。</p>
       </div>
 
       {!work && !loadingDetail && (

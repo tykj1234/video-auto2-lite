@@ -21,6 +21,7 @@ import uuid
 import zipfile
 from pathlib import Path
 from typing import Callable, Optional
+from urllib.parse import urlparse
 
 import httpx
 
@@ -467,6 +468,9 @@ def _extract_author(item: dict) -> Optional[dict]:
     uid = str(author.get("uid") or "")
     if uid:
         out["platform_uid"] = uid
+    sec_uid = str(author.get("sec_uid") or "")
+    if sec_uid:
+        out["sec_uid"] = sec_uid
     nickname = str(author.get("nickname") or "")
     if nickname:
         out["nickname"] = nickname
@@ -477,14 +481,27 @@ def _extract_author(item: dict) -> Optional[dict]:
     return out
 
 
-def _resolve_video(url: str, aweme_id: str) -> tuple[list[str], Optional[dict], str, str]:
+def _resolve_video_full(url: str, aweme_id: str) -> dict:
     page_url = str(url or "").strip()
     if not page_url and aweme_id:
         page_url = f"https://www.iesdouyin.com/share/video/{aweme_id}/"
     if not page_url:
         raise RuntimeError("缺少作品链接")
+    result = {
+        "candidates": [],
+        "author": None,
+        "aweme_id": aweme_id,
+        "notice": "",
+        "final_url": page_url,
+        "desc_text": "",
+        "cover_url": "",
+        "duration_ms": 0,
+        "is_image": False,
+        "video_url": "",
+    }
     if any(marker in page_url for marker in (".mp4", "/aweme/v1/play", "douyinvod.com")):
-        return [page_url], None, aweme_id, ""
+        result["candidates"] = [page_url]
+        return result
 
     final_url, html = page_url, ""
     try:
@@ -492,6 +509,7 @@ def _resolve_video(url: str, aweme_id: str) -> tuple[list[str], Optional[dict], 
     except httpx.HTTPError as exc:
         if not html:
             raise RuntimeError(f"打开分享页失败：{exc}") from exc
+    result["final_url"] = final_url
 
     resolved_id = aweme_id
     match = (
@@ -501,6 +519,7 @@ def _resolve_video(url: str, aweme_id: str) -> tuple[list[str], Optional[dict], 
     )
     if match:
         resolved_id = match.group(1)
+    result["aweme_id"] = resolved_id
 
     candidates: list[str] = []
     author: Optional[dict] = None
@@ -512,6 +531,14 @@ def _resolve_video(url: str, aweme_id: str) -> tuple[list[str], Optional[dict], 
         if item:
             author = _extract_author(item)
             video = item.get("video") if isinstance(item.get("video"), dict) else {}
+            result["desc_text"] = str(item.get("desc") or item.get("caption") or "").strip()
+            cover = video.get("cover") if isinstance(video.get("cover"), dict) else {}
+            cover_list = cover.get("url_list") if isinstance(cover.get("url_list"), list) else []
+            if cover_list:
+                result["cover_url"] = str(cover_list[0] or "")
+            result["duration_ms"] = int(video.get("duration") or 0)
+            images = item.get("images")
+            result["is_image"] = isinstance(images, list) and len(images) > 0
             for key in ("play_addr", "download_addr"):
                 addr = video.get(key)
                 url_list = addr.get("url_list") if isinstance(addr, dict) else None
@@ -531,8 +558,45 @@ def _resolve_video(url: str, aweme_id: str) -> tuple[list[str], Optional[dict], 
         m = re.search(r'"play_addr"\s*:\s*\{[^}]*"url_list"\s*:\s*\[\s*"([^"]+)"', html)
         if m:
             candidates.append(m.group(1).replace("playwm", "play"))
-    return candidates, author, resolved_id, notice
+    result["candidates"] = candidates
+    result["author"] = author
+    result["notice"] = notice
+    if resolved_id:
+        result["video_url"] = f"https://www.douyin.com/video/{resolved_id}"
+    else:
+        result["video_url"] = final_url
+    return result
 
+
+def _resolve_video(url: str, aweme_id: str) -> tuple[list[str], Optional[dict], str, str]:
+    data = _resolve_video_full(url, aweme_id)
+    return data["candidates"], data["author"], data["aweme_id"], data["notice"]
+
+
+def resolve_link(url: str, aweme_id: str = "") -> dict:
+    """本机解析抖音分享页（不经过供应商接口、不扣费），返回作品与作者信息。"""
+    raw = str(url or "").strip()
+    match = re.search(r"https?://[^\s，。、「」『』【】<>\"']+", raw)
+    page_url = (match.group(0).rstrip(".,);") if match else raw)
+    if not page_url and aweme_id:
+        page_url = f"https://www.iesdouyin.com/share/video/{aweme_id}/"
+    host = (urlparse(page_url).hostname or "").lower()
+    if not any(host == item or host.endswith("." + item) for item in ("douyin.com", "iesdouyin.com")):
+        raise RuntimeError("仅支持解析抖音分享链接")
+    data = _resolve_video_full(page_url, aweme_id)
+    if not data["candidates"] and not data["author"]:
+        if data["notice"]:
+            raise RuntimeError(f"该作品无法访问：{data['notice']}")
+        raise RuntimeError("本机解析失败（抖音页面可能已更新或需要验证）")
+    return {
+        "aweme_id": data["aweme_id"],
+        "desc_text": data["desc_text"],
+        "cover_url": data["cover_url"],
+        "video_url": data["video_url"],
+        "duration_ms": data["duration_ms"],
+        "is_image": bool(data["is_image"]),
+        "author": data["author"] or {},
+    }
 
 def _download_video(candidates: list[str]) -> tuple[Path, int]:
     _cleanup_cache()
