@@ -961,19 +961,20 @@ function PeerDetail({
     })()
   }, [])
 
-  async function downloadModel() {
-    if (downloadingModel) return
+  async function downloadModel(): Promise<boolean> {
+    if (downloadingModel) return false
     setDownloadingModel(true)
     setLocalError('')
     setModelProgress(null)
     try {
       const status = await window.video2.localAsr.downloadModel(undefined, (next) => setModelProgress(next))
       setModel(status)
-      onToast('离线语音包已就绪，可开始本机提取文案')
+      return true
     } catch (err) {
       const hint = localErrorHint(errorText(err))
       setLocalError(hint)
       onToast(`下载离线语音包失败：${hint}`)
+      return false
     } finally {
       setDownloadingModel(false)
       setModelProgress(null)
@@ -981,14 +982,14 @@ function PeerDetail({
   }
 
   async function extractLocal() {
-    if (!video || transcribing) return
+    if (!video || transcribing || downloadingModel) return
     if (video.is_image) {
       onToast('图文作品没有音轨，可直接用作品描述作为文案')
       return
     }
     if (!model?.installed) {
-      onToast('请先下载离线语音包（约 240MB）')
-      return
+      const ready = await downloadModel()
+      if (!ready) return
     }
     setTranscribing(true)
     setLocalError('')
@@ -1299,10 +1300,10 @@ function PeerDetail({
         {model?.supported && !model.installed && (
           <div className="p-model-box">
             <div className="p-model-info">
-              <strong>离线语音包未安装</strong>
-              <span>SenseVoice 中文模型约 240MB，一次下载长期可用；视频与音频都在本机处理，不上传到供应商。</span>
+              <strong>首次使用需先下载离线语音包（约 240MB）</strong>
+              <span>点下方「本机提取文案」会自动下载语音包（含运行库合计约 300MB），下载完成后自动开始识别口播文案；一次下载长期可用，视频与音频只在本机处理，不上传、不扣接口费。</span>
             </div>
-            {downloadingModel ? (
+            {downloadingModel && (
               <div className="p-progress">
                 <div className="p-progress-head">
                   <span>{modelProgress ? localProgressText(modelProgress) : '正在下载离线语音包…'}</span>
@@ -1311,12 +1312,8 @@ function PeerDetail({
                 <div className="p-progress-bar">
                   <span style={{ width: `${Math.max(0, Math.min(100, Math.round(modelProgress?.percent || 0)))}%` }} />
                 </div>
-                <p className="p-hint">建议在 WiFi 下下载；中断后再次点击可断点续传。</p>
+                <p className="p-hint">建议在 WiFi 下下载；下载完成后会自动继续提取文案，无需再次点击；中断后再次点击可断点续传。</p>
               </div>
-            ) : (
-              <button className="secondary p-full-btn" onClick={() => void downloadModel()}>
-                <Icon name="radar" size={15} />下载离线语音包（约 240MB）
-              </button>
             )}
           </div>
         )}
@@ -1325,7 +1322,7 @@ function PeerDetail({
           <div className="p-model-box ready">
             <div className="p-model-info">
               <strong>离线语音包已就绪</strong>
-              <span>{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)} · 本机识别不上传视频</span>
+              <span>{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)} · 点下方「本机提取文案」开始，视频与音频只在本机处理</span>
             </div>
           </div>
         )}
@@ -1362,12 +1359,16 @@ function PeerDetail({
 
         {localError && <div className="p-error">{localError}</div>}
 
-        {model?.supported && model.installed && !video.is_image && (
+        {model?.supported && !video.is_image && (
           <div className="p-local-ops">
             {transcribing ? (
               <button className="secondary p-full-btn" onClick={() => void cancelLocal()}>取消本机转写</button>
+            ) : downloadingModel ? (
+              <button className="secondary p-full-btn" disabled>
+                <Icon name="radar" size={15} />正在下载离线语音包…
+              </button>
             ) : (
-              <button className="primary p-full-btn" onClick={() => void extractLocal()} disabled={downloadingModel || saving}>
+              <button className="primary p-full-btn" onClick={() => void extractLocal()} disabled={saving}>
                 <Icon name="magic" size={16} />本机提取文案（离线，不耗流量）
               </button>
             )}
@@ -1906,6 +1907,7 @@ function PeerRewritePage({
   const [bringVideo, setBringVideo] = useState(false)
   const [preparingVideo, setPreparingVideo] = useState(false)
   const [videoProgress, setVideoProgress] = useState<LocalProgress | null>(null)
+  const [autoExtract, setAutoExtract] = useState(false)
 
   const awemeId = work?.aweme_id || ''
 
@@ -1918,6 +1920,14 @@ function PeerRewritePage({
       }
     })()
   }, [])
+
+  // 解析成功后自动提取口播文案，直接替换文案区（没装语音包会先自动下载）。
+  useEffect(() => {
+    if (!autoExtract || !work || model === null) return
+    setAutoExtract(false)
+    if (work.is_image || !model.supported) return
+    void extractLocal()
+  }, [autoExtract, work, model])
 
   async function pasteFromClipboard() {
     try {
@@ -1985,9 +1995,8 @@ function PeerRewritePage({
       } finally {
         setLoadingDetail(false)
       }
-      onToast(result.resolved_by === 'local'
-        ? '接口未解析出，已用本机解析成功，可开始提取文案'
-        : (result.work?.desc_text ? '解析成功，可开始提取文案' : '解析成功'))
+      setAutoExtract(true)
+      onToast(result.resolved_by === 'local' ? '本机解析成功' : '解析成功')
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -1995,19 +2004,20 @@ function PeerRewritePage({
     }
   }
 
-  async function downloadModel() {
-    if (downloadingModel) return
+  async function downloadModel(): Promise<boolean> {
+    if (downloadingModel) return false
     setDownloadingModel(true)
     setLocalError('')
     setModelProgress(null)
     try {
       const status = await window.video2.localAsr.downloadModel(undefined, (next) => setModelProgress(next))
       setModel(status)
-      onToast('离线语音包已就绪，可开始本机提取文案')
+      return true
     } catch (err) {
       const hint = localErrorHint(errorText(err))
       setLocalError(hint)
       onToast(`下载离线语音包失败：${hint}`)
+      return false
     } finally {
       setDownloadingModel(false)
       setModelProgress(null)
@@ -2015,14 +2025,14 @@ function PeerRewritePage({
   }
 
   async function extractLocal() {
-    if (!work || transcribing) return
+    if (!work || transcribing || downloadingModel) return
     if (work.is_image) {
       onToast('图文作品没有音轨，可直接用作品描述作为文案')
       return
     }
     if (!model?.installed) {
-      onToast('请先下载离线语音包（约 240MB）')
-      return
+      const ready = await downloadModel()
+      if (!ready) return
     }
     setTranscribing(true)
     setLocalError('')
@@ -2278,10 +2288,10 @@ function PeerRewritePage({
           </button>
         </div>
         <button className="primary p-full-btn" onClick={() => void parseLink()} disabled={resolving || transcribing}>
-          {resolving ? '解析中…' : work ? '重新解析链接' : '解析链接'}
+          {resolving ? '解析中…' : work ? '重新解析文案' : '解析文案'}
         </button>
         {error && <div className="p-error">{error}</div>}
-        <p className="p-hint">解析优先走供应商作品详情接口（未收录不扣费）；接口未收录或解析失败时自动改用本机解析抖音页面，不扣接口费。解析成功后可本机提取文案，再 AI 校对、AI 改写。</p>
+        <p className="p-hint">点「解析文案」会自动解析作品并把口播文案提取出来直接填入下方：优先本机解析抖音分享页（不耗接口费），失败再用供应商接口兜底；首次提取需下载离线语音包（约 240MB，一次下载长期可用）。</p>
       </div>
 
       {!work && !loadingDetail && (
@@ -2334,10 +2344,10 @@ function PeerRewritePage({
             {model?.supported && !model.installed && (
               <div className="p-model-box">
                 <div className="p-model-info">
-                  <strong>离线语音包未安装</strong>
-                  <span>SenseVoice 中文模型约 240MB，一次下载长期可用；视频与音频都在本机处理，不上传到供应商。</span>
+                  <strong>首次使用需先下载离线语音包（约 240MB）</strong>
+                  <span>点下方「本机提取文案」会自动下载语音包（含运行库合计约 300MB），下载完成后自动开始识别口播文案；一次下载长期可用，视频与音频只在本机处理，不上传、不扣接口费。</span>
                 </div>
-                {downloadingModel ? (
+                {downloadingModel && (
                   <div className="p-progress">
                     <div className="p-progress-head">
                       <span>{modelProgress ? localProgressText(modelProgress) : '正在下载离线语音包…'}</span>
@@ -2346,12 +2356,8 @@ function PeerRewritePage({
                     <div className="p-progress-bar">
                       <span style={{ width: `${Math.max(0, Math.min(100, Math.round(modelProgress?.percent || 0)))}%` }} />
                     </div>
-                    <p className="p-hint">建议在 WiFi 下下载；中断后再次点击可断点续传。</p>
+                    <p className="p-hint">建议在 WiFi 下下载；下载完成后会自动继续提取文案，无需再次点击；中断后再次点击可断点续传。</p>
                   </div>
-                ) : (
-                  <button className="secondary p-full-btn" onClick={() => void downloadModel()}>
-                    <Icon name="radar" size={15} />下载离线语音包（约 240MB）
-                  </button>
                 )}
               </div>
             )}
@@ -2360,7 +2366,7 @@ function PeerRewritePage({
               <div className="p-model-box ready">
                 <div className="p-model-info">
                   <strong>离线语音包已就绪</strong>
-                  <span>{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)} · 本机识别不上传视频</span>
+                  <span>{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)} · 点下方「本机提取文案」开始，视频与音频只在本机处理</span>
                 </div>
               </div>
             )}
@@ -2397,12 +2403,16 @@ function PeerRewritePage({
 
             {localError && <div className="p-error">{localError}</div>}
 
-            {model?.supported && model.installed && !work.is_image && (
+            {model?.supported && !work.is_image && (
               <div className="p-local-ops">
                 {transcribing ? (
                   <button className="secondary p-full-btn" onClick={() => void cancelLocal()}>取消本机转写</button>
+                ) : downloadingModel ? (
+                  <button className="secondary p-full-btn" disabled>
+                    <Icon name="radar" size={15} />正在下载离线语音包…
+                  </button>
                 ) : (
-                  <button className="primary p-full-btn" onClick={() => void extractLocal()} disabled={downloadingModel || saving}>
+                  <button className="primary p-full-btn" onClick={() => void extractLocal()} disabled={saving}>
                     <Icon name="magic" size={16} />本机提取文案（离线，不耗流量）
                   </button>
                 )}

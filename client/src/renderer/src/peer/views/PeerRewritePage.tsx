@@ -95,9 +95,7 @@ export function PeerRewritePage({
         setLoadingDetail(false)
       }
       setParsedCount((value) => value + 1)
-      onToast(result.resolved_by === 'local'
-        ? '接口未解析出，已用本机解析成功，可开始提取文案'
-        : (result.work?.desc_text ? '解析成功，可开始提取文案' : '解析成功'))
+      onToast(result.resolved_by === 'local' ? '本机解析成功' : '解析成功')
     } catch (err) {
       setError(errorText(err))
     } finally {
@@ -133,10 +131,10 @@ export function PeerRewritePage({
           </button>
         </div>
         <button className="primary p-full-btn" onClick={() => void parseLink()} disabled={resolving || transcribing}>
-          {resolving ? '解析中…' : work ? '重新解析链接' : '解析链接'}
+          {resolving ? '解析中…' : work ? '重新解析文案' : '解析文案'}
         </button>
         {error && <div className="p-error">{error}</div>}
-        <p className="p-hint">解析优先走供应商作品详情接口（未收录不扣费）；接口未收录或解析失败时自动改用本机解析抖音页面，不扣接口费。解析成功后可粘贴或本机提取文案，再 AI 校对、AI 改写。</p>
+        <p className="p-hint">点「解析文案」会自动解析作品并把口播文案提取出来直接填入下方：优先本机解析抖音分享页（不耗接口费），失败再用供应商接口兜底；首次提取需下载离线语音包（约 240MB，一次下载长期可用）。</p>
       </div>
 
       {!work && !loadingDetail && (
@@ -180,6 +178,7 @@ export function PeerRewritePage({
             onTranscribingChange={setTranscribing}
             onCreateWithText={onCreateWithText}
             onToast={onToast}
+            autoExtract
           />
         </>
       )}

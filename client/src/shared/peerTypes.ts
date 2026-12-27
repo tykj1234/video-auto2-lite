@@ -162,7 +162,7 @@ export interface PeerResolveResult {
   account_id: string
   /** 通过视频链接解析时带回的来源作品（用于界面展示）。 */
   work?: PeerWork | null
-  /** 供应商接口解析失败后改走本机解析抖音页面时标记，界面据此提示。 */
+  /** 解析来源：本机解析抖音分享页（local）或供应商作品详情接口（api），界面据此提示。 */
   resolved_by?: 'api' | 'local'
 }
 

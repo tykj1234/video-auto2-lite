@@ -149,43 +149,24 @@ export async function resolvePeerLink(text: string): Promise<PeerResolveResult> 
     }
   }
 
-  // 视频链接/分享短链：走作品详情接口反查作者；接口解析失败或未收录时改用本机解析抖音页面。
+  // 视频链接/分享短链：先用本机解析抖音分享页（不经过供应商接口、不扣接口费），失败再用接口兜底。
   if (parsed.kind === 'video' || parsed.kind === 'short') {
+    const local = await resolveByLocalPage(originalUrl || parsed.url, parsed.kind === 'video' ? parsed.videoId : '')
+    if (local) return local
     const payload: Record<string, unknown> = parsed.kind === 'video' && parsed.videoId
       ? { work_id: parsed.videoId }
       : { work_url: originalUrl || parsed.url }
-    try {
-      const { card, work, videoId } = await resolveWorkDetail(payload)
-      if (videoId || work) {
-        const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
-        const existing = findExistingAccount(card, accounts)
-        return {
-          kind: 'video',
-          card,
-          source_video_id: videoId,
-          exists: Boolean(existing),
-          account_id: existing?.id || '',
-          work,
-          resolved_by: 'api',
-        }
-      }
-      const local = await resolveByLocalPage(originalUrl || parsed.url, parsed.kind === 'video' ? parsed.videoId : '')
-      if (local) return local
-      const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
-      const existing = findExistingAccount(card, accounts)
-      return {
-        kind: 'video',
-        card,
-        source_video_id: videoId,
-        exists: Boolean(existing),
-        account_id: existing?.id || '',
-        work,
-        resolved_by: 'api',
-      }
-    } catch (apiError) {
-      const local = await resolveByLocalPage(originalUrl || parsed.url, parsed.kind === 'video' ? parsed.videoId : '')
-      if (local) return local
-      throw apiError
+    const { card, work, videoId } = await resolveWorkDetail(payload)
+    const accounts = (await dbGetAll<PeerAccount>('peer_accounts')).map(normalizeAccountRecord)
+    const existing = findExistingAccount(card, accounts)
+    return {
+      kind: 'video',
+      card,
+      source_video_id: videoId,
+      exists: Boolean(existing),
+      account_id: existing?.id || '',
+      work,
+      resolved_by: 'api',
     }
   }
   if (parsed.kind === 'user') {

@@ -86,6 +86,16 @@ class LocalTranscribePlugin : Plugin() {
         val videoUrl: String = "",
     )
 
+    private data class ParsedPage(
+        val candidates: List<String>,
+        val author: JSONObject?,
+        val notice: String,
+        val descText: String,
+        val coverUrl: String,
+        val durationMs: Long,
+        val isImage: Boolean,
+    )
+
     private fun modelDir(): File = File(context.filesDir, MODEL_DIR_NAME)
 
     private fun modelFile(): File = File(modelDir(), MODEL_FILE)
@@ -542,31 +552,8 @@ class LocalTranscribePlugin : Plugin() {
         return out
     }
 
-    private fun resolvePage(url: String, awemeId: String): ResolvedPage {
+    private fun parsePageHtml(html: String): ParsedPage {
         val candidates = LinkedHashSet<String>()
-        var pageUrl = url
-        if (pageUrl.isEmpty() && awemeId.isNotEmpty()) {
-            pageUrl = "https://www.iesdouyin.com/share/video/$awemeId/"
-        }
-        // 已经是直链（mp4 / 播放接口）时直接下载，不再请求分享页。
-        if (pageUrl.contains(".mp4") || pageUrl.contains("/aweme/v1/play") || pageUrl.contains("douyinvod.com")) {
-            return ResolvedPage(listOf(pageUrl), null, awemeId)
-        }
-        var finalUrl = pageUrl
-        var html = ""
-        try {
-            val result = httpGetText(pageUrl)
-            finalUrl = result.first
-            html = result.second
-        } catch (error: Exception) {
-            if (candidates.isEmpty()) throw error
-        }
-        var resolvedAwemeId = awemeId
-        val idMatch = Regex("/(?:video|note|slides)/(\\d{10,25})").find(finalUrl)
-            ?: Regex("/(?:video|note|slides)/(\\d{10,25})").find(pageUrl)
-            ?: Regex("[?&](?:modal_id|aweme_id|vid)=(\\d{10,25})").find(pageUrl)
-        if (idMatch != null) resolvedAwemeId = idMatch.groupValues[1]
-
         var author: JSONObject? = null
         var notice = ""
         var descText = ""
@@ -610,10 +597,56 @@ class LocalTranscribePlugin : Plugin() {
             val regex = Regex("\"play_addr\"\\s*:\\s*\\{[^}]*\"url_list\"\\s*:\\s*\\[\\s*\"([^\"]+)\"")
             regex.find(html)?.groupValues?.getOrNull(1)?.let { if (it.isNotEmpty()) candidates.add(it.replace("playwm", "play")) }
         }
+        return ParsedPage(candidates.toList(), author, notice, descText, coverUrl, durationMs, isImage)
+    }
+
+    private fun resolvePage(url: String, awemeId: String): ResolvedPage {
+        var pageUrl = url
+        if (pageUrl.isEmpty() && awemeId.isNotEmpty()) {
+            pageUrl = "https://www.iesdouyin.com/share/video/$awemeId/"
+        }
+        // 已经是直链（mp4 / 播放接口）时直接下载，不再请求分享页。
+        if (pageUrl.contains(".mp4") || pageUrl.contains("/aweme/v1/play") || pageUrl.contains("douyinvod.com")) {
+            return ResolvedPage(listOf(pageUrl), null, awemeId, videoUrl = pageUrl)
+        }
+        var finalUrl = pageUrl
+        var html = ""
+        var firstError: Exception? = null
+        try {
+            val result = httpGetText(pageUrl)
+            finalUrl = result.first
+            html = result.second
+        } catch (error: Exception) {
+            firstError = error
+        }
+        var resolvedAwemeId = awemeId
+        val idMatch = Regex("/(?:video|note|slides)/(\\d{10,25})").find(finalUrl)
+            ?: Regex("/(?:video|note|slides)/(\\d{10,25})").find(pageUrl)
+            ?: Regex("[?&](?:modal_id|aweme_id|vid)=(\\d{10,25})").find(pageUrl)
+        if (idMatch != null) resolvedAwemeId = idMatch.groupValues[1]
+
+        var parsed = parsePageHtml(html)
+        // www.douyin.com/video/<id> 页面可能不再带 _ROUTER_DATA；换 iesdouyin 分享页再解析一次。
+        if (parsed.candidates.isEmpty() && parsed.author == null && resolvedAwemeId.isNotEmpty() && !pageUrl.contains("iesdouyin.com/share/video/")) {
+            try {
+                val fb = httpGetText("https://www.iesdouyin.com/share/video/$resolvedAwemeId/")
+                val fbParsed = parsePageHtml(fb.second)
+                if (fbParsed.candidates.isNotEmpty() || fbParsed.author != null) {
+                    finalUrl = fb.first
+                    html = fb.second
+                    parsed = fbParsed
+                    firstError = null
+                }
+            } catch (_: Exception) {
+                // 兜底页失败时保留原始错误。
+            }
+        }
+        val error = firstError
+        if (error != null && parsed.candidates.isEmpty() && parsed.author == null) throw error
         val canonicalUrl = if (resolvedAwemeId.isNotEmpty()) "https://www.douyin.com/video/$resolvedAwemeId" else finalUrl
         return ResolvedPage(
-            candidates.toList(), author, resolvedAwemeId, notice,
-            descText, coverUrl, durationMs, isImage, canonicalUrl,
+            parsed.candidates, parsed.author, resolvedAwemeId, parsed.notice,
+            parsed.descText, parsed.coverUrl, parsed.durationMs, parsed.isImage, canonicalUrl,
         )
     }
 

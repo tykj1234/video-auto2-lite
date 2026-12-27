@@ -1,6 +1,6 @@
 // 文案工作台：作品详情和爆款改写共用。上半部分编辑/提取文案并 AI 校对，下半部分 AI 改写。
 // 两个页面原来各有一份近乎相同的实现，电脑版合并到这里。
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { localAsrApi } from '../localAsr'
 import { refVideoIssue, type PendingReferenceVideo } from '../../../../shared/refVideo'
@@ -41,6 +41,8 @@ interface TranscriptWorkbenchProps {
   onError: (message: string) => void
   /** 本机转写开始/结束时通知外层（爆款改写页据此禁用「解析链接」）。 */
   onTranscribingChange?: (transcribing: boolean) => void
+  /** 爆款改写页解析链接后自动开始提取口播文案（首次会先下载离线语音包）。 */
+  autoExtract?: boolean
 }
 
 export function TranscriptWorkbench({
@@ -53,6 +55,7 @@ export function TranscriptWorkbench({
   onToast,
   onError,
   onTranscribingChange,
+  autoExtract = false,
 }: TranscriptWorkbenchProps) {
   const awemeId = work.aweme_id
   const [transcript, setTranscript] = useState<PeerTranscript | null>(initialTranscript)
@@ -87,19 +90,29 @@ export function TranscriptWorkbench({
     })()
   }, [])
 
-  async function downloadModel() {
-    if (downloadingModel) return
+  // 爆款改写解析成功后直接出文案：本机转写就绪就自动开始，没装语音包会先自动下载。
+  const autoExtractStarted = useRef(false)
+  useEffect(() => {
+    if (!autoExtract || autoExtractStarted.current || model === null) return
+    if (work.is_image || !model.supported) return
+    autoExtractStarted.current = true
+    void extractLocal()
+  }, [autoExtract, model, work.is_image])
+
+  async function downloadModel(): Promise<boolean> {
+    if (downloadingModel) return false
     setDownloadingModel(true)
     setLocalError('')
     setModelProgress(null)
     try {
       const status = await localAsrApi.downloadModel(undefined, (next) => setModelProgress(next))
       setModel(status)
-      onToast('离线语音包已就绪，可开始本机提取文案')
+      return true
     } catch (err) {
       const hint = localErrorHint(errorText(err))
       setLocalError(hint)
       onToast(`下载离线语音包失败：${hint}`)
+      return false
     } finally {
       setDownloadingModel(false)
       setModelProgress(null)
@@ -107,14 +120,14 @@ export function TranscriptWorkbench({
   }
 
   async function extractLocal() {
-    if (transcribing) return
+    if (transcribing || downloadingModel) return
     if (work.is_image) {
       onToast('图文作品没有音轨，可直接用作品描述作为文案')
       return
     }
     if (!model?.installed) {
-      onToast('请先下载离线语音包（约 240MB）')
-      return
+      const ready = await downloadModel()
+      if (!ready) return
     }
     setTranscribing(true)
     onTranscribingChange?.(true)
@@ -372,10 +385,10 @@ export function TranscriptWorkbench({
         {model?.supported && !model.installed && (
           <div className="p-model-box">
             <div className="p-model-info">
-              <strong>离线语音包未安装</strong>
-              <span>SenseVoice 中文模型约 240MB，一次下载长期可用；视频与音频都在本机处理，不上传到供应商。</span>
+              <strong>首次使用需先下载离线语音包（约 240MB）</strong>
+              <span>点下方「本机提取文案」会自动下载语音包（含运行库合计约 300MB），下载完成后自动开始识别口播文案；一次下载长期可用，视频与音频只在本机处理，不上传、不扣接口费。</span>
             </div>
-            {downloadingModel ? (
+            {downloadingModel && (
               <div className="p-progress">
                 <div className="p-progress-head">
                   <span>{modelProgress ? localProgressText(modelProgress) : '正在下载离线语音包…'}</span>
@@ -384,12 +397,8 @@ export function TranscriptWorkbench({
                 <div className="p-progress-bar">
                   <span style={{ width: `${Math.max(0, Math.min(100, Math.round(modelProgress?.percent || 0)))}%` }} />
                 </div>
-                <p className="p-hint">中断后再次点击可断点续传。</p>
+                <p className="p-hint">下载完成后会自动继续提取文案，无需再次点击；中断后再次点击可断点续传。</p>
               </div>
-            ) : (
-              <button className="secondary p-full-btn" onClick={() => void downloadModel()}>
-                <Icon name="radar" size={15} />下载离线语音包（约 240MB）
-              </button>
             )}
           </div>
         )}
@@ -398,7 +407,7 @@ export function TranscriptWorkbench({
           <div className="p-model-box ready">
             <div className="p-model-info">
               <strong>离线语音包已就绪</strong>
-              <span>{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)} · 本机识别不上传视频</span>
+              <span>{model.model || 'SenseVoice int8'} · {formatBytes(model.model_size)} · 点下方「本机提取文案」开始，视频与音频只在本机处理</span>
             </div>
           </div>
         )}
@@ -435,12 +444,16 @@ export function TranscriptWorkbench({
 
         {localError && <div className="p-error">{localError}</div>}
 
-        {model?.supported && model.installed && !work.is_image && (
+        {model?.supported && !work.is_image && (
           <div className="p-local-ops">
             {transcribing ? (
               <button className="secondary p-full-btn" onClick={() => void cancelLocal()}>取消本机转写</button>
+            ) : downloadingModel ? (
+              <button className="secondary p-full-btn" disabled>
+                <Icon name="radar" size={15} />正在下载离线语音包…
+              </button>
             ) : (
-              <button className="primary p-full-btn" onClick={() => void extractLocal()} disabled={downloadingModel || saving}>
+              <button className="primary p-full-btn" onClick={() => void extractLocal()} disabled={saving}>
                 <Icon name="magic" size={16} />本机提取文案（离线，不耗流量）
               </button>
             )}

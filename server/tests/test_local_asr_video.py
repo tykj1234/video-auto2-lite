@@ -212,3 +212,22 @@ def test_local_asr_resolve_endpoint(monkeypatch):
         )
         assert resp.status_code == 200
         assert resp.json()["work"]["aweme_id"] == "7723316148678368858"
+
+
+def test_resolve_canonical_douyin_url_falls_back_to_iesdouyin(monkeypatch):
+    import local_asr
+
+    calls = []
+
+    def fake_get(url):
+        calls.append(url)
+        if "iesdouyin.com/share/video/" in url:
+            return url, _router_html()
+        return url, "<html></html>"
+
+    monkeypatch.setattr(local_asr, "_http_get_page", fake_get)
+    data = local_asr._resolve_video_full("https://www.douyin.com/video/7723316148678368858", "")
+    assert data["aweme_id"] == "7723316148678368858"
+    assert len(data["candidates"]) >= 1
+    assert data["author"]["nickname"] == "爱吃恰巴塔."
+    assert any("iesdouyin.com/share/video/7723316148678368858/" in item for item in calls)

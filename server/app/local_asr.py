@@ -481,6 +481,59 @@ def _extract_author(item: dict) -> Optional[dict]:
     return out
 
 
+def _parse_video_html(html: str) -> dict:
+    parsed = {
+        "candidates": [],
+        "author": None,
+        "notice": "",
+        "desc_text": "",
+        "cover_url": "",
+        "duration_ms": 0,
+        "is_image": False,
+    }
+    candidates: list[str] = []
+    author: Optional[dict] = None
+    notice = ""
+    router = _parse_router_data(html) if html else None
+    if router:
+        notice = _extract_filter_notice(router)
+        item = _find_video_item(router)
+        if item:
+            author = _extract_author(item)
+            video = item.get("video") if isinstance(item.get("video"), dict) else {}
+            parsed["desc_text"] = str(item.get("desc") or item.get("caption") or "").strip()
+            cover = video.get("cover") if isinstance(video.get("cover"), dict) else {}
+            cover_list = cover.get("url_list") if isinstance(cover.get("url_list"), list) else []
+            if cover_list:
+                parsed["cover_url"] = str(cover_list[0] or "")
+            parsed["duration_ms"] = int(video.get("duration") or 0)
+            images = item.get("images")
+            parsed["is_image"] = isinstance(images, list) and len(images) > 0
+            for key in ("play_addr", "download_addr"):
+                addr = video.get(key)
+                url_list = addr.get("url_list") if isinstance(addr, dict) else None
+                if isinstance(url_list, list):
+                    for raw in url_list:
+                        value = str(raw or "").replace("playwm", "play")
+                        if value and value not in candidates:
+                            candidates.append(value)
+            play_addr = video.get("play_addr") if isinstance(video.get("play_addr"), dict) else {}
+            uri = str(play_addr.get("uri") or "")
+            if uri:
+                for host in ("https://aweme.snssdk.com", "https://www.iesdouyin.com"):
+                    candidate = f"{host}/aweme/v1/play/?video_id={uri}&ratio=720p&line=0"
+                    if candidate not in candidates:
+                        candidates.append(candidate)
+    if not candidates and html:
+        m = re.search(r'"play_addr"\s*:\s*\{[^}]*"url_list"\s*:\s*\[\s*"([^"]+)"', html)
+        if m:
+            candidates.append(m.group(1).replace("playwm", "play"))
+    parsed["candidates"] = candidates
+    parsed["author"] = author
+    parsed["notice"] = notice
+    return parsed
+
+
 def _resolve_video_full(url: str, aweme_id: str) -> dict:
     page_url = str(url or "").strip()
     if not page_url and aweme_id:
@@ -501,14 +554,15 @@ def _resolve_video_full(url: str, aweme_id: str) -> dict:
     }
     if any(marker in page_url for marker in (".mp4", "/aweme/v1/play", "douyinvod.com")):
         result["candidates"] = [page_url]
+        result["video_url"] = page_url
         return result
 
     final_url, html = page_url, ""
+    first_error: Optional[Exception] = None
     try:
         final_url, html = _http_get_page(page_url)
     except httpx.HTTPError as exc:
-        if not html:
-            raise RuntimeError(f"打开分享页失败：{exc}") from exc
+        first_error = exc
     result["final_url"] = final_url
 
     resolved_id = aweme_id
@@ -521,46 +575,23 @@ def _resolve_video_full(url: str, aweme_id: str) -> dict:
         resolved_id = match.group(1)
     result["aweme_id"] = resolved_id
 
-    candidates: list[str] = []
-    author: Optional[dict] = None
-    notice = ""
-    router = _parse_router_data(html) if html else None
-    if router:
-        notice = _extract_filter_notice(router)
-        item = _find_video_item(router)
-        if item:
-            author = _extract_author(item)
-            video = item.get("video") if isinstance(item.get("video"), dict) else {}
-            result["desc_text"] = str(item.get("desc") or item.get("caption") or "").strip()
-            cover = video.get("cover") if isinstance(video.get("cover"), dict) else {}
-            cover_list = cover.get("url_list") if isinstance(cover.get("url_list"), list) else []
-            if cover_list:
-                result["cover_url"] = str(cover_list[0] or "")
-            result["duration_ms"] = int(video.get("duration") or 0)
-            images = item.get("images")
-            result["is_image"] = isinstance(images, list) and len(images) > 0
-            for key in ("play_addr", "download_addr"):
-                addr = video.get(key)
-                url_list = addr.get("url_list") if isinstance(addr, dict) else None
-                if isinstance(url_list, list):
-                    for raw in url_list:
-                        value = str(raw or "").replace("playwm", "play")
-                        if value and value not in candidates:
-                            candidates.append(value)
-            play_addr = video.get("play_addr") if isinstance(video.get("play_addr"), dict) else {}
-            uri = str(play_addr.get("uri") or "")
-            if uri:
-                for host in ("https://aweme.snssdk.com", "https://www.iesdouyin.com"):
-                    candidate = f"{host}/aweme/v1/play/?video_id={uri}&ratio=720p&line=0"
-                    if candidate not in candidates:
-                        candidates.append(candidate)
-    if not candidates and html:
-        m = re.search(r'"play_addr"\s*:\s*\{[^}]*"url_list"\s*:\s*\[\s*"([^"]+)"', html)
-        if m:
-            candidates.append(m.group(1).replace("playwm", "play"))
-    result["candidates"] = candidates
-    result["author"] = author
-    result["notice"] = notice
+    parsed = _parse_video_html(html)
+    # www.douyin.com/video/<id> 页面可能不再带 _ROUTER_DATA；换 iesdouyin 分享页再解析一次。
+    if (not parsed["candidates"] and not parsed["author"]) and resolved_id and "iesdouyin.com/share/video/" not in page_url:
+        fallback_url = f"https://www.iesdouyin.com/share/video/{resolved_id}/"
+        try:
+            fb_final, fb_html = _http_get_page(fallback_url)
+            fb_parsed = _parse_video_html(fb_html)
+            if fb_parsed["candidates"] or fb_parsed["author"]:
+                final_url, html, parsed = fb_final, fb_html, fb_parsed
+                first_error = None
+        except httpx.HTTPError:
+            pass
+    if first_error is not None and not parsed["candidates"] and not parsed["author"]:
+        raise RuntimeError(f"打开分享页失败：{first_error}") from first_error
+
+    result.update(parsed)
+    result["final_url"] = final_url
     if resolved_id:
         result["video_url"] = f"https://www.douyin.com/video/{resolved_id}"
     else:
